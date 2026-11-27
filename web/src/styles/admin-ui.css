@@ -683,6 +683,65 @@
   gap: var(--space-2);
 }
 
+/* ---------- 站点技术信息（编辑弹窗内） ---------- */
+.ad-tech {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-2);
+}
+
+.ad-tech__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+}
+
+.ad-tech__groups {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+
+.ad-tech__group {
+  display: grid;
+  grid-template-columns: 68px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+}
+
+.ad-tech__label {
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  padding-top: 3px;
+}
+
+.ad-tech__tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ad-tech__tag {
+  padding: 1px 8px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  border: 1px solid var(--border);
+  font-size: var(--text-2xs);
+  color: var(--text);
+  cursor: help;
+}
+
+.ad-tech__hint {
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  line-height: var(--leading-relaxed);
+}
+
 .ad-drawer-scrim {
   display: none;
 }

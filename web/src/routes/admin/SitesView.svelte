@@ -1,8 +1,9 @@
 <script lang="ts">
   /** 站点管理：检索、分类筛选、可见性切换、新增/编辑/删除。 */
   import { onMount } from 'svelte';
-  import { api, ApiError, MAX_IMPORT_BYTES, type SiteInput } from '$lib/api';
+  import { api, ApiError, type SiteInput } from '$lib/api';
   import type { Category, Site } from '$lib/types';
+  import { techGroups } from '$lib/tech';
   import { errorText, fmtBytes, fmtTime } from '$lib/format';
 
   interface Props {
@@ -31,6 +32,7 @@
   let saving = $state(false);
   let formError = $state('');
   let pendingDelete = $state<Site | null>(null);
+  let techBusy = $state(false);
 
   /* ------------------------------ 上传 zip 建站 ------------------------------ */
   let importOpen = $state(false);
@@ -44,6 +46,59 @@
   let importPercent = $state(0);
   let importError = $state('');
   let importAbort: AbortController | null = null;
+  /** 上传上限（字节），0 表示不限制；由设置项 hosting.max_upload_mb 决定。 */
+  let uploadLimit = $state(0);
+  /** 服务器目录直接建站：填的是已解压目录的绝对路径。 */
+  let importPathInput = $state('');
+  let importPathBusy = $state(false);
+  let importMode = $state<'zip' | 'path'>('zip');
+  /** 最近一次建站生成的访问地址，供一键复制与打开。 */
+  let lastImportUrl = $state('');
+
+  const uploadLimitText = $derived(uploadLimit > 0 ? `最大 ${fmtBytes(uploadLimit)}` : '不限大小');
+
+  async function loadUploadLimit(): Promise<void> {
+    try {
+      const payload = await api.getSettings();
+      const flat = (payload as unknown as { settings?: Record<string, string> }).settings ?? {};
+      const raw = Number.parseInt((flat['hosting.max_upload_mb'] ?? '').toString(), 10);
+      uploadLimit = Number.isFinite(raw) && raw > 0 ? raw * 1024 * 1024 : 0;
+    } catch {
+      uploadLimit = 0;
+    }
+  }
+
+  /** 服务器目录导入：跳过上传，直接复制已解压目录建站（适合 H5 游戏等大体积站点）。 */
+  async function submitImportPath(): Promise<void> {
+    if (importPathBusy) return;
+    const path = importPathInput.trim();
+    if (!path) {
+      importError = '请填写服务器上已解压站点的目录绝对路径';
+      return;
+    }
+    importError = '';
+    importPathBusy = true;
+    try {
+      const result = await api.importSitePath(path, {
+        title: importTitle,
+        slug: importSlug,
+        description: importDescription,
+        isVisible: importVisible
+      });
+      importOpen = false;
+      importPathInput = '';
+      lastImportUrl = result.site.url;
+      flash =
+        `已从目录建站「${result.site.title}」，复制 ${fmtBytes(result.bytes)}，访问地址 ${result.site.url}`;
+      onchanged?.();
+      await load();
+      await loadCategories();
+    } catch (err) {
+      importError = err instanceof ApiError ? err.message : errorText(err, '目录导入失败');
+    } finally {
+      importPathBusy = false;
+    }
+  }
 
   let form = $state<SiteInput>({
     title: '',
@@ -129,6 +184,24 @@
       is_visible: site.is_visible
     };
     showForm = true;
+    // 列表数据里已带缓存的技术标签，这里再拉一次详情，目录有变化时后端会自动重扫。
+    void loadTech(site.id, false);
+  }
+
+  /** 读取站点技术信息；force=true 时忽略后端缓存强制重扫目录。 */
+  async function loadTech(id: number, force: boolean): Promise<void> {
+    if (techBusy) return;
+    techBusy = true;
+    try {
+      const detail = await api.detailSite(id, force);
+      if (editing && editing.id === id) editing = detail;
+      const index = items.findIndex((item) => item.id === id);
+      if (index >= 0) items[index] = { ...items[index], tech: detail.tech };
+    } catch {
+      // 技术信息是附加内容，探测失败不影响站点编辑
+    } finally {
+      techBusy = false;
+    }
   }
 
   async function submit(): Promise<void> {
@@ -156,6 +229,7 @@
       if (editing) await api.updateSite(editing.id, payload);
       else await api.createSite(payload);
       showForm = false;
+      lastImportUrl = '';
       flash = editing ? `已更新站点「${title}」` : `已新增站点「${title}」`;
       onchanged?.();
       await load();
@@ -175,7 +249,7 @@
       case 'invalid_archive':
         return `${err.message}（请确认包内有首页文件，且未包含可执行文件或敏感配置）`;
       case 'upload_too_large':
-        return `压缩包超过 ${fmtBytes(MAX_IMPORT_BYTES)} 上限，请精简后重试`;
+        return `${err.message}（上限可在设置的「托管」分组调整）`;
       case 'unsupported_format':
         return '只支持上传 .zip 压缩包';
       case 'empty_file':
@@ -225,13 +299,23 @@
       importError = '所选压缩包是空文件，请重新选择';
       return;
     }
-    if (file.size > MAX_IMPORT_BYTES) {
+    if (uploadLimit > 0 && file.size > uploadLimit) {
       importFile = null;
       input.value = '';
-      importError = `压缩包 ${fmtBytes(file.size)} 超过 ${fmtBytes(MAX_IMPORT_BYTES)} 上限`;
+      importError = `压缩包 ${fmtBytes(file.size)} 超过当前上限 ${fmtBytes(uploadLimit)}，可在设置的「托管」分组调高上限`;
       return;
     }
     importFile = file;
+  }
+
+  /** 复制站点访问地址，便于直接贴到导航或聊天里。 */
+  async function copyLink(url: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(url);
+      flash = '站点链接已复制到剪贴板';
+    } catch {
+      flash = '剪贴板不可用，请手动复制链接';
+    }
   }
 
   function cancelImport(): void {
@@ -278,11 +362,13 @@
 
       importPercent = 100;
       importOpen = false;
+      lastImportUrl = result.site.url;
       const skipped = result.import.skipped_count;
       flash =
         `已导入站点「${result.site.title}」，${result.import.files} 个文件、` +
         fmtBytes(result.import.bytes) +
         (skipped > 0 ? `，跳过 ${skipped} 个不支持的文件` : '') +
+        `，访问地址 ${result.site.url}` +
         categoryWarning;
       onchanged?.();
       await load();
@@ -343,6 +429,7 @@
   onMount(() => {
     void loadCategories();
     void load();
+    void loadUploadLimit();
     return () => {
       if (searchTimer) clearTimeout(searchTimer);
     };
@@ -377,7 +464,19 @@
   </div>
 
   {#if flash}
-    <div class="ad-flash ad-flash--ok" role="status">{flash}</div>
+    <div class="ad-flash ad-flash--ok" role="status">
+      <span>{flash}</span>
+      {#if lastImportUrl}
+        <span style="display:inline-flex;gap:8px;margin-left:8px">
+          <a class="ad-btn ad-btn--ghost ad-btn--sm" href={lastImportUrl} target="_blank" rel="noreferrer">打开站点</a>
+          <button
+            class="ad-btn ad-btn--ghost ad-btn--sm"
+            type="button"
+            onclick={() => void copyLink(lastImportUrl)}
+          >复制链接</button>
+        </span>
+      {/if}
+    </div>
   {/if}
   {#if error}
     <div class="ad-flash ad-flash--err" role="alert">{error}</div>
@@ -527,6 +626,40 @@
         ></button>
       </div>
     </div>
+    {#if editing}
+      <div class="ad-tech">
+        <div class="ad-tech__head">
+          <span class="ad-form__label">技术信息</span>
+          <button
+            class="ad-btn ad-btn--ghost ad-btn--sm"
+            type="button"
+            disabled={techBusy}
+            onclick={() => editing && loadTech(editing.id, true)}
+          >
+            {techBusy ? '探测中…' : '重新探测'}
+          </button>
+        </div>
+        {#if techGroups(editing).length}
+          <div class="ad-tech__groups">
+            {#each techGroups(editing) as group}
+              <div class="ad-tech__group">
+                <span class="ad-tech__label">{group.label}</span>
+                <span class="ad-tech__tags">
+                  {#each group.items as tag}
+                    <span class="ad-tech__tag" title={tag.evidence}>{tag.label}</span>
+                  {/each}
+                </span>
+              </div>
+            {/each}
+          </div>
+          <p class="ad-tech__hint">依据后端对托管目录的扫描结果得出，鼠标悬停标签可看判定依据。</p>
+        {:else}
+          <p class="ad-tech__hint">
+            未探测到技术信息。只有托管在本服务上的 zip 站点有本地文件可分析，外链站点不会有结果。
+          </p>
+        {/if}
+      </div>
+    {/if}
     <div class="ad-dialog__foot">
       <button class="ad-btn" type="button" onclick={() => (showForm = false)}>取消</button>
       <button class="ad-btn ad-btn--primary" type="submit" disabled={saving}>{saving ? '保存中…' : '保存'}</button>
@@ -540,36 +673,72 @@
     class="ad-dialog"
     onsubmit={(event) => {
       event.preventDefault();
-      void submitImport();
+      if (importMode === 'path') {
+        void submitImportPath();
+      } else {
+        void submitImport();
+      }
     }}
   >
-    <div class="ad-dialog__title">上传 zip 包建站</div>
+    <div class="ad-dialog__title">导入站点</div>
     {#if importError}
       <div class="ad-flash ad-flash--err" role="alert">{importError}</div>
     {/if}
+    <div class="ad-toolbar" style="gap:8px;margin-bottom:8px">
+      <button
+        class="ad-btn ad-btn--sm"
+        class:ad-btn--primary={importMode === 'zip'}
+        type="button"
+        onclick={() => (importMode = 'zip')}
+        disabled={importing || importPathBusy}
+      >上传 zip 包</button>
+      <button
+        class="ad-btn ad-btn--sm"
+        class:ad-btn--primary={importMode === 'path'}
+        type="button"
+        onclick={() => (importMode = 'path')}
+        disabled={importing || importPathBusy}
+      >服务器目录</button>
+    </div>
     <div class="ad-form">
-      <div class="ad-form__row ad-form__row--wide">
-        <label class="ad-form__label" for="import-file">
-          压缩包（.zip，最大 {fmtBytes(MAX_IMPORT_BYTES)}）
-        </label>
-        <input
-          id="import-file"
-          class="ad-input"
-          type="file"
-          accept=".zip,application/zip,application/x-zip-compressed"
-          onchange={pickImportFile}
-          disabled={importing}
-        />
-        {#if importFile}
+      {#if importMode === 'zip'}
+        <div class="ad-form__row ad-form__row--wide">
+          <label class="ad-form__label" for="import-file">
+            压缩包（.zip，{uploadLimitText}）
+          </label>
+          <input
+            id="import-file"
+            class="ad-input"
+            type="file"
+            accept=".zip,application/zip,application/x-zip-compressed"
+            onchange={pickImportFile}
+            disabled={importing}
+          />
+          {#if importFile}
+            <span class="ad-form__hint">
+              已选择 {importFile.name}（{fmtBytes(importFile.size)}）
+            </span>
+          {:else}
+            <span class="ad-form__hint">
+              包内需含首页文件（默认 index.html），可执行文件与被引用的绝对路径会自动跳过或改写。
+            </span>
+          {/if}
+        </div>
+      {:else}
+        <div class="ad-form__row ad-form__row--wide">
+          <label class="ad-form__label" for="import-path">服务器目录绝对路径</label>
+          <input
+            id="import-path"
+            class="ad-input"
+            bind:value={importPathInput}
+            placeholder="例如 /vol1/1000/web/juqing 或 /vol1/@appdata/onesite/sites/demo"
+            disabled={importPathBusy}
+          />
           <span class="ad-form__hint">
-            已选择 {importFile.name}（{fmtBytes(importFile.size)}）
+            适用于已解压好的静态站与 H5 游戏，免上传直读服务器目录；目录内需含 index.html。
           </span>
-        {:else}
-          <span class="ad-form__hint">
-            包内需含首页文件（默认 index.html），可执行文件与被引用的绝对路径会自动跳过或改写。
-          </span>
-        {/if}
-      </div>
+        </div>
+      {/if}
       <div class="ad-form__row">
         <label class="ad-form__label" for="import-title">站点名称（可选）</label>
         <input
@@ -577,7 +746,7 @@
           class="ad-input"
           bind:value={importTitle}
           placeholder="留空按压缩包名生成"
-          disabled={importing}
+          disabled={importing || importPathBusy}
         />
       </div>
       <div class="ad-form__row">
@@ -587,16 +756,16 @@
           class="ad-input"
           bind:value={importSlug}
           placeholder="留空自动生成，例如 docs"
-          disabled={importing}
+          disabled={importing || importPathBusy}
         />
       </div>
       <div class="ad-form__row ad-form__row--wide">
         <label class="ad-form__label" for="import-desc">描述（可选）</label>
-        <input id="import-desc" class="ad-input" bind:value={importDescription} disabled={importing} />
+        <input id="import-desc" class="ad-input" bind:value={importDescription} disabled={importing || importPathBusy} />
       </div>
       <div class="ad-form__row">
         <label class="ad-form__label" for="import-cat">所属分类</label>
-        <select id="import-cat" class="ad-select" bind:value={importCategoryId} disabled={importing}>
+        <select id="import-cat" class="ad-select" bind:value={importCategoryId} disabled={importing || importPathBusy}>
           <option value={null}>未分类</option>
           {#each categories as category (category.id)}
             <option value={category.id}>{category.name}</option>
@@ -612,7 +781,7 @@
           aria-checked={importVisible}
           aria-label="切换导入站点在门户的显示"
           onclick={() => (importVisible = !importVisible)}
-          disabled={importing}
+          disabled={importing || importPathBusy}
         ></button>
       </div>
       {#if importing}
@@ -638,7 +807,16 @@
         <button class="ad-btn" type="button" onclick={cancelImport}>取消上传</button>
       {:else}
         <button class="ad-btn" type="button" onclick={closeImport}>取消</button>
-        <button class="ad-btn ad-btn--primary" type="submit" disabled={!importFile}>开始导入</button>
+        {#if importMode === 'zip'}
+          <button class="ad-btn ad-btn--primary" type="submit" disabled={!importFile}>开始导入</button>
+        {:else}
+          <button
+            class="ad-btn ad-btn--primary"
+            type="button"
+            onclick={() => void submitImportPath()}
+            disabled={importPathBusy || !importPathInput.trim()}
+          >{importPathBusy ? '正在复制…' : '开始导入'}</button>
+        {/if}
       {/if}
     </div>
   </form>

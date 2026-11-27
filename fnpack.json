@@ -1,0 +1,36 @@
+{
+  "apps": {
+    "onesite": {
+      "categories": [
+        "系统工具"
+      ],
+      "desc": "上传压缩包即自动建站上线，自动改写资源引用，静态站、SPA、Vue/React 产物与 H5 游戏都能跑；站点建好自动进导航门户，支持搜索、分类、图标与点击统计；后台可看站点技术信息与存储路径。",
+      "display_name": "OneSite 静态建站",
+      "distributor": "ike",
+      "distributor_url": "http://192.168.31.112:3001/ike/onesite",
+      "install_type": "",
+      "is_docker": false,
+      "maintainer": "ike",
+      "maintainer_url": "http://192.168.31.112:3001/ike/onesite",
+      "platform": [
+        "x86"
+      ],
+      "releases": {
+        "0.1.3": {
+          "changelog": "0.1.3 上传上限与站点能力完善。\n① 新增设置项 hosting.max_upload_mb（默认 4096，填 0 不限），不再硬编码 250MB，改完即时生效。\n② zip 建站成功后直接给出站点链接，可打开或复制，站点同时进入导航页。\n③ 站点详情新增技术信息（程序语言、框架、构建工具、数据库、标准、H5/3D 特征），支持一键重新探测。\n④ 扩充托管 MIME，完善静态站与 H5 游戏（wasm/pck/unityweb/glb/ktx2 等）支持。\n⑤ 新增 /api/storage/paths，可在后台查看站点、数据与上传的真实目录。\n⑥ 导入失败提示按连接中断、超限、未登录分别给出处置建议。",
+          "os_min_version": "1.1.8",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.3/onesite-0.1.3.fpk",
+              "sha256": "02b4acbe545fc80bf42130d3065395b4edd6c0b9b4a9dd269b422db906d0425f",
+              "size": 2156804,
+              "updated_at": "2026-11-28T01:16:50+08:00"
+            }
+          },
+          "updated_at": "2026-11-28T01:16:50+08:00"
+        }
+      },
+      "updated_at": "2026-11-28T01:16:50+08:00"
+    }
+  }
+}

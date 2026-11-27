@@ -64,6 +64,13 @@ pub struct VisibilityRequest {
     pub visible: bool,
 }
 
+/// 详情查询参数：`refresh=1` 时忽略技术指纹缓存强制重扫。
+#[derive(Debug, Default, Deserialize)]
+pub struct DetailQuery {
+    #[serde(default)]
+    pub refresh: Option<u8>,
+}
+
 /// 批量排序请求体。
 #[derive(Debug, Deserialize)]
 pub struct ReorderRequest {
@@ -121,6 +128,7 @@ pub async fn detail(
     State(state): State<AppState>,
     session: Session,
     Path(id): Path<i64>,
+    Query(query): Query<DetailQuery>,
 ) -> Result<Json<Value>, ApiError> {
     ensure_admin(&session)?;
     let site = sites::find(&state.db, id).await?.ok_or_else(|| {
@@ -130,7 +138,16 @@ pub async fn detail(
             format!("站点 {id} 不存在"),
         )
     })?;
-    Ok(json_ok(site))
+    // 详情页要展示「用的什么语言 / 有没数据库」这类信息，这里顺带探测并缓存。
+    let slug = site.slug.as_deref().unwrap_or_default();
+    let tags = if query.refresh.unwrap_or(0) == 1 {
+        crate::tech::rescan(&state, site.id, slug).await
+    } else {
+        crate::tech::ensure(&state, site.id, slug).await
+    };
+    let value = serde_json::to_value(&site)
+        .map_err(|err| ApiError::internal(format!("序列化站点失败：{err}")))?;
+    Ok(json_ok(crate::tech::attach(value, &tags)))
 }
 
 /// `POST /api/sites`

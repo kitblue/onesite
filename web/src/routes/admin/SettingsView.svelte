@@ -71,6 +71,19 @@
           label: '单页应用回退',
           kind: 'switch',
           hint: '开启后找不到文件时统一回退到首页文件'
+        },
+        {
+          key: 'hosting.max_upload_mb',
+          label: '上传上限（MB）',
+          kind: 'text',
+          placeholder: '256',
+          hint: 'zip 建站与 fpk 收录的单次上传上限，0 表示不限制；站点体积较大时可直接调大或填 0'
+        },
+        {
+          key: 'hosting.keep_zip',
+          label: '保留原始压缩包',
+          kind: 'switch',
+          hint: '建站后归档上传的 zip，便于回溯与重建站点'
         }
       ]
     },

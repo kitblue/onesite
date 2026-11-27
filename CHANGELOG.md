@@ -13,6 +13,37 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.3] - 2026-11-27
+
+### 新增
+- 上传上限解除硬编码 250MB：新增设置项 `hosting.max_upload_mb`（默认 4096，填 `0` 不限），路由层 `DefaultBodyLimit` 跟随该值即时生效，前端导入页与错误提示同步读取。
+- zip 建站成功后自动给出站点链接：导入结果 `site.url` 直接渲染为可点击地址，并提供「打开站点」「复制链接」，站点同时出现在导航页。
+- 站点详情新增技术信息：`site_tech` 表缓存目录扫描结果（程序语言、框架、构建工具、数据库、标准、H5/3D 特征），`GET /api/sites/{id}?refresh=1` 可重扫，后台编辑弹窗按分组渲染标签并可悬停看证据文件。
+- 静态站与 H5 游戏支持：扩充托管 MIME 表（`wasm`/`data`/`mem`/`pck`/`unityweb`/`glb`/`gltf`/`ktx2`/`astc`/`basis`/`webmanifest`/`vtt`/`atlas`/`fnt` 等）。
+- 第三方应用源索引：仓库根提供静态 `fnpack.json`，飞牛「应用中心 - 设置 - 第三方应用源」填 `.../raw/branch/main/fnpack.json` 即可识别并安装本应用，安装包直链指向 Gitea Release；服务端不提供源接口（`/fnpack.json`、`/api/source/*` 均未实现）。
+- 新增 `GET /api/storage/paths` 并注册路由：返回站点、数据、上传真实目录，并说明飞牛「我的应用数据」看不到 zip 与解压产物的原因（站点落在应用私有数据目录，只有 `data-share` 卷对外可见）。
+
+### 变更
+- 导入失败提示细化：连接中断指向上传上限与「服务器目录」导入，413 提示调大上限，401/403 提示重新登录，不再统一显示「网络异常，请检查服务是否在运行」。
+- 版本号同步至 0.1.3。
+
+## [0.1.2] - 2026-11-27
+
+### 修复
+- 安装后桌面图标不生成：`ui/`（`config`、`index.html`、`images/icon_{0}.png`）此前只放在 fpk 顶层、未进入 `app.tgz`，安装端不会装到应用目录；现由打包脚本生成并随 `app.tgz` 安装，桌面图标与入口页可正常点击进入。
+- 应用中心设置项不显示：`config/resource` 补齐 `data-share` 共享卷声明（共享卷名 `OneSite`，`onesite` 用户可读写），并置 `disable_authorization_path="false"`，设置页才出现「授权目录」，可授权站点目录与压缩包目录。
+
+### 变更
+- `manifest` 生成对齐 fnvault 包的无引号形态：按 `key<pad>= value` 逐行写入、列宽统一到最长键，值一律不加引号（此前写成 `appname="onesite"`，装端按字面取到带引号的值，桌面入口与设置项都靠 appname 关联，因而都不生效）；`checksum` 固定为最后一行。
+- `changelog` 改为每版本一行（`0.1.2: …` / `0.1.1: …` / `0.1.0: …`），不再把整段历史压进一段文案，应用中心按行展示更新说明；`desc` 同步为当前功能口径，不再继承模板里 v2.0.x 的旧文案。
+- 键集收敛为飞牛标准键：`appname`、`version`、`display_name`、`desc`、`source`、`platform`、`os_min_version`、`maintainer(_url)`、`distributor(_url)`、`install_type`、`ctl_stop`、`checkport`、`service_port`、`disable_authorization_path`、`desktop_uidir`、`desktop_applaunchname`、`checksum`；去掉 `native_app`、`helpurl` 等非标准键。
+- `config/resource` 精简为只声明 `data-share`（共享卷 `OneSite`，`onesite` 可读写），与 fnvault 的 resource 同构，`systemd-unit`、`cpu`、`memory` 等无需声明项去掉。
+- 桌面入口 `ui/config` 的 `.url` 键集对齐 fnvault：只保留 `title`、`icon`、`type`、`protocol`、`port`、`url`、`allUsers`，去掉多余的 `desc`；`ui/index.html` 与 fnvault 一致加 `meta refresh url=/`，点开图标即跳门户，同时保留手动入口链接。
+- 运行时把「授权目录」结果（`TRIM_DATA_ACCESSIBLE_PATHS`）与共享卷路径（`TRIM_DATA_SHARE_PATHS`）一并透传给服务进程。
+- 打包新增门禁：写盘前校验 `manifest`（必填键、`source=thirdparty`、`platform` 取值、`service_port` 为数字、值不带引号、`desktop_applaunchname` 必须存在于 `ui/config` 的 `.url`），打包后自检（`checksum` 与 `app.tgz` md5 一致、顶层白名单、`cmd/*` 可执行位、`app.tgz` 内含 `bin/onesite-server`、`ui/config`、`ui/index.html`、`ui/images/icon_*.png`）。
+- 归档改为脚本内手写递归写入（不再用 `tarfile` 的 `filter`，其复用 `TarInfo` 会导致成员名错位与重复条目），fpk 顶层按白名单收口：`manifest`、`ICON.PNG`、`ICON_256.PNG`、`app.tgz`、`cmd/`、`config/`、`wizard/`。
+- 版本号同步至 `0.1.2`（程序内 `CARGO_PKG_VERSION` 与 `manifest` 一致）。
+
 ## [0.1.1] - 2026-11-27
 
 ### 新增

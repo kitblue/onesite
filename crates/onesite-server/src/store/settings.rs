@@ -1,4 +1,4 @@
-//! 设置项存取（`key = 分组.名称`，值为纯文本）。
+﻿//! 设置项存取（`key = 分组.名称`，值为纯文本）。
 //!
 //! 采用「代码内置默认值 + 数据库覆盖」的模式：首次读取时不需要任何初始化，
 //! 用户只改自己关心的键，未落库的键始终回落到默认值，便于后续版本演进。
@@ -26,6 +26,8 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("appearance.logo", ""),
     ("hosting.index_file", "index.html"),
     ("hosting.spa_fallback", "false"),
+    ("hosting.max_upload_mb", "4096"),
+    ("hosting.keep_zip", "true"),
     ("portal.show_stats", "true"),
     ("portal.default_view", "grid"),
 ];

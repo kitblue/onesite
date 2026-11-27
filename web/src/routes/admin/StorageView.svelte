@@ -2,6 +2,7 @@
   /** 数据目录：浏览托管根目录、查看体积与站点根标记。 */
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
+  import type { StoragePaths } from '$lib/api';
   import type { StorageSummary, StorageTree } from '$lib/types';
   import { errorText, fmtBytes, fmtTime } from '$lib/format';
 
@@ -9,7 +10,27 @@
   let error = $state('');
   let tree = $state<StorageTree | null>(null);
   let summary = $state<StorageSummary | null>(null);
+  let paths = $state<StoragePaths | null>(null);
   let currentPath = $state('');
+
+  /** 目录真实路径行：标签 + 绝对路径 + 说明。 */
+  const pathRows = $derived.by(() => {
+    if (!paths) return [] as { label: string; value: string; hint: string }[];
+    return [
+      { label: '数据根目录', value: paths.data_dir, hint: '飞牛私有数据目录，站点数据全部在这里' },
+      { label: '站点托管目录', value: paths.sites_dir, hint: '每个站点的解压结果，按 slug 分子目录' },
+      { label: '上传包暂存', value: paths.zips_dir, hint: '导入的 zip 原包暂存处' },
+          { label: '共享可见目录', value: paths.legacy_share_dir, hint: '飞牛「我的应用数据」能看到的目录（不含站点文件）' }
+    ];
+  });
+
+  async function copyPath(value: string): Promise<void> {
+    try {
+      await navigator.clipboard.writeText(value);
+    } catch {
+      /* 剪贴板不可用时忽略 */
+    }
+  }
 
   const crumbs = $derived.by(() => {
     const root = tree?.root ?? '';
@@ -45,9 +66,18 @@
     }
   }
 
+  async function loadPaths(): Promise<void> {
+    try {
+      paths = await api.storagePaths();
+    } catch {
+      paths = null;
+    }
+  }
+
   onMount(() => {
     void load('');
     void loadSummary();
+    void loadPaths();
     return () => undefined;
   });
 </script>
@@ -69,6 +99,42 @@
       <span class="ad-stat__label">根路径</span>
       <span class="ad-stat__value" style="font-size: var(--text-sm);word-break:break-all">{summary?.root ?? '—'}</span>
       <span class="ad-stat__hint">{summary?.truncated ? '扫描已截断，统计为部分结果' : '统计完整'}</span>
+    </div>
+  </div>
+
+  <div class="ad-card ad-card--flush">
+    <div class="ad-card__head">
+      <h3 class="ad-card__title">真实存放位置</h3>
+      <span class="ad-card__hint">飞牛「我的应用数据」只映射了共享目录，站点与导入包都在私有数据目录</span>
+    </div>
+    <div class="ad-table-wrap">
+      <table class="ad-table">
+        <thead>
+          <tr>
+            <th>用途</th>
+            <th>绝对路径</th>
+            <th>说明</th>
+          </tr>
+        </thead>
+        <tbody>
+          {#if pathRows.length === 0}
+            <tr>
+              <td colspan="3" class="ad-empty">路径信息不可用（仅托管在本机的服务可读取）。</td>
+            </tr>
+          {:else}
+            {#each pathRows as row (row.label)}
+              <tr>
+                <td>{row.label}</td>
+                <td style="word-break:break-all">
+                  <code>{row.value}</code>
+                  <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={() => void copyPath(row.value)}>复制</button>
+                </td>
+                <td class="ad-muted">{row.hint}</td>
+              </tr>
+            {/each}
+          {/if}
+        </tbody>
+      </table>
     </div>
   </div>
 

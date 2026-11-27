@@ -29,6 +29,20 @@ pub struct SearchQuery {
 /// 一次返回首页渲染所需的全部数据，避免首屏多次往返。
 pub async fn bootstrap(State(state): State<AppState>) -> Result<Json<Value>, ApiError> {
     let site_list = sites::list_visible(&state.db).await?;
+    // 技术标签只读缓存：首屏不能为了探测去扫成百上千个目录，
+    // 未命中的站点等后台详情页第一次打开时再补。
+    let ids: Vec<i64> = site_list.iter().map(|site| site.id).collect();
+    let tech_map = crate::tech::cached_many(&state.db, &ids).await;
+    let site_values: Vec<Value> = site_list
+        .iter()
+        .map(|site| {
+            let tags = tech_map.get(&site.id).cloned().unwrap_or_default();
+            match serde_json::to_value(site) {
+                Ok(value) => crate::tech::attach(value, &tags),
+                Err(_) => Value::Null,
+            }
+        })
+        .collect();
     let category_list = categories::list(&state.db).await?;
     let stats = sites::portal_stats(&state.db).await?;
     let flat = settings::load(&state.db).await?;
@@ -70,7 +84,7 @@ pub async fn bootstrap(State(state): State<AppState>) -> Result<Json<Value>, Api
     Ok(json_ok(json!({
         "settings": public_settings,
         "categories": category_list,
-        "sites": site_list,
+        "sites": site_values,
         "stats": {
             "total_sites": stats.visible_sites,
             "total_clicks": stats.total_clicks,

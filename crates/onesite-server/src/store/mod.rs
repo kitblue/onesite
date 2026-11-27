@@ -97,6 +97,19 @@ impl Db {
         .map_err(|err| CoreError::Db(format!("数据库后台任务异常：{err}")))?
     }
 
+    /// 在阻塞线程里直接取连接执行（调用方已在阻塞上下文时用这个，
+    /// 异步上下文请一律走 [`Db::run_blocking`]，否则会阻塞 tokio 工作线程）。
+    pub fn with_conn<F, T>(&self, f: F) -> Result<T, CoreError>
+    where
+        F: FnOnce(&mut Connection) -> Result<T, CoreError>,
+    {
+        let mut guard = self
+            .conn
+            .lock()
+            .map_err(|_| CoreError::Db("数据库连接锁已中毒（内部错误）".to_owned()))?;
+        f(&mut guard)
+    }
+
     /// 读取当前 schema 版本（`PRAGMA user_version`）。
     pub async fn schema_version(&self) -> Result<i64, CoreError> {
         self.run_blocking(|conn| {

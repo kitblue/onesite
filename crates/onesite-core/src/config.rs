@@ -18,6 +18,9 @@ pub const DEFAULT_SESSION_TTL_HOURS: i64 = 720;
 /// 首次启动自动创建的管理员账号名。
 pub const DEFAULT_ADMIN_USERNAME: &str = "admin";
 
+/// 站点导入 zip 的默认体积上限（MB）。0 表示不限制，运行期可由设置项覆盖。
+pub const DEFAULT_MAX_UPLOAD_MB: u64 = 4096;
+
 /// 完整配置。
 #[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
 #[serde(default, deny_unknown_fields)]
@@ -26,6 +29,8 @@ pub struct Config {
     pub database: DatabaseConfig,
     pub auth: AuthConfig,
     pub paths: PathsConfig,
+    /// 上传与资源限制。
+    pub limits: LimitsConfig,
 }
 
 /// HTTP 服务相关配置。
@@ -108,6 +113,24 @@ impl Default for PathsConfig {
             data_dir: PathBuf::from("data"),
             sites_dir: PathBuf::from("sites"),
             zips_dir: PathBuf::from("zips"),
+        }
+    }
+}
+
+/// 上传与资源限制配置。
+///
+/// `max_upload_mb = 0` 表示不限制；设置项 `hosting.max_upload_mb` 可在运行时覆盖本配置。
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct LimitsConfig {
+    /// 单次站点导入 zip 的体积上限（MB），0 表示不限制。
+    pub max_upload_mb: u64,
+}
+
+impl Default for LimitsConfig {
+    fn default() -> Self {
+        Self {
+            max_upload_mb: DEFAULT_MAX_UPLOAD_MB,
         }
     }
 }
@@ -195,6 +218,13 @@ impl Config {
         }
         if let Some(value) = lookup("ONESITE_ZIPS_DIR") {
             self.paths.zips_dir = PathBuf::from(value);
+        }
+        if let Some(value) = lookup("ONESITE_MAX_UPLOAD_MB") {
+            self.limits.max_upload_mb = value.parse::<u64>().map_err(|_| {
+                CoreError::Config(format!(
+                    "环境变量 ONESITE_MAX_UPLOAD_MB 不是合法整数：{value}"
+                ))
+            })?;
         }
 
         Ok(())

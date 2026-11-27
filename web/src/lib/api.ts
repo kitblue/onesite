@@ -69,7 +69,11 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       }
     });
   } catch {
-    throw new ApiError('network_error', '网络异常，请检查服务是否在运行', 0);
+    throw new ApiError(
+      'network_error',
+      '无法连接 onesite 服务：请求被中断或服务未运行。若正在上传大文件，请先确认「设置 → 站点托管 → 上传上限（MB）」不小于压缩包体积',
+      0
+    );
   }
 
   const text = await response.text();
@@ -126,7 +130,17 @@ function importFailure(status: number, text: string): ApiError {
   if (status === 413) {
     return new ApiError(
       'upload_too_large',
-      `压缩包超过服务端上限（${Math.round(MAX_IMPORT_BYTES / 1024 / 1024)}MB）`,
+      '压缩包超过服务端上传上限：可在「设置 → 站点托管 → 上传上限（MB）」调大，填 0 表示不限制；也可改用「服务器目录」方式导入',
+      status
+    );
+  }
+  if (status === 401 || status === 403) {
+    return new ApiError('unauthorized', '登录状态已失效或无导入权限，请重新登录后再试', status);
+  }
+  if (status === 0) {
+    return new ApiError(
+      'network_error',
+      '上传连接被中断：多为压缩包超过上传上限或服务在解压时退出，请核对设置并重试',
       status
     );
   }
@@ -175,8 +189,17 @@ export interface SiteImportResult {
   import: SiteImportReport;
 }
 
-/** 上传压缩包字节上限，与后端 MAX_UPLOAD_SIZE 保持一致。 */
-export const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
+/** 上传压缩包字节上限的兜底值；真实上限由设置项 `hosting.max_upload_mb` 决定（0 = 不限）。 */
+export const MAX_IMPORT_BYTES = 4096 * 1024 * 1024;
+
+/** 各数据目录的真实绝对路径。 */
+export interface StoragePaths {
+  data_dir: string;
+  sites_dir: string;
+  zips_dir: string;
+  legacy_share_dir: string;
+  notes: string[];
+}
 
 export interface CategoryInput {
   name: string;
@@ -220,6 +243,11 @@ export const api = {
     return send<unknown>(`/api/sites/${id}`, 'DELETE');
   },
 
+  /** 站点详情：返回单站点并附带技术指纹；refresh=true 时忽略后端缓存强制重扫。 */
+  detailSite(id: number, refresh = false): Promise<Site> {
+    return request<Site>(`/api/sites/${id}${refresh ? '?refresh=1' : ''}`);
+  },
+
   setSiteVisibility(id: number, visible: boolean): Promise<unknown> {
     return send<unknown>(`/api/sites/${id}/visibility`, 'POST', { visible });
   },
@@ -261,7 +289,14 @@ export const api = {
         options.onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
       };
       xhr.onabort = () => reject(new ApiError('aborted', '已取消上传', 0));
-      xhr.onerror = () => reject(new ApiError('network_error', '网络异常，请检查服务是否在运行', 0));
+      xhr.onerror = () =>
+        reject(
+          new ApiError(
+            'network_error',
+            '上传连接中断：通常是压缩包超过上传上限或服务在解压时退出。请检查「设置 → 站点托管 → 上传上限（MB）」，或改用「服务器目录」方式导入',
+            0
+          )
+        );
       xhr.ontimeout = () => reject(new ApiError('network_error', '上传超时，请稍后重试', 0));
       xhr.onload = () => {
         let payload: Envelope<SiteImportResult> | null = null;
@@ -370,6 +405,29 @@ export const api = {
 
   storageSummary(): Promise<StorageSummary> {
     return request<StorageSummary>('/api/storage/summary');
+  },
+
+  /** 各数据目录的真实绝对路径与用途说明。 */
+  storagePaths(): Promise<StoragePaths> {
+    return request<StoragePaths>('/api/storage/paths');
+  },
+
+  /** 从服务器上已解压好的目录直接建站（无需上传）。 */
+  importSitePath(
+    path: string,
+    input: SiteImportInput = {}
+  ): Promise<{ site: Site; bytes: number; paths: { source: string; site_dir: string } }> {
+    return send<{ site: Site; bytes: number; paths: { source: string; site_dir: string } }>(
+      '/api/sites/import-path',
+      'POST',
+      {
+        path,
+        title: input.title?.trim() || null,
+        slug: input.slug?.trim() || null,
+        description: input.description?.trim() || null,
+        is_visible: input.isVisible !== false
+      }
+    );
   },
 
   /* ---------------------------------- 日志 ---------------------------------- */

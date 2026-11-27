@@ -111,6 +111,41 @@ pub async fn tree(
     })))
 }
 
+/// `GET /api/storage/paths`：返回各数据目录的真实绝对路径与用途。
+///
+/// 飞牛「我的应用数据」只映射 fpk 里声明的 share 目录，onesite 的站点文件存在
+/// 应用私有数据目录（`/volX/@appdata/onesite`）下，因此在该处看不到，这里给出真实位置。
+pub async fn paths(
+    State(state): State<AppState>,
+    session: Session,
+) -> Result<Json<Value>, ApiError> {
+    ensure_admin(&session)?;
+    let paths = &state.config.paths;
+    Ok(json_ok(json!({
+        "data_dir": absolute(&paths.data_dir),
+        "sites_dir": absolute(&paths.sites_dir),
+        "zips_dir": absolute(&paths.zips_dir),
+        "legacy_share_dir": "/volX/@appshare/onesite",
+        "notes": [
+            "站点静态文件解压在 sites_dir/<站点标识>/ 下，通过 /s/<站点标识>/ 对外提供。",
+            "导入的原始 zip 在 zips_dir/<站点标识>.zip（关闭「保留原始 zip」后不再留存）。",
+            "飞牛「我的应用数据」映射的是 @appshare 目录，站点数据在 @appdata 私有目录，故看不到。"
+        ],
+    })))
+}
+
+/// 相对路径按工作目录补全成绝对路径（仅用于展示）。
+fn absolute(path: &Path) -> String {
+    let resolved = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path))
+            .unwrap_or_else(|_| path.to_path_buf())
+    };
+    resolved.display().to_string()
+}
+
 /// `GET /api/storage/summary`
 pub async fn summary(
     State(state): State<AppState>,

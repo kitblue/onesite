@@ -34,6 +34,16 @@ export interface Site {
   click_count: number;
   created_at: number;
   updated_at: number;
+  /** 技术指纹：导入/详情接口顺带探测，门户接口只返回缓存过的。 */
+  tech?: TechTag[];
+}
+
+/** 一条技术特征，由后端扫描站点目录得出。 */
+export interface TechTag {
+  /** language / framework / build / database / standard / feature / kind */
+  group: string;
+  label: string;
+  evidence: string;
 }
 
 /** 后端统一分页结构 [`onesite_core::model::Page`]。 */

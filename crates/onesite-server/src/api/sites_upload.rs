@@ -15,7 +15,7 @@ use tokio::io::AsyncWriteExt;
 
 use onesite_core::validate;
 
-use crate::api::{record_audit, require_csrf};
+use crate::api::{record_audit, require_admin, require_csrf};
 use crate::archive::{self, ArchiveError, ExtractReport};
 use crate::auth::json_ok;
 use crate::auth::session::Session;
@@ -49,6 +49,7 @@ pub async fn import_zip(
     require_csrf(&headers, &state)?;
 
     let mut form = ImportForm::default();
+    let limit = upload_limit_bytes(&state).await;
     let mut upload: Option<(PathBuf, String)> = None;
 
     while let Some(field) = multipart.next_field().await.map_err(|err| {
@@ -76,16 +77,19 @@ pub async fn import_zip(
                 ApiError::bad_request("invalid_multipart", format!("读取上传内容失败：{err}"))
             })? {
                 total = total.saturating_add(chunk.len() as u64);
-                if total > archive::MAX_UPLOAD_SIZE {
-                    drop(handle);
-                    let _ = tokio::fs::remove_file(&staging).await;
-                    return Err(ApiError::bad_request(
-                        "upload_too_large",
-                        format!(
-                            "压缩包超过 {}MB 上限",
-                            archive::MAX_UPLOAD_SIZE / 1024 / 1024
-                        ),
-                    ));
+                if let Some(limit) = limit {
+                    if total > limit {
+                        drop(handle);
+                        let _ = tokio::fs::remove_file(&staging).await;
+                        return Err(ApiError::bad_request(
+                            "upload_too_large",
+                            format!(
+                                "压缩包 {} MB，超过当前上限 {} MB；可在「后台 - 设置 - 站点托管」调大上限或设为 0 表示不限制",
+                                bytes_to_mb(total),
+                                bytes_to_mb(limit)
+                            ),
+                        ));
+                    }
                 }
                 handle
                     .write_all(&chunk)
@@ -264,6 +268,16 @@ async fn prepare_and_import(
         }
     };
 
+    // 归档原始 zip（设置项 `hosting.keep_zip` 可关闭），便于回溯与重建站点。
+    let archived = if keep_zip_enabled(state).await {
+        archive_zip(state, zip_path, &slug).await
+    } else {
+        None
+    };
+
+    // 建站随即探测一次技术指纹：门户详情页只读缓存，提前算好首屏就能看到。
+    let tags = crate::tech::ensure(state, site.id, &slug).await;
+
     record_audit(
         state,
         Some(user_id),
@@ -280,10 +294,249 @@ async fn prepare_and_import(
     )
     .await;
 
+    let site_value = serde_json::to_value(&site)
+        .map_err(|err| ApiError::internal(format!("序列化站点失败：{err}")))?;
     Ok(json_ok(json!({
-        "site": site,
+        "site": crate::tech::attach(site_value, &tags),
         "import": import_summary(&report),
+        "archive": archived,
+        "paths": {
+            "site_dir": absolute_path(&dest),
+            "archive": archived,
+        },
     })))
+}
+
+/// `POST /api/sites/import-path`：把服务器上已解压好的站点目录直接登记为站点。
+///
+/// 请求体：`{ "path": "/vol2/@appshare/x/dist/site", "title"?: "", "slug"?: "",
+/// "description"?: "", "is_visible"?: true }`
+pub async fn import_path(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    require_admin(&session)?;
+    require_csrf(&headers, &state)?;
+    let user_id = session.0.user.id;
+
+    let raw = body
+        .get("path")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .ok_or_else(|| ApiError::bad_request("missing_path", "请提供站点目录的绝对路径"))?;
+    let src = PathBuf::from(raw);
+    if !src.is_absolute() {
+        return Err(ApiError::bad_request(
+            "invalid_path",
+            "只接受服务器上的绝对路径",
+        ));
+    }
+    let meta = tokio::fs::metadata(&src)
+        .await
+        .map_err(|err| ApiError::bad_request("path_not_found", format!("路径不可访问：{err}")))?;
+    if !meta.is_dir() {
+        return Err(ApiError::bad_request(
+            "invalid_path",
+            "请提供已解压的站点目录；.zip 请走上传导入",
+        ));
+    }
+
+    let stem = src
+        .file_name()
+        .and_then(|value| value.to_str())
+        .unwrap_or_default()
+        .to_owned();
+    let slug_raw = body
+        .get("slug")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(str::to_owned)
+        .unwrap_or_else(|| slugify(&stem));
+    let slug = validate::normalize_slug(&slug_raw)
+        .map_err(|err| ApiError::bad_request("invalid_slug", format!("站点标识不可用：{err}")))?;
+
+    let title = body
+        .get("title")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| truncate_chars(value, 60))
+        .unwrap_or_else(|| prettify_title(&stem));
+    let description = body
+        .get("description")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_owned();
+    let is_visible = body
+        .get("is_visible")
+        .and_then(Value::as_bool)
+        .unwrap_or(true);
+
+    let sites_dir = state.config.paths.sites_dir.clone();
+    let dest = sites_dir.join(&slug);
+    if dest.exists() {
+        return Err(ApiError::bad_request(
+            "slug_taken",
+            format!("站点目录 `{slug}` 已存在，请通过 slug 字段指定其他标识"),
+        ));
+    }
+    tokio::fs::create_dir_all(&sites_dir)
+        .await
+        .map_err(|err| ApiError::internal(format!("创建站点根目录失败：{err}")))?;
+
+    let staging = sites_dir.join(format!(
+        ".import-{}-{:016x}",
+        now_unix(),
+        rand::random::<u64>()
+    ));
+    let copy_src = src.clone();
+    let copy_dst = staging.clone();
+    let copied = tokio::task::spawn_blocking(move || copy_dir_all(&copy_src, &copy_dst))
+        .await
+        .map_err(|err| ApiError::internal(format!("复制任务异常：{err}")))?;
+    let bytes = match copied {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            cleanup_dir(&staging).await;
+            return Err(ApiError::bad_request(
+                "copy_failed",
+                format!("复制站点目录失败：{err}"),
+            ));
+        }
+    };
+    if let Err(err) = tokio::fs::rename(&staging, &dest).await {
+        cleanup_dir(&staging).await;
+        return Err(ApiError::internal(format!("落盘站点目录失败：{err}")));
+    }
+
+    let input = SiteInput {
+        title,
+        url: site_url(&headers, &state, &slug),
+        description,
+        icon_url: String::new(),
+        category_id: None,
+        slug: Some(slug.clone()),
+        sort_order: None,
+        is_pinned: false,
+        is_visible,
+    };
+    let site = match sites::create(&state.db, input).await {
+        Ok(site) => site,
+        Err(err) => {
+            cleanup_dir(&dest).await;
+            return Err(ApiError::from(err));
+        }
+    };
+
+    let tags = crate::tech::ensure(&state, site.id, &slug).await;
+
+    record_audit(
+        &state,
+        Some(user_id),
+        "site.import_path",
+        format!("site:{}", site.id),
+        format!("slug={slug};from={raw};bytes={bytes}"),
+        &headers,
+    )
+    .await;
+
+    let site_value = serde_json::to_value(&site)
+        .map_err(|err| ApiError::internal(format!("序列化站点失败：{err}")))?;
+    Ok(json_ok(json!({
+        "site": crate::tech::attach(site_value, &tags),
+        "paths": {
+            "source": absolute_path(&src),
+            "site_dir": absolute_path(&dest),
+        },
+        "bytes": bytes,
+    })))
+}
+
+/// 递归复制目录（跳过符号链接与特殊文件），返回复制字节数。
+fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<u64> {
+    std::fs::create_dir_all(dst)?;
+    let mut bytes = 0u64;
+    for entry in std::fs::read_dir(src)? {
+        let entry = entry?;
+        let path = entry.path();
+        let target = dst.join(entry.file_name());
+        let file_type = entry.file_type()?;
+        if file_type.is_dir() {
+            bytes += copy_dir_all(&path, &target)?;
+        } else if file_type.is_file() {
+            std::fs::copy(&path, &target)?;
+            bytes += entry.metadata().map(|meta| meta.len()).unwrap_or(0);
+        }
+    }
+    Ok(bytes)
+}
+
+/// 读取当前上传上限（字节）。`None` 表示不限制。
+///
+/// 优先取设置项 `hosting.max_upload_mb`（0 表示不限制），回退到配置文件
+/// `[limits] max_upload_mb`，两者都缺省时用内置默认值。
+pub async fn upload_limit_bytes(state: &AppState) -> Option<u64> {
+    let from_settings = settings::load(&state.db).await.ok().and_then(|flat| {
+        flat.get("hosting.max_upload_mb")
+            .and_then(|raw| raw.trim().parse::<u64>().ok())
+    });
+    let mb = from_settings.unwrap_or(state.config.limits.max_upload_mb);
+    if mb == 0 {
+        None
+    } else {
+        Some(mb.saturating_mul(1024 * 1024))
+    }
+}
+
+/// 是否保留导入的原始 zip 包（设置项 `hosting.keep_zip`）。
+async fn keep_zip_enabled(state: &AppState) -> bool {
+    settings::load(&state.db)
+        .await
+        .ok()
+        .and_then(|flat| {
+            flat.get("hosting.keep_zip")
+                .map(|raw| matches!(raw.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+        })
+        .unwrap_or(true)
+}
+
+/// 把导入包复制到 `zips_dir/<slug>.zip`，返回归档文件绝对路径。
+async fn archive_zip(state: &AppState, source: &Path, slug: &str) -> Option<String> {
+    let dir = state.config.paths.zips_dir.clone();
+    if let Err(err) = tokio::fs::create_dir_all(&dir).await {
+        eprintln!("[onesite] 创建压缩包目录失败：{err}");
+        return None;
+    }
+    let target = dir.join(format!("{slug}.zip"));
+    match tokio::fs::copy(source, &target).await {
+        Ok(_) => Some(absolute_path(&target)),
+        Err(err) => {
+            eprintln!("[onesite] 归档导入包失败：{err}");
+            None
+        }
+    }
+}
+
+/// 把相对路径补成绝对路径，便于前端/接口直接告诉用户文件落盘位置。
+fn absolute_path(path: &Path) -> String {
+    let absolute = if path.is_absolute() {
+        path.to_path_buf()
+    } else {
+        std::env::current_dir()
+            .map(|cwd| cwd.join(path))
+            .unwrap_or_else(|_| path.to_path_buf())
+    };
+    absolute.to_string_lossy().to_string()
+}
+
+/// 字节数向上取整到 MB，仅用于提示文案。
+fn bytes_to_mb(bytes: u64) -> u64 {
+    bytes.saturating_add(1024 * 1024 - 1) / (1024 * 1024)
 }
 
 fn import_summary(report: &ExtractReport) -> Value {

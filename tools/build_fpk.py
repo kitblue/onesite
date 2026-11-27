@@ -12,13 +12,15 @@
       不修改模板本身；
     * cmd/config、cmd/service、cmd/package、cmd/config_init、cmd/config_callback、
       wizard/{install,config} 由本脚本重写；
-    * app.tgz 内只放 bin/onesite-server（前端资源已内嵌，运行时零磁盘依赖）；
-    * manifest 的 version / checksum / desc / changelog 统一由本脚本写入：
-      checksum 取 app.tgz 的 md5，service_port 保持 8790、native_app=true，
-      desktop_uidir=ui + desktop_applaunchname=onesite.Application 保证桌面图标可点击进入。
+    * app.tgz 内放 bin/onesite-server 与 ui/（config + index.html + images），
+      与 fnvault 一致：桌面图标由应用目录下的 ui/images 渲染，只放 fpk 顶层不会安装；
+    * manifest 整份由本脚本重写（不继承模板旧文案）：version / checksum / desc /
+      changelog / os_min_version / disable_authorization_path 全部显式声明，
+      service_port=8790、desktop_uidir=ui + desktop_applaunchname=onesite.Application。
 """
 import argparse
 import hashlib
+import io
 import json
 import os
 import re
@@ -41,23 +43,84 @@ DESKTOP_APP = "onesite.Application"
 
 # 应用中心列表与桌面图标共用的对外介绍：只讲功能，不描述实现方式。
 MANIFEST_DESC = (
-    "上传静态站点压缩包即可自动建站上线，自动修正包内资源引用路径，"
-    "兼容带动画、多级目录、哈希路由的复杂站点；内置团队导航门户，支持搜索、分类、"
-    "图标与点击统计；后台提供站点、分类、用户、常规设置与备份管理；"
-    "支持飞牛桌面图标一键进入。默认账号 admin，默认口令 123456，首次登录需修改口令。"
+    "上传压缩包即可自动建站上线，自动改写包内资源引用，静态站、SPA、Vue/React 产物与 H5 游戏"
+    "都能直接运行，上传上限可在设置中调整；站点建好自动进入导航门户，支持搜索、分类、图标与"
+    "点击统计；后台可看站点技术信息、管理分类与用户、调整常规设置、查看存储路径；支持飞牛"
+    "桌面图标一键进入。默认账号 admin，默认口令 123456，首次登录需修改口令。"
 )
 
-MANIFEST_CHANGELOG = (
-    "v3.0.0：新增飞牛桌面图标一键进入（安装后桌面直接点击打开门户）；"
-    "新增应用中心「常规设置」，可调整站点目录、压缩包目录、登录有效期、"
-    "反向代理与 HTTPS 登录凭证选项、日志级别，保存后自动重启生效；"
-    "默认账号 admin、默认口令 123456，首次登录强制修改口令；"
-    "上传 zip 自动建站时统一修正站点资源引用路径，避免子路径部署后样式脚本 404；"
-    "站点与压缩包目录默认落在应用数据目录，可在常规设置中改到共享目录。"
-)
+# 对齐 fnvault 的更新说明形态：每个版本一行 `x.y.z: 说明`，应用中心与商店按行展示
+MANIFEST_CHANGELOGS = [
+    "0.1.3: 上传上限与站点能力完善。① 新增设置项 hosting.max_upload_mb（默认 4096，填 0 不限），"
+    "不再硬编码 250MB，改完即时生效。② zip 建站成功后直接给出站点链接，可打开或复制，站点同时"
+    "进入导航页。③ 站点详情新增技术信息（程序语言、框架、构建工具、数据库、标准、H5/3D 特征），"
+    "支持一键重新探测。④ 扩充托管 MIME，完善静态站与 H5 游戏（wasm/pck/unityweb/glb/ktx2 等）"
+    "支持。⑤ 仓库根提供静态 fnpack.json 源索引，飞牛第三方应用源填该地址即可识别安装本应用，"
+    "应用自身不对外提供任何源接口。⑥ 新增 /api/storage/paths，可在后台"
+    "查看站点、数据与上传的真实目录。⑦ 导入失败提示按连接中断、超限、未登录分别给出处置建议。",
+    "0.1.2: 修复安装后桌面图标不生成、应用中心设置项不显示。① ui/（config、index.html、"
+    "images/icon_{0}.png）此前只放在 fpk 顶层、未进 app.tgz，安装端不会装到应用目录，"
+    "现在随 app.tgz 一起安装，桌面图标点开即进导航页。② config/resource 只保留 data-share "
+    "共享卷声明（OneSite，onesite 读写），配合 disable_authorization_path=false，设置页才出现"
+    "「授权目录」；授权结果经 TRIM_DATA_ACCESSIBLE_PATHS 下发并在保存后重启生效。"
+    "③ manifest 改为飞牛规范的无引号 `key = value` 形态、checksum 尾行，字段值不再被当成带引号"
+    "字符串，桌面入口与商店信息按实际值匹配。④ 版本号与 CHANGELOG 同步到 0.1.2。",
+    "0.1.1: 桌面图标与应用中心常规设置。① manifest 声明 desktop_uidir=ui 与 "
+    "desktop_applaunchname=onesite.Application。② 新增 wizard/config 配置向导与 "
+    "cmd/config_init、config_callback 生命周期脚本，可改站点目录、压缩包目录、登录有效期、"
+    "反代信任头、HTTPS Cookie、日志级别。③ 后端新增 zip 上传建站 /api/sites/import，安全解压并"
+    "自动改写包内引用路径。④ 后台站点管理新增「上传 zip 建站」入口。",
+    "0.1.0: 首个可安装版本。Rust 重写主体落地：SQLite 迁移、会话鉴权、站点/分类/统计接口与 "
+    "Svelte 5 前端；首启预置 6 个默认分类，固定初始口令 admin/123456 并强制首次登录改密。",
+]
 
 UI_TITLE = "OneSite 导航"
 UI_DESC = "建站托管 + 团队导航 + 管理后台"
+
+# 桌面入口页：飞牛从应用目录 ui/index.html 打开桌面图标，缺它会打不开
+UI_INDEX_HTML = """<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>__TITLE__</title>
+<meta http-equiv="refresh" content="0; url=/">
+<style>
+html,body{height:100%;margin:0;background:#0f172a;color:#e2e8f0;
+font:15px/1.7 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
+.box{height:100%;display:flex;flex-direction:column;align-items:center;
+justify-content:center;gap:10px;text-align:center;padding:24px}
+.b{font-size:20px;font-weight:600}
+a{color:#38bdf8;text-decoration:none;border:1px solid #38bdf8;
+border-radius:8px;padding:8px 18px;margin-top:8px}
+a:hover{background:#38bdf8;color:#0f172a}
+</style>
+</head>
+<body>
+<div class="box">
+<div class="b">__TITLE__</div>
+<div>__DESC__</div>
+<a href="/">进入 OneSite</a>
+</div>
+</body>
+</html>
+"""
+
+# 与 fnvault 同构：声明共享卷，应用设置页才会出现「授权目录」项
+RESOURCE = json.dumps(
+    {
+        "data-share": {
+            "shares": [
+                {"name": "OneSite", "permission": {"rw": ["onesite"]}}
+            ]
+        },
+    },
+    ensure_ascii=False,
+    indent=4,
+) + "\n"
+
+# fpk 顶层只允许这些条目（ui/ 与 config/ 的运行时副本走 app.tgz，顶层不再重复）
+TOP_ITEMS = ("manifest", "ICON.PNG", "ICON_256.PNG", "app.tgz", "cmd", "config", "wizard")
 
 CONFIG = """#!/bin/bash
 # OneSite 运行参数（全部来自框架环境变量与「常规设置」，禁止硬编码卷号/绝对卷路径）
@@ -71,8 +134,10 @@ ENV_FILE="${APP_HOME}/onesite.env"
 SETTINGS_FILE="${APP_HOME}/onesite.settings"
 APP_PORT="${TRIM_SERVICE_PORT:-8790}"
 APP_BIND="${ONESITE_BIND:-0.0.0.0}"
-# 共享目录由 config/resource 的 data-share 声明，框架通过 TRIM_DATA_SHARE_PATHS 下发
+# 共享目录由 config/resource 的 data-share 声明，框架通过 TRIM_DATA_SHARE_PATHS 下发；
+# 应用设置页「授权目录」的结果经 TRIM_DATA_ACCESSIBLE_PATHS 下发（同 fnvault 口径）
 DATA_SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}"
+DATA_ACCESSIBLE_PATHS="${TRIM_DATA_ACCESSIBLE_PATHS:-}"
 SVC_QUIET=""
 
 # 读取「常规设置」保存项：文件不存在或无该项时返回空串（空值表示沿用应用默认值）
@@ -125,6 +190,9 @@ start_app() {
     export RUST_LOG="${RUST_LOG:-info}"
     if [ -n "${DATA_SHARE_PATHS}" ]; then
         export TRIM_DATA_SHARE_PATHS="${DATA_SHARE_PATHS}"
+    fi
+    if [ -n "${DATA_ACCESSIBLE_PATHS}" ]; then
+        export TRIM_DATA_ACCESSIBLE_PATHS="${DATA_ACCESSIBLE_PATHS}"
     fi
     nohup "${APP_BIN}" >>"${LOG_FILE}" 2>&1 &
     pid=$!
@@ -485,7 +553,7 @@ def prepare_stage(version):
     copy_file(os.path.join(TEMPLATE, "manifest"), os.path.join(STAGE, "manifest"), 0o644)
     for icon in ("ICON.PNG", "ICON_256.PNG"):
         copy_file(os.path.join(TEMPLATE, icon), os.path.join(STAGE, icon), 0o644)
-    for sub in ("app", "config", "wizard", "cmd"):
+    for sub in ("config", "wizard", "cmd"):
         src = os.path.join(TEMPLATE, sub)
         if os.path.isdir(src):
             shutil.copytree(src, os.path.join(STAGE, sub), dirs_exist_ok=True)
@@ -514,39 +582,93 @@ def prepare_stage(version):
         json.dumps(WIZARD_CONFIG, ensure_ascii=False, indent=2) + "\n",
     )
 
-    # 4) app/ui/config 与 3.0 描述、端口保持 8790
-    ui_cfg = os.path.join(STAGE, "app", "ui", "config")
-    if os.path.isfile(ui_cfg):
-        with open(ui_cfg, encoding="utf-8") as fh:
-            data = json.load(fh)
-        app = data.get(".url", {}).get("onesite.Application", {})
-        if app:
-            app["port"] = "8790"
-            app["desc"] = "建站托管 + 团队导航 + 管理后台（Rust 单进程）"
-            with open(ui_cfg, "w", encoding="utf-8", newline="\n") as fh:
-                json.dump(data, fh, ensure_ascii=False, indent=4)
-                fh.write("\n")
+    # 4) 运行时 ui/：桌面图标与入口页，随 app.tgz 装到应用目录
+    build_ui()
+
+    # 5) 共享卷声明：应用设置页的「授权目录」依赖 data-share
+    res_path = os.path.join(STAGE, "config", "resource")
+    os.makedirs(os.path.dirname(res_path), exist_ok=True)
+    with open(res_path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(RESOURCE)
+    os.chmod(res_path, 0o644)
     return STAGE
+
+
+def build_ui():
+    """生成运行时 ui/：桌面图标读 ui/images，入口页读 ui/index.html。"""
+    ui = os.path.join(STAGE, "_ui")
+    img = os.path.join(ui, "images")
+    os.makedirs(img, exist_ok=True)
+    src_dir = os.path.join(TEMPLATE, "app", "ui", "images")
+    copy_file(os.path.join(src_dir, "icon_64.png"), os.path.join(img, "icon_64.png"), 0o644)
+    copy_file(os.path.join(src_dir, "icon_256.png"), os.path.join(img, "icon_256.png"), 0o644)
+    # 飞牛按 icon_{0}.png 取图，另备 64/256 与 appname 命名的兜底文件名
+    copy_file(os.path.join(src_dir, "icon_64.png"), os.path.join(img, "64.png"), 0o644)
+    copy_file(os.path.join(src_dir, "icon_256.png"), os.path.join(img, "256.png"), 0o644)
+    copy_file(os.path.join(src_dir, "icon_256.png"), os.path.join(img, "onesite.png"), 0o644)
+    copy_file(os.path.join(src_dir, "icon_256.png"), os.path.join(img, "icon_onesite.png"), 0o644)
+
+    html = UI_INDEX_HTML.replace("__TITLE__", UI_TITLE).replace("__DESC__", UI_DESC)
+    with open(os.path.join(ui, "index.html"), "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(html)
+
+    cfg_src = os.path.join(TEMPLATE, "app", "ui", "config")
+    data = json.load(open(cfg_src, encoding="utf-8")) if os.path.isfile(cfg_src) else {".url": {}}
+    app = data.setdefault(".url", {}).setdefault(DESKTOP_APP, {})
+    app["title"] = UI_TITLE
+    app["icon"] = "images/icon_{0}.png"
+    app["type"] = "url"
+    app["protocol"] = "http"
+    app["port"] = "8790"
+    app["url"] = "/"
+    # 对齐 fnvault 的 .url 键集（title/icon/type/protocol/port/url/allUsers），不写额外字段
+    app.pop("desc", None)
+    with open(os.path.join(ui, "config"), "w", encoding="utf-8", newline="\n") as fh:
+        json.dump(data, fh, ensure_ascii=False, indent=4)
+        fh.write("\n")
+    return ui
+
+
+def _tar_mode(arcname):
+    """目录 755、cmd/ 与 bin/ 下脚本 755、其余 644，统一 root:root。"""
+    return 0o755 if arcname.startswith(("cmd/", "bin/")) else 0o644
+
+
+def _tar_dir(tar, arcname):
+    info = tarfile.TarInfo(arcname)
+    info.type = tarfile.DIRTYPE
+    info.mode = 0o755
+    info.mtime = MTIME
+    info.uid = info.gid = 0
+    info.uname = info.gname = "root"
+    tar.addfile(info)
+
+
+def _tar_add(tar, fs_path, arcname):
+    """按 fnvault 归档风格递归写入，不用 tarfile 的 filter（会复用 TarInfo 导致成员名错位）。"""
+    if os.path.isdir(fs_path):
+        _tar_dir(tar, arcname)
+        for name in sorted(os.listdir(fs_path)):
+            _tar_add(tar, os.path.join(fs_path, name), arcname + "/" + name)
+        return
+    info = tarfile.TarInfo(arcname)
+    info.size = os.path.getsize(fs_path)
+    info.mode = _tar_mode(arcname)
+    info.mtime = MTIME
+    info.uid = info.gid = 0
+    info.uname = info.gname = "root"
+    with open(fs_path, "rb") as fh:
+        tar.addfile(info, fh)
 
 
 def build_app_tgz(bin_path):
     target = os.path.join(STAGE, "app.tgz")
     with tarfile.open(target, "w:gz", compresslevel=9) as tar:
-        info = tarfile.TarInfo("./bin")
-        info.type = tarfile.DIRTYPE
-        info.mode = 0o755
-        info.mtime = MTIME
-        info.uid = info.gid = 0
-        info.uname = info.gname = "root"
-        tar.addfile(info)
-        info = tarfile.TarInfo("./bin/onesite-server")
-        info.size = os.path.getsize(bin_path)
-        info.mode = 0o755
-        info.mtime = MTIME
-        info.uid = info.gid = 0
-        info.uname = info.gname = "root"
-        with open(bin_path, "rb") as fh:
-            tar.addfile(info, fh)
+        # bin/onesite-server：单二进制，无外部运行时依赖
+        _tar_dir(tar, "bin")
+        _tar_add(tar, bin_path, "bin/onesite-server")
+        # ui/：桌面图标与入口页必须随程序归档装到应用目录，只放 fpk 顶层不会安装
+        _tar_add(tar, os.path.join(STAGE, "_ui"), "ui")
     return target
 
 
@@ -558,44 +680,117 @@ def md5_of(path):
     return h.hexdigest()
 
 
+def manifest_fields(version, checksum):
+    """飞牛标准键集（对齐 fnvault 的 fnos/manifest 形态）：值不加引号，
+    checksum 固定为最后一行；disable_authorization_path=false 才会出现「授权目录」。"""
+    return [
+        ("appname", "onesite"),
+        ("version", version),
+        ("display_name", UI_TITLE),
+        ("desc", MANIFEST_DESC),
+        ("source", "thirdparty"),
+        ("platform", "x86"),
+        ("os_min_version", "1.1.8"),
+        ("maintainer", "ike"),
+        ("maintainer_url", "https://github.com/kitblue"),
+        ("distributor", "ike"),
+        ("distributor_url", "https://github.com/kitblue"),
+        ("install_type", "root"),
+        ("ctl_stop", "true"),
+        ("checkport", "true"),
+        ("service_port", "8790"),
+        ("disable_authorization_path", "false"),
+        ("desktop_uidir", "ui"),
+        ("desktop_applaunchname", DESKTOP_APP),
+    ]
+
+
 def update_manifest(version, checksum):
+    """按 `key<pad>= value` 写盘；changelog 每版本一行，checksum 必须是最后一行。"""
     path = os.path.join(STAGE, "manifest")
-    lines = []
-    with open(path, encoding="utf-8") as fh:
-        for line in fh:
-            if line.startswith("version="):
-                line = 'version="%s"\n' % version
-            elif line.startswith("checksum="):
-                line = 'checksum="%s"\n' % checksum
-            lines.append(line)
+    width = max(len(k) for k, _ in manifest_fields(version, checksum)) + 1
+    lines = ["%s= %s" % (k.ljust(width), v) for k, v in manifest_fields(version, checksum)]
+    for text in MANIFEST_CHANGELOGS:
+        lines.append("%s= %s" % ("changelog".ljust(width), text))
+    lines.append("%s= %s" % ("checksum".ljust(width), checksum))
     with open(path, "w", encoding="utf-8", newline="\n") as fh:
-        fh.writelines(lines)
+        fh.write("\n".join(lines) + "\n")
 
 
-def _normalize_member(info):
-    """Windows 上 os.chmod 不产生 Unix 权限位，打包时按角色显式归一化，
-    否则解压到 fnOS 后 cmd/ 下的生命周期脚本会丢掉可执行位。"""
-    if info.isdir():
-        info.mode = 0o755
-    elif info.name.split("/")[0] == "cmd" and "/" in info.name:
-        info.mode = 0o755
-    else:
-        info.mode = 0o644
-    info.uid = info.gid = 0
-    info.uname = info.gname = "root"
-    return info
+def parse_manifest(text):
+    kv = {}
+    for raw in text.splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        key, value = line.split("=", 1)
+        kv[key.strip()] = value.strip()
+    return kv
+
+
+def validate_manifest(kv, ui_config):
+    errs = []
+    for key in ("appname", "version", "display_name", "desc", "source", "platform",
+                "service_port", "desktop_uidir", "desktop_applaunchname", "checksum"):
+        if not kv.get(key):
+            errs.append("manifest 缺少必填字段：%s" % key)
+    if kv.get("source") != "thirdparty":
+        errs.append("manifest source 必须为 thirdparty，当前为 %r" % kv.get("source"))
+    if kv.get("platform") not in ("x86", "arm", "all"):
+        errs.append("manifest platform 只能取 x86 / arm / all，当前为 %r" % kv.get("platform"))
+    if kv.get("install_type", "") not in ("", "root"):
+        errs.append("manifest install_type 只能为空或 root，当前为 %r" % kv.get("install_type"))
+    if not kv.get("service_port", "").isdigit():
+        errs.append("manifest service_port 必须是数字，当前为 %r" % kv.get("service_port"))
+    if any(ch in "\n\r" for ch in kv.get("desc", "")):
+        errs.append("manifest desc 不能换行")
+    launch = kv.get("desktop_applaunchname", "")
+    if launch and launch not in json.dumps(ui_config):
+        errs.append("desktop_applaunchname=%s 在 ui/config 的 .url 中不存在" % launch)
+    for key, value in kv.items():
+        if value.startswith('"') or value.endswith('"'):
+            errs.append("manifest 字段 %s 的值带了引号，飞牛会按字面解析" % key)
+    if errs:
+        raise SystemExit("manifest 校验失败：\n  - " + "\n  - ".join(errs))
+
+
+def self_check(fpk, app_tgz, checksum):
+    """产物自检：checksum、顶层白名单、cmd 可执行位、ui/ 已进 app.tgz。"""
+    members = []
+    with tarfile.open(fpk) as tar:
+        members = [m.name for m in tar.getmembers()]
+        kv = parse_manifest(tar.extractfile("manifest").read().decode("utf-8"))
+        if kv.get("checksum") != checksum:
+            raise SystemExit("自检失败：manifest checksum 与 app.tgz md5 不一致")
+        top = {m.split("/")[0] for m in members}
+        extra = top - set(TOP_ITEMS)
+        if extra:
+            raise SystemExit("自检失败：fpk 顶层出现白名单外成员 %s" % sorted(extra))
+        for name in ("cmd/config", "cmd/service", "cmd/package", "cmd/main"):
+            info = tar.getmember(name)
+            if not info.mode & 0o111:
+                raise SystemExit("自检失败：%s 缺少可执行位" % name)
+        if any(m.startswith("ui/") for m in members):
+            raise SystemExit("自检失败：fpk 顶层不应再放 ui/，请确认 ui 只走 app.tgz")
+    with tarfile.open(fileobj=io.BytesIO(app_tgz)) as tar:
+        names = [m.name for m in tar.getmembers()]
+        for need in ("bin/onesite-server", "ui/config", "ui/index.html"):
+            if need not in names:
+                raise SystemExit("自检失败：app.tgz 缺少 %s（桌面图标与入口页依赖它）" % need)
+        if not any(n.startswith("ui/images/icon_") for n in names):
+            raise SystemExit("自检失败：app.tgz 缺少 ui/images/icon_*.png")
+    log("自检通过：checksum 一致、顶层 %d 项、app.tgz 含 ui/" % len(set(m.split('/')[0] for m in members)))
 
 
 def build_fpk(version):
     os.makedirs(DIST, exist_ok=True)
     fpk = os.path.join(DIST, "onesite-%s.fpk" % version)
     with tarfile.open(fpk, "w:gz", compresslevel=9) as tar:
-        for name in sorted(os.listdir(STAGE)):
-            tar.add(
-                os.path.join(STAGE, name),
-                arcname=name,
-                filter=_normalize_member,
-            )
+        for name in TOP_ITEMS:
+            src = os.path.join(STAGE, name)
+            if not os.path.exists(src):
+                raise SystemExit("fpk 缺少顶层成员: %s" % name)
+            _tar_add(tar, src, name)
     return fpk
 
 
@@ -620,11 +815,18 @@ def main(argv=None):
     update_manifest(args.version, checksum)
     log("app.tgz md5=%s size=%.2f MB" % (checksum, os.path.getsize(app_tgz) / 1048576.0))
 
+    with open(os.path.join(STAGE, "manifest"), encoding="utf-8") as fh:
+        kv = parse_manifest(fh.read())
+    with open(os.path.join(STAGE, "_ui", "config"), encoding="utf-8") as fh:
+        ui_config = json.load(fh)
+    validate_manifest(kv, ui_config)
+
     fpk = build_fpk(args.version)
     size = os.path.getsize(fpk)
     log("fpk: %s (%.2f MB)" % (fpk, size / 1048576.0))
     if size > MAX_FPK_BYTES:
         raise SystemExit("fpk 体积超出 8MB 上限: %d bytes" % size)
+    self_check(fpk, open(app_tgz, "rb").read(), checksum)
     log("done")
     return 0
 

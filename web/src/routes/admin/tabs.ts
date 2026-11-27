@@ -7,6 +7,7 @@ export type AdminTab =
   | 'categories'
   | 'users'
   | 'storage'
+  | 'source'
   | 'logs'
   | 'backups'
   | 'settings';

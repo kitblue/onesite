@@ -14,7 +14,7 @@
   import CategoriesView from './admin/CategoriesView.svelte';
   import UsersView from './admin/UsersView.svelte';
   import StorageView from './admin/StorageView.svelte';
-  import LogsView from './admin/LogsView.svelte';
+    import LogsView from './admin/LogsView.svelte';
   import BackupsView from './admin/BackupsView.svelte';
   import SettingsView from './admin/SettingsView.svelte';
   import '$styles/admin-ui.css';

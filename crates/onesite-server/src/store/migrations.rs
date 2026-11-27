@@ -13,7 +13,7 @@ use crate::store::DbResultExt;
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// 迁移脚本列表（顺序不可变更）。
-pub const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2, SCHEMA_V3];
+pub const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4];
 
 /// 生成初始 schema。
 const SCHEMA_V1: &str = r#"
@@ -117,6 +117,21 @@ CREATE TABLE IF NOT EXISTS legacy_imports (
     summary     TEXT    NOT NULL DEFAULT ''
 );
 CREATE UNIQUE INDEX IF NOT EXISTS idx_legacy_imports_digest ON legacy_imports(digest);
+"#;
+
+/// 站点技术指纹缓存（P5）。
+///
+/// - `digest` 是站点目录的轻量指纹（文件数 + 总字节 + 最新 mtime），
+///   目录没变过就直接复用 `payload`，不必每次打开详情页都重扫；
+/// - `payload` 是 `[{group,label,evidence}]` 的 JSON 数组；
+/// - 站点删除时由外键级联清理。
+const SCHEMA_V4: &str = r#"
+CREATE TABLE IF NOT EXISTS site_tech (
+    site_id    INTEGER PRIMARY KEY REFERENCES sites(id) ON DELETE CASCADE,
+    digest     TEXT    NOT NULL DEFAULT '',
+    payload    TEXT    NOT NULL DEFAULT '[]',
+    updated_at INTEGER NOT NULL
+);
 "#;
 
 /// 把数据库升级到 [`LATEST_VERSION`]，返回升级后的版本号。

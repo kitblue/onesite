@@ -13,6 +13,7 @@ pub mod hosting;
 pub mod logging;
 pub mod state;
 pub mod store;
+pub mod tech;
 
 #[cfg(test)]
 mod tests;

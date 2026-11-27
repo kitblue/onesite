@@ -3,8 +3,10 @@
   import Icon from '$lib/components/Icon.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
   import EmptyState from '$lib/components/EmptyState.svelte';
+  import Drawer from '$lib/components/Drawer.svelte';
   import { api, ApiError } from '$lib/api';
   import type { BootstrapPayload, Site } from '$lib/types';
+  import { techGroups, techSummary } from '$lib/tech';
   import { iconPaths, type IconName } from '$lib/icons';
   import {
     applyAccent,
@@ -30,6 +32,7 @@
   let colorMode = $state<ColorMode>('light');
   let searchEl = $state<HTMLInputElement | null>(null);
   let gridEl = $state<HTMLUListElement | null>(null);
+  let detailSite = $state<Site | null>(null);
 
   const settings = $derived(payload?.settings ?? null);
   const stats = $derived(
@@ -554,12 +557,106 @@
                 <Icon name="external" size={14} cssClass="site-card__ext" />
               </span>
             </a>
+            <button
+              class="site-card__techbar"
+              type="button"
+              aria-label={`查看 ${site.title} 的站点详情与技术信息`}
+              onclick={(event) => {
+                event.preventDefault();
+                event.stopPropagation();
+                detailSite = site;
+              }}
+            >
+              <span class="site-card__tags">
+                {#each techSummary(site) as tag}
+                  <span class="site-card__tag">{tag}</span>
+                {/each}
+                {#if !techSummary(site).length}
+                  <span class="site-card__tag site-card__tag--muted">未探测技术信息</span>
+                {/if}
+              </span>
+              <span class="site-card__more">详情</span>
+            </button>
           </li>
         {/each}
       </ul>
     {/if}
   </section>
 </main>
+
+<Drawer open={detailSite !== null} title="站点详情" onclose={() => (detailSite = null)}>
+  {#if detailSite}
+    {@const site = detailSite}
+    <div class="site-detail">
+      <div class="site-detail__head">
+        <span class="site-detail__icon">
+          {#if site.icon_url}
+            <img src={site.icon_url} alt="" width="36" height="36" loading="lazy" />
+          {:else}
+            <span class="site-detail__letter" aria-hidden="true">{initialOf(site.title)}</span>
+          {/if}
+        </span>
+        <div class="site-detail__title">
+          <h3>{site.title}</h3>
+          <a class="site-detail__link" href={site.url} target="_blank" rel="noopener noreferrer">
+            {hostOf(site.url)}
+          </a>
+        </div>
+      </div>
+
+      <p class="site-detail__desc">{site.description || '暂无描述'}</p>
+
+      <dl class="site-detail__meta">
+        <div>
+          <dt>所属分类</dt>
+          <dd>{site.category_id ? categoryName(site.category_id) : '未分类'}</dd>
+        </div>
+        <div>
+          <dt>托管路径</dt>
+          <dd>{site.slug ? `/s/${site.slug}` : '外链站点'}</dd>
+        </div>
+        <div>
+          <dt>累计点击</dt>
+          <dd>{site.click_count}</dd>
+        </div>
+        <div>
+          <dt>添加时间</dt>
+          <dd>{formatTime(site.created_at)}</dd>
+        </div>
+      </dl>
+
+      <section class="site-detail__tech">
+        <h4>技术信息</h4>
+        {#if techGroups(site).length}
+          <div class="site-detail__groups">
+            {#each techGroups(site) as group}
+              <div class="site-detail__group">
+                <span class="site-detail__group-label">{group.label}</span>
+                <div class="site-detail__tags">
+                  {#each group.items as tag}
+                    <span class="site-detail__tag" title={tag.evidence}>{tag.label}</span>
+                  {/each}
+                </div>
+              </div>
+            {/each}
+          </div>
+          <p class="site-detail__hint">标签由后端扫描站点目录得出，悬停可看判定依据。</p>
+        {:else}
+          <p class="site-detail__hint">
+            暂未探测到技术信息。托管站点在导入时会自动扫描；也可以到后台打开该站点详情触发一次探测。
+          </p>
+        {/if}
+      </section>
+    </div>
+  {/if}
+  {#snippet footer()}
+    {#if detailSite}
+      <button class="os-btn os-btn--primary" type="button" onclick={() => openSite(detailSite!)}>
+        打开站点
+      </button>
+    {/if}
+  {/snippet}
+</Drawer>
 
 <footer class="footer">
   <div class="container footer__inner">
@@ -944,6 +1041,196 @@
   .site-card:hover :global(.site-card__ext) {
     opacity: 1;
     color: var(--accent-text);
+  }
+
+  /* 技术信息条：卡片下方独立的辅助行，展示技术标签并提供详情入口（避免在 <a> 内嵌套按钮） */
+  .site-grid > li {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+
+  .site-card__techbar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    width: 100%;
+    padding: 1px 4px;
+    border: 0;
+    background: none;
+    color: var(--text-muted);
+    font: inherit;
+    text-align: left;
+    cursor: pointer;
+  }
+
+  .site-card__techbar:focus-visible {
+    outline: 2px solid var(--accent-500);
+    outline-offset: 2px;
+    border-radius: var(--radius-sm);
+  }
+
+  .site-card__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    min-width: 0;
+  }
+
+  .site-card__tag {
+    padding: 1px 7px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    font-size: 11px;
+    line-height: 1.6;
+    color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .site-card__tag--muted {
+    opacity: 0.65;
+  }
+
+  .site-card__more {
+    flex: none;
+    font-size: 11px;
+    color: var(--text-muted);
+    transition: color var(--duration-fast) var(--ease-out);
+  }
+
+  .site-card__techbar:hover .site-card__more {
+    color: var(--accent-text);
+  }
+
+  /* 详情抽屉 */
+  .site-detail {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-5);
+  }
+
+  .site-detail__head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+  }
+
+  .site-detail__icon {
+    display: grid;
+    place-items: center;
+    width: 48px;
+    height: 48px;
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    overflow: hidden;
+    flex: none;
+  }
+
+  .site-detail__icon img {
+    width: 32px;
+    height: 32px;
+    object-fit: contain;
+  }
+
+  .site-detail__letter {
+    font-size: var(--text-lg);
+    font-weight: 600;
+    color: var(--accent-text);
+  }
+
+  .site-detail__title h3 {
+    font-size: var(--text-base);
+    margin-bottom: 2px;
+  }
+
+  .site-detail__link {
+    font-family: var(--font-mono);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    text-decoration: none;
+    word-break: break-all;
+  }
+
+  .site-detail__link:hover {
+    color: var(--accent-text);
+    text-decoration: underline;
+  }
+
+  .site-detail__desc {
+    font-size: var(--text-sm);
+    color: var(--text-muted);
+    line-height: 1.7;
+  }
+
+  .site-detail__meta {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--surface-2);
+  }
+
+  .site-detail__meta dt {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    margin-bottom: 2px;
+  }
+
+  .site-detail__meta dd {
+    margin: 0;
+    font-size: var(--text-sm);
+    font-variant-numeric: tabular-nums;
+  }
+
+  .site-detail__tech h4 {
+    font-size: var(--text-sm);
+    margin-bottom: var(--space-3);
+  }
+
+  .site-detail__groups {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-3);
+  }
+
+  .site-detail__group {
+    display: grid;
+    grid-template-columns: 76px minmax(0, 1fr);
+    align-items: start;
+    gap: var(--space-2);
+  }
+
+  .site-detail__group-label {
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    padding-top: 2px;
+  }
+
+  .site-detail__tags {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .site-detail__tag {
+    padding: 2px 9px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    font-size: var(--text-xs);
+    cursor: help;
+  }
+
+  .site-detail__hint {
+    margin-top: var(--space-3);
+    font-size: var(--text-xs);
+    color: var(--text-muted);
+    line-height: 1.7;
   }
 
   .footer {

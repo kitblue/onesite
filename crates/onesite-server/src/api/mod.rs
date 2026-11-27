@@ -51,7 +51,13 @@ pub fn router(state: AppState) -> Router {
         .route("/api/sites/reorder", post(sites::reorder))
         .route(
             "/api/sites/import",
-            post(sites_upload::import_zip).layer(DefaultBodyLimit::max(sites_upload::BODY_LIMIT)),
+            // 体积校验在 handler 内按设置项动态判断，路由层不再固定上限：
+            // 固定上限会让超大包在建站前就被框架直接断开，前端只看到“网络异常”。
+            post(sites_upload::import_zip).layer(DefaultBodyLimit::disable()),
+        )
+        .route(
+            "/api/sites/import-path",
+            post(sites_upload::import_path),
         )
         .route(
             "/api/sites/{id}",
@@ -70,6 +76,7 @@ pub fn router(state: AppState) -> Router {
             post(users::reset_password),
         )
         .route("/api/storage/tree", get(storage::tree))
+        .route("/api/storage/paths", get(storage::paths))
         .route("/api/storage/summary", get(storage::summary))
         .route("/api/logs", get(logs::list))
         .route("/api/backups", get(backups::list).post(backups::create))

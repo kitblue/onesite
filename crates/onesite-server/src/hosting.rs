@@ -70,6 +70,17 @@ pub fn content_type_for(path: &Path) -> &'static str {
         "pdf" => "application/pdf",
         "wasm" => "application/wasm",
         "zip" => "application/zip",
+        // H5 游戏 / 3D 站点常见资源：Unity WebGL、Godot、Cocos、three.js 等
+        "data" | "mem" | "pck" | "unityweb" | "bin" | "drc" | "basis" => {
+            "application/octet-stream"
+        }
+        "glb" => "model/gltf-binary",
+        "gltf" => "model/gltf+json",
+        "ktx2" => "image/ktx2",
+        "astc" => "image/astc",
+        "webmanifest" => "application/manifest+json",
+        "vtt" => "text/vtt; charset=utf-8",
+        "atlas" | "fnt" | "csv" | "md" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
 }
