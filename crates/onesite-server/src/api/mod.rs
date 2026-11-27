@@ -9,6 +9,7 @@ pub mod logs;
 pub mod portal;
 pub mod settings;
 pub mod sites;
+pub mod sites_upload;
 pub mod storage;
 pub mod users;
 
@@ -48,6 +49,10 @@ pub fn router(state: AppState) -> Router {
         // 站点
         .route("/api/sites", get(sites::list).post(sites::create))
         .route("/api/sites/reorder", post(sites::reorder))
+        .route(
+            "/api/sites/import",
+            post(sites_upload::import_zip).layer(DefaultBodyLimit::max(sites_upload::BODY_LIMIT)),
+        )
         .route(
             "/api/sites/{id}",
             get(sites::detail).put(sites::update).delete(sites::delete),

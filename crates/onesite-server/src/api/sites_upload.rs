@@ -1,0 +1,442 @@
+//! 上传 zip 包建站：`POST /api/sites/import`。
+//!
+//! 流程：CSRF 校验 → 流式落盘上传包（超限立即中断）→ 后台线程安全解压到临时目录
+//! → 原子改名为站点目录 → 写入 `sites` 记录 → 审计。
+//! 任一步失败都会清理临时目录与上传包，不留半成品。
+
+use std::path::{Path, PathBuf};
+
+use axum::extract::{Multipart, State};
+use axum::http::header;
+use axum::http::HeaderMap;
+use axum::Json;
+use serde_json::{json, Value};
+use tokio::io::AsyncWriteExt;
+
+use onesite_core::validate;
+
+use crate::api::{record_audit, require_csrf};
+use crate::archive::{self, ArchiveError, ExtractReport};
+use crate::auth::json_ok;
+use crate::auth::session::Session;
+use crate::error::ApiError;
+use crate::state::AppState;
+use crate::store::settings;
+use crate::store::sites::{self, SiteInput};
+
+/// 上传包最大字节数（含 multipart 包装的少量余量），供路由层设置 body 上限。
+pub const BODY_LIMIT: usize = archive::MAX_UPLOAD_SIZE as usize + 2 * 1024 * 1024;
+
+/// 响应里最多回显多少条被跳过的条目。
+const SKIPPED_PREVIEW: usize = 50;
+
+/// 表单里的可选字段。
+#[derive(Debug, Default)]
+struct ImportForm {
+    title: Option<String>,
+    slug: Option<String>,
+    description: Option<String>,
+    is_visible: Option<bool>,
+}
+
+/// `POST /api/sites/import`：上传 zip 包，解压为可访问的静态站点。
+pub async fn import_zip(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    mut multipart: Multipart,
+) -> Result<Json<Value>, ApiError> {
+    require_csrf(&headers, &state)?;
+
+    let mut form = ImportForm::default();
+    let mut upload: Option<(PathBuf, String)> = None;
+
+    while let Some(field) = multipart.next_field().await.map_err(|err| {
+        ApiError::bad_request("invalid_multipart", format!("解析上传内容失败：{err}"))
+    })? {
+        let name = field.name().unwrap_or_default().to_owned();
+        if name == "file" {
+            if upload.is_some() {
+                return Err(ApiError::bad_request(
+                    "duplicate_file",
+                    "一次只能上传一个 zip 包",
+                ));
+            }
+            let file_name = field
+                .file_name()
+                .map(|value| value.to_owned())
+                .unwrap_or_else(|| "site.zip".to_owned());
+            let staging = upload_path(&state)?;
+            let mut handle = tokio::fs::File::create(&staging)
+                .await
+                .map_err(|err| ApiError::internal(format!("创建上传临时文件失败：{err}")))?;
+            let mut total: u64 = 0;
+            let mut field = field;
+            while let Some(chunk) = field.chunk().await.map_err(|err| {
+                ApiError::bad_request("invalid_multipart", format!("读取上传内容失败：{err}"))
+            })? {
+                total = total.saturating_add(chunk.len() as u64);
+                if total > archive::MAX_UPLOAD_SIZE {
+                    drop(handle);
+                    let _ = tokio::fs::remove_file(&staging).await;
+                    return Err(ApiError::bad_request(
+                        "upload_too_large",
+                        format!(
+                            "压缩包超过 {}MB 上限",
+                            archive::MAX_UPLOAD_SIZE / 1024 / 1024
+                        ),
+                    ));
+                }
+                handle
+                    .write_all(&chunk)
+                    .await
+                    .map_err(|err| ApiError::internal(format!("写入上传临时文件失败：{err}")))?;
+            }
+            handle.flush().await.ok();
+            drop(handle);
+            if total == 0 {
+                let _ = tokio::fs::remove_file(&staging).await;
+                return Err(ApiError::bad_request("empty_file", "上传的压缩包是空文件"));
+            }
+            upload = Some((staging, file_name));
+            continue;
+        }
+        let text = field.text().await.map_err(|err| {
+            ApiError::bad_request("invalid_multipart", format!("读取表单字段失败：{err}"))
+        })?;
+        match name.as_str() {
+            "title" => form.title = Some(text),
+            "slug" => form.slug = Some(text),
+            "description" => form.description = Some(text),
+            "is_visible" => {
+                form.is_visible = Some(matches!(
+                    text.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                ))
+            }
+            _ => {}
+        }
+    }
+
+    let Some((zip_path, original_name)) = upload else {
+        return Err(ApiError::bad_request(
+            "missing_file",
+            "请选择要上传的 zip 压缩包（表单字段名 file）",
+        ));
+    };
+
+    // 提交后统一清理上传包。
+    let result = prepare_and_import(
+        &state,
+        &headers,
+        session.0.user.id,
+        &zip_path,
+        &original_name,
+        &form,
+    )
+    .await;
+    let _ = tokio::fs::remove_file(&zip_path).await;
+    result
+}
+
+async fn prepare_and_import(
+    state: &AppState,
+    headers: &HeaderMap,
+    user_id: i64,
+    zip_path: &Path,
+    original_name: &str,
+    form: &ImportForm,
+) -> Result<Json<Value>, ApiError> {
+    if !std::path::Path::new(original_name)
+        .extension()
+        .map(|ext| ext.eq_ignore_ascii_case("zip"))
+        .unwrap_or(false)
+    {
+        return Err(ApiError::bad_request(
+            "unsupported_format",
+            "只支持上传 .zip 压缩包",
+        ));
+    }
+
+    let stem = std::path::Path::new(original_name)
+        .file_stem()
+        .map(|value| value.to_string_lossy().to_string())
+        .unwrap_or_default();
+
+    let slug_raw = match form.slug.as_deref().map(str::trim) {
+        Some(value) if !value.is_empty() => value.to_owned(),
+        _ => slugify(&stem),
+    };
+    let slug = validate::normalize_slug(&slug_raw).map_err(|err| {
+        ApiError::bad_request("invalid_slug", format!("站点的站点标识不可用：{err}"))
+    })?;
+
+    let title_raw = match form.title.as_deref().map(str::trim) {
+        Some(value) if !value.is_empty() => value.to_owned(),
+        _ => prettify_title(&stem),
+    };
+    let title = truncate_chars(&title_raw, 60);
+    let description = form
+        .description
+        .as_deref()
+        .map(str::trim)
+        .unwrap_or_default()
+        .to_owned();
+
+    let sites_dir = state.config.paths.sites_dir.clone();
+    let dest = sites_dir.join(&slug);
+    if dest.exists() {
+        return Err(ApiError::bad_request(
+            "slug_taken",
+            format!("站点目录 `{slug}` 已存在，请通过 slug 字段指定其他标识"),
+        ));
+    }
+
+    let index_file = settings::load(&state.db)
+        .await
+        .map(|flat| {
+            flat.get("hosting.index_file")
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "index.html".to_owned())
+        })
+        .unwrap_or_else(|_| "index.html".to_owned());
+
+    let staging = sites_dir.join(format!(
+        ".import-{}-{:016x}",
+        now_unix(),
+        rand::random::<u64>()
+    ));
+    let prefix = format!("/s/{slug}");
+
+    let staged = staging.clone();
+    let zip_owned = zip_path.to_path_buf();
+    let index_owned = index_file.clone();
+    let extraction = tokio::task::spawn_blocking(move || {
+        let file = std::fs::File::open(&zip_owned)
+            .map_err(|err| ArchiveError::Io(format!("打开上传包失败：{err}")))?;
+        archive::extract(
+            std::io::BufReader::new(file),
+            &staged,
+            &prefix,
+            &index_owned,
+        )
+    })
+    .await
+    .map_err(|err| ApiError::internal(format!("解压任务异常：{err}")))?;
+
+    let report = match extraction {
+        Ok(report) => report,
+        Err(err) => {
+            cleanup_dir(&staging).await;
+            return Err(ApiError::bad_request(
+                "invalid_archive",
+                format!("压缩包无法用于建站：{err}"),
+            ));
+        }
+    };
+
+    tokio::fs::create_dir_all(&sites_dir)
+        .await
+        .map_err(|err| ApiError::internal(format!("创建站点根目录失败：{err}")))?;
+    if let Err(err) = tokio::fs::rename(&staging, &dest).await {
+        cleanup_dir(&staging).await;
+        return Err(ApiError::internal(format!("落盘站点目录失败：{err}")));
+    }
+
+    let input = SiteInput {
+        title,
+        url: site_url(headers, state, &slug),
+        description,
+        icon_url: String::new(),
+        category_id: None,
+        slug: Some(slug.clone()),
+        sort_order: None,
+        is_pinned: false,
+        is_visible: form.is_visible.unwrap_or(true),
+    };
+
+    let site = match sites::create(&state.db, input).await {
+        Ok(site) => site,
+        Err(err) => {
+            cleanup_dir(&dest).await;
+            return Err(ApiError::from(err));
+        }
+    };
+
+    record_audit(
+        state,
+        Some(user_id),
+        "site.import",
+        format!("site:{}", site.id),
+        format!(
+            "slug={slug};files={};bytes={};rewritten={};skipped={}",
+            report.files,
+            report.bytes,
+            report.rewritten,
+            report.skipped.len()
+        ),
+        headers,
+    )
+    .await;
+
+    Ok(json_ok(json!({
+        "site": site,
+        "import": import_summary(&report),
+    })))
+}
+
+fn import_summary(report: &ExtractReport) -> Value {
+    json!({
+        "files": report.files,
+        "bytes": report.bytes,
+        "rewritten": report.rewritten,
+        "skipped_count": report.skipped.len(),
+        "skipped": report.skipped.iter().take(SKIPPED_PREVIEW).cloned().collect::<Vec<_>>(),
+    })
+}
+
+/// 上传包落盘位置：`zips_dir/import/<时间戳>-<随机>.zip`。
+fn upload_path(state: &AppState) -> Result<PathBuf, ApiError> {
+    let dir = state.config.paths.zips_dir.join("import");
+    std::fs::create_dir_all(&dir)
+        .map_err(|err| ApiError::internal(format!("创建压缩包目录失败：{err}")))?;
+    Ok(dir.join(format!("{}-{:016x}.zip", now_unix(), rand::random::<u64>())))
+}
+
+async fn cleanup_dir(dir: &Path) {
+    let target = dir.to_path_buf();
+    let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&target)).await;
+}
+
+/// 站点访问地址：优先用请求的 Host（反代场景读 `X-Forwarded-*`），否则回落到本机监听地址。
+fn site_url(headers: &HeaderMap, state: &AppState, slug: &str) -> String {
+    let trust = state.config.server.trust_proxy_headers;
+    let forwarded_host = if trust {
+        header_value(headers, "x-forwarded-host")
+    } else {
+        None
+    };
+    let host = forwarded_host
+        .or_else(|| header_value(headers, header::HOST.as_str()))
+        .filter(|value| is_safe_host(value))
+        .unwrap_or_else(|| {
+            let bind = state.config.server.bind.trim();
+            let host = if bind.is_empty() || bind == "0.0.0.0" || bind == "::" {
+                "127.0.0.1"
+            } else {
+                bind
+            };
+            format!("{host}:{}", state.config.server.port)
+        });
+    let scheme = if trust
+        && header_value(headers, "x-forwarded-proto")
+            .map(|value| value.eq_ignore_ascii_case("https"))
+            .unwrap_or(false)
+    {
+        "https"
+    } else {
+        "http"
+    };
+    format!("{scheme}://{host}/s/{slug}/")
+}
+
+fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
+    headers
+        .get(name)
+        .and_then(|value| value.to_str().ok())
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+}
+
+/// Host 只允许域名 / IP / 端口字符，避免把畸形 Host 写进站点记录。
+fn is_safe_host(host: &str) -> bool {
+    !host.is_empty()
+        && host.len() <= 255
+        && host
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | ':' | '[' | ']' | '_'))
+}
+
+/// 由包名推导站点标识：非字母数字统一转短横线。
+fn slugify(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut last_dash = false;
+    for ch in raw.chars() {
+        let lower = ch.to_ascii_lowercase();
+        if lower.is_ascii_lowercase() || lower.is_ascii_digit() {
+            out.push(lower);
+            last_dash = false;
+        } else if !last_dash {
+            out.push('-');
+            last_dash = true;
+        }
+    }
+    let trimmed = out.trim_matches('-').to_owned();
+    let truncated = truncate_chars(&trimmed, 64);
+    let truncated = truncated.trim_matches('-').to_owned();
+    if truncated.is_empty() {
+        "site".to_owned()
+    } else {
+        truncated
+    }
+}
+
+/// 由包名推导展示名称。
+fn prettify_title(raw: &str) -> String {
+    let spaced = raw.replace(['-', '_'], " ");
+    let collapsed = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    if collapsed.is_empty() {
+        "未命名站点".to_owned()
+    } else {
+        collapsed
+    }
+}
+
+/// 按字符（而非字节）截断，避免切碎多字节字符。
+fn truncate_chars(raw: &str, limit: usize) -> String {
+    if raw.chars().count() <= limit {
+        return raw.to_owned();
+    }
+    raw.chars().take(limit).collect()
+}
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_secs() as i64)
+        .unwrap_or(0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn slugify_keeps_ascii_only() {
+        assert_eq!(slugify("My Site_v2"), "my-site-v2");
+        assert_eq!(slugify("---x---"), "x");
+        assert_eq!(slugify("我的网站"), "site");
+        assert_eq!(slugify("a".repeat(80).as_str()).chars().count(), 64);
+    }
+
+    #[test]
+    fn prettify_title_reads_package_name() {
+        assert_eq!(prettify_title("my-static_site"), "my static site");
+        assert_eq!(prettify_title("   "), "未命名站点");
+    }
+
+    #[test]
+    fn truncate_chars_is_char_safe() {
+        assert_eq!(truncate_chars("站点名称", 2), "站点");
+    }
+
+    #[test]
+    fn host_validation_rejects_junk() {
+        assert!(is_safe_host("nas.local:8790"));
+        assert!(is_safe_host("192.168.1.2:8790"));
+        assert!(!is_safe_host("evil host"));
+        assert!(!is_safe_host("<script>"));
+        assert!(!is_safe_host(""));
+    }
+}

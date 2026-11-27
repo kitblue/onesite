@@ -1,9 +1,9 @@
 <script lang="ts">
   /** 站点管理：检索、分类筛选、可见性切换、新增/编辑/删除。 */
   import { onMount } from 'svelte';
-  import { api, ApiError, type SiteInput } from '$lib/api';
+  import { api, ApiError, MAX_IMPORT_BYTES, type SiteInput } from '$lib/api';
   import type { Category, Site } from '$lib/types';
-  import { errorText, fmtTime } from '$lib/format';
+  import { errorText, fmtBytes, fmtTime } from '$lib/format';
 
   interface Props {
     onchanged?: () => void;
@@ -31,6 +31,19 @@
   let saving = $state(false);
   let formError = $state('');
   let pendingDelete = $state<Site | null>(null);
+
+  /* ------------------------------ 上传 zip 建站 ------------------------------ */
+  let importOpen = $state(false);
+  let importFile = $state<File | null>(null);
+  let importTitle = $state('');
+  let importSlug = $state('');
+  let importDescription = $state('');
+  let importCategoryId = $state<number | null>(null);
+  let importVisible = $state(true);
+  let importing = $state(false);
+  let importPercent = $state(0);
+  let importError = $state('');
+  let importAbort: AbortController | null = null;
 
   let form = $state<SiteInput>({
     title: '',
@@ -153,6 +166,137 @@
     }
   }
 
+  /** 上传失败文案：后端已给出中文原因，这里只按错误码补充处置建议。 */
+  function importFailureText(err: unknown): string {
+    if (!(err instanceof ApiError)) return errorText(err, '上传建站失败');
+    switch (err.code) {
+      case 'slug_taken':
+        return `${err.message}（换一个托管路径再试）`;
+      case 'invalid_archive':
+        return `${err.message}（请确认包内有首页文件，且未包含可执行文件或敏感配置）`;
+      case 'upload_too_large':
+        return `压缩包超过 ${fmtBytes(MAX_IMPORT_BYTES)} 上限，请精简后重试`;
+      case 'unsupported_format':
+        return '只支持上传 .zip 压缩包';
+      case 'empty_file':
+        return '所选压缩包是空文件，请重新选择';
+      case 'invalid_slug':
+        return `${err.message}（托管路径只能包含小写字母、数字和短横线）`;
+      default:
+        return err.message || '上传建站失败';
+    }
+  }
+
+  function openImport(): void {
+    importFile = null;
+    importTitle = '';
+    importSlug = '';
+    importDescription = '';
+    importCategoryId = categories[0]?.id ?? null;
+    importVisible = true;
+    importPercent = 0;
+    importError = '';
+    importOpen = true;
+  }
+
+  function closeImport(): void {
+    if (importing) return;
+    importOpen = false;
+  }
+
+  function pickImportFile(event: Event): void {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    importError = '';
+    importPercent = 0;
+    if (!file) {
+      importFile = null;
+      return;
+    }
+    if (!file.name.toLowerCase().endsWith('.zip')) {
+      importFile = null;
+      input.value = '';
+      importError = '只支持选择 .zip 压缩包';
+      return;
+    }
+    if (file.size === 0) {
+      importFile = null;
+      input.value = '';
+      importError = '所选压缩包是空文件，请重新选择';
+      return;
+    }
+    if (file.size > MAX_IMPORT_BYTES) {
+      importFile = null;
+      input.value = '';
+      importError = `压缩包 ${fmtBytes(file.size)} 超过 ${fmtBytes(MAX_IMPORT_BYTES)} 上限`;
+      return;
+    }
+    importFile = file;
+  }
+
+  function cancelImport(): void {
+    importAbort?.abort();
+  }
+
+  async function submitImport(): Promise<void> {
+    if (importing) return;
+    const file = importFile;
+    if (!file) {
+      importError = '请选择要上传的 zip 压缩包';
+      return;
+    }
+    importError = '';
+    importPercent = 0;
+    importing = true;
+    const controller = new AbortController();
+    importAbort = controller;
+    try {
+      const result = await api.importSiteZip(
+        file,
+        {
+          title: importTitle,
+          slug: importSlug,
+          description: importDescription,
+          isVisible: importVisible
+        },
+        {
+          onProgress: (percent) => {
+            importPercent = percent;
+          },
+          signal: controller.signal
+        }
+      );
+
+      let categoryWarning = '';
+      if (importCategoryId !== null) {
+        try {
+          await api.assignSiteCategory(result.site, importCategoryId);
+        } catch (err) {
+          categoryWarning = `（分类未写入：${errorText(err, '更新分类失败')}）`;
+        }
+      }
+
+      importPercent = 100;
+      importOpen = false;
+      const skipped = result.import.skipped_count;
+      flash =
+        `已导入站点「${result.site.title}」，${result.import.files} 个文件、` +
+        fmtBytes(result.import.bytes) +
+        (skipped > 0 ? `，跳过 ${skipped} 个不支持的文件` : '') +
+        categoryWarning;
+      onchanged?.();
+      await load();
+      await loadCategories();
+    } catch (err) {
+      importPercent = 0;
+      importError =
+        err instanceof ApiError && err.code === 'aborted' ? '已取消上传' : importFailureText(err);
+    } finally {
+      importing = false;
+      importAbort = null;
+    }
+  }
+
   async function toggleVisible(site: Site): Promise<void> {
     try {
       await api.setSiteVisibility(site.id, !site.is_visible);
@@ -228,6 +372,7 @@
     </select>
     <span class="ad-toolbar__spacer"></span>
     <span class="ad-card__hint">共 {total} 个站点</span>
+    <button class="ad-btn" type="button" onclick={openImport}>上传 zip 建站</button>
     <button class="ad-btn ad-btn--primary" type="button" onclick={openCreate}>新增站点</button>
   </div>
 
@@ -385,6 +530,116 @@
     <div class="ad-dialog__foot">
       <button class="ad-btn" type="button" onclick={() => (showForm = false)}>取消</button>
       <button class="ad-btn ad-btn--primary" type="submit" disabled={saving}>{saving ? '保存中…' : '保存'}</button>
+    </div>
+  </form>
+{/if}
+
+{#if importOpen}
+  <div class="ad-scrim" role="presentation" onclick={closeImport}></div>
+  <form
+    class="ad-dialog"
+    onsubmit={(event) => {
+      event.preventDefault();
+      void submitImport();
+    }}
+  >
+    <div class="ad-dialog__title">上传 zip 包建站</div>
+    {#if importError}
+      <div class="ad-flash ad-flash--err" role="alert">{importError}</div>
+    {/if}
+    <div class="ad-form">
+      <div class="ad-form__row ad-form__row--wide">
+        <label class="ad-form__label" for="import-file">
+          压缩包（.zip，最大 {fmtBytes(MAX_IMPORT_BYTES)}）
+        </label>
+        <input
+          id="import-file"
+          class="ad-input"
+          type="file"
+          accept=".zip,application/zip,application/x-zip-compressed"
+          onchange={pickImportFile}
+          disabled={importing}
+        />
+        {#if importFile}
+          <span class="ad-form__hint">
+            已选择 {importFile.name}（{fmtBytes(importFile.size)}）
+          </span>
+        {:else}
+          <span class="ad-form__hint">
+            包内需含首页文件（默认 index.html），可执行文件与被引用的绝对路径会自动跳过或改写。
+          </span>
+        {/if}
+      </div>
+      <div class="ad-form__row">
+        <label class="ad-form__label" for="import-title">站点名称（可选）</label>
+        <input
+          id="import-title"
+          class="ad-input"
+          bind:value={importTitle}
+          placeholder="留空按压缩包名生成"
+          disabled={importing}
+        />
+      </div>
+      <div class="ad-form__row">
+        <label class="ad-form__label" for="import-slug">托管路径（可选）</label>
+        <input
+          id="import-slug"
+          class="ad-input"
+          bind:value={importSlug}
+          placeholder="留空自动生成，例如 docs"
+          disabled={importing}
+        />
+      </div>
+      <div class="ad-form__row ad-form__row--wide">
+        <label class="ad-form__label" for="import-desc">描述（可选）</label>
+        <input id="import-desc" class="ad-input" bind:value={importDescription} disabled={importing} />
+      </div>
+      <div class="ad-form__row">
+        <label class="ad-form__label" for="import-cat">所属分类</label>
+        <select id="import-cat" class="ad-select" bind:value={importCategoryId} disabled={importing}>
+          <option value={null}>未分类</option>
+          {#each categories as category (category.id)}
+            <option value={category.id}>{category.name}</option>
+          {/each}
+        </select>
+      </div>
+      <div class="ad-form__row">
+        <span class="ad-form__label">在门户显示</span>
+        <button
+          class="ad-switch"
+          type="button"
+          role="switch"
+          aria-checked={importVisible}
+          aria-label="切换导入站点在门户的显示"
+          onclick={() => (importVisible = !importVisible)}
+          disabled={importing}
+        ></button>
+      </div>
+      {#if importing}
+        <div class="ad-form__row ad-form__row--wide">
+          <div
+            class="ad-progress"
+            role="progressbar"
+            aria-label="上传进度"
+            aria-valuemin={0}
+            aria-valuemax={100}
+            aria-valuenow={importPercent}
+          >
+            <div class="ad-progress__bar" style={`width: ${importPercent}%`}></div>
+          </div>
+          <span class="ad-form__hint">
+            {importPercent >= 100 ? '上传完成，正在解压并写入站点…' : `正在上传 ${importPercent}%`}
+          </span>
+        </div>
+      {/if}
+    </div>
+    <div class="ad-dialog__foot">
+      {#if importing}
+        <button class="ad-btn" type="button" onclick={cancelImport}>取消上传</button>
+      {:else}
+        <button class="ad-btn" type="button" onclick={closeImport}>取消</button>
+        <button class="ad-btn ad-btn--primary" type="submit" disabled={!importFile}>开始导入</button>
+      {/if}
     </div>
   </form>
 {/if}

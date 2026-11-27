@@ -1,8 +1,8 @@
 //! OneSite 3.0 服务端入口。
 //!
 //! 启动顺序：日志 → 配置 → 数据库（含迁移与首启引导）→ 监听。
-//! 首次启动若库中无用户，会创建管理员并把**一次性随机口令**打印到日志，
-//! 该口令不会写进配置文件，也不会再次出现。
+//! 首次启动若库中无用户，会创建管理员 `admin`（初始口令 `123456`），
+//! 该账号带“首登强制改口令”标记，改完口令才能使用后台。
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -110,11 +110,11 @@ async fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
         println!();
         println!("================ OneSite 首次启动 ================");
         println!("管理员账号：{username}");
-        println!("一次性口令：{password}");
-        println!("该口令仅出现这一次，登录后请立即修改。");
+        println!("初始口令：{password}");
+        println!("首次登录后必须先修改口令，改完才能进入后台。");
         println!("==================================================");
         println!();
-        warn!(username = %username, "已输出一次性初始口令，请及时抄录");
+        warn!(username = %username, "已创建默认管理员账号（初始口令 123456），登录后请立即修改");
     }
 
     if let Some(legacy) = &report.legacy_import {

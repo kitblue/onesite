@@ -110,6 +110,29 @@ function toQuery(params: Record<string, string | number | boolean | null | undef
   return text ? `?${text}` : '';
 }
 
+/** 解析上传接口的失败响应：优先用后端信封里的错误码，其次按 HTTP 状态兜底。 */
+function importFailure(status: number, text: string): ApiError {
+  let payload: Envelope<unknown> | null = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text) as Envelope<unknown>;
+    } catch {
+      payload = null;
+    }
+  }
+  if (payload?.error) {
+    return new ApiError(payload.error.code, payload.error.message, status);
+  }
+  if (status === 413) {
+    return new ApiError(
+      'upload_too_large',
+      `压缩包超过服务端上限（${Math.round(MAX_IMPORT_BYTES / 1024 / 1024)}MB）`,
+      status
+    );
+  }
+  return new ApiError(`http_${status}`, `上传失败（HTTP ${status}）`, status);
+}
+
 export interface SiteQuery {
   page?: number;
   per_page?: number;
@@ -129,6 +152,31 @@ export interface SiteInput {
   is_pinned?: boolean;
   is_visible?: boolean;
 }
+
+/** 上传 zip 包建站时可选的表单字段，留空由服务端按包名推导。 */
+export interface SiteImportInput {
+  title?: string;
+  slug?: string;
+  description?: string;
+  isVisible?: boolean;
+}
+
+/** 服务端解压统计：文件数、总字节、被改写的引用数、被跳过的条目。 */
+export interface SiteImportReport {
+  files: number;
+  bytes: number;
+  rewritten: number;
+  skipped_count: number;
+  skipped: string[];
+}
+
+export interface SiteImportResult {
+  site: Site;
+  import: SiteImportReport;
+}
+
+/** 上传压缩包字节上限，与后端 MAX_UPLOAD_SIZE 保持一致。 */
+export const MAX_IMPORT_BYTES = 256 * 1024 * 1024;
 
 export interface CategoryInput {
   name: string;
@@ -178,6 +226,81 @@ export const api = {
 
   reorderSites(ids: number[]): Promise<unknown> {
     return send<unknown>('/api/sites/reorder', 'POST', { ids });
+  },
+
+  /**
+   * 上传 zip 包建站：multipart 提交到 `/api/sites/import`。
+   * 用 XHR 而非 fetch 以拿到上传进度（fetch 无法观测请求体进度）。
+   */
+  importSiteZip(
+    file: File,
+    input: SiteImportInput = {},
+    options: { onProgress?: (percent: number) => void; signal?: AbortSignal } = {}
+  ): Promise<SiteImportResult> {
+    const body = new FormData();
+    body.append('file', file, file.name);
+    const title = input.title?.trim();
+    if (title) body.append('title', title);
+    const slug = input.slug?.trim();
+    if (slug) body.append('slug', slug);
+    const description = input.description?.trim();
+    if (description) body.append('description', description);
+    body.append('is_visible', input.isVisible === false ? '0' : '1');
+
+    return new Promise<SiteImportResult>((resolve, reject) => {
+      const xhr = new XMLHttpRequest();
+      xhr.open('POST', '/api/sites/import');
+      xhr.withCredentials = true;
+      xhr.setRequestHeader('Accept', 'application/json');
+      for (const [name, value] of Object.entries(csrfHeaders())) {
+        xhr.setRequestHeader(name, value);
+      }
+
+      xhr.upload.onprogress = (event) => {
+        if (!event.lengthComputable || event.total <= 0) return;
+        options.onProgress?.(Math.min(100, Math.round((event.loaded / event.total) * 100)));
+      };
+      xhr.onabort = () => reject(new ApiError('aborted', '已取消上传', 0));
+      xhr.onerror = () => reject(new ApiError('network_error', '网络异常，请检查服务是否在运行', 0));
+      xhr.ontimeout = () => reject(new ApiError('network_error', '上传超时，请稍后重试', 0));
+      xhr.onload = () => {
+        let payload: Envelope<SiteImportResult> | null = null;
+        try {
+          payload = xhr.responseText ? (JSON.parse(xhr.responseText) as Envelope<SiteImportResult>) : null;
+        } catch {
+          payload = null;
+        }
+        if (xhr.status >= 200 && xhr.status < 300 && payload?.ok === true && payload.data) {
+          resolve(payload.data);
+          return;
+        }
+        reject(importFailure(xhr.status, xhr.responseText));
+      };
+
+      if (options.signal) {
+        if (options.signal.aborted) {
+          reject(new ApiError('aborted', '已取消上传', 0));
+          return;
+        }
+        options.signal.addEventListener('abort', () => xhr.abort(), { once: true });
+      }
+      xhr.send(body);
+    });
+  },
+
+  /** 站点新建后按需补写分类（导入接口本身不接受分类字段）。 */
+  assignSiteCategory(site: Site, categoryId: number | null): Promise<Site> {
+    return send<Site>(`/api/sites/${site.id}`, 'PUT', {
+      title: site.title,
+      url: site.url,
+      description: site.description ?? '',
+      icon_url: site.icon_url ?? '',
+      category_id: categoryId,
+      slug: site.slug || null,
+      sort_order: site.sort_order,
+      is_pinned: site.is_pinned,
+      is_visible: site.is_visible
+    });
   },
 
   /* ---------------------------------- 分类 ---------------------------------- */

@@ -1,18 +1,21 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""OneSite 3.0 fpk 打包脚本（Rust 单二进制，去 JRE / 去 Docker）。
+"""OneSite fpk 打包脚本（单二进制，无外部运行时依赖）。
 
 用法：
-    python tools/build_fpk.py                        # 产物 dist/onesite-0.1.0.fpk
+    python tools/build_fpk.py                        # 产物 dist/onesite-3.0.0.fpk
     python tools/build_fpk.py --version 3.0.1
     python tools/build_fpk.py --bin <onesite-server 路径>
 
 要点：
     * 只读复用 2.x 模板目录 ../fpk/onesite（manifest / ICON / app-ui / config / wizard-uninstall），
       不修改模板本身；
-    * cmd/config、cmd/service、cmd/package、wizard/install 由本脚本重写（3.0 启动方式）；
-    * app.tgz 内只放 bin/onesite-server（前端已 rust-embed 内嵌）；
-    * manifest.checksum 自动写为 app.tgz 的 md5，service_port 保持 8790、native_app=true。
+    * cmd/config、cmd/service、cmd/package、cmd/config_init、cmd/config_callback、
+      wizard/{install,config} 由本脚本重写；
+    * app.tgz 内只放 bin/onesite-server（前端资源已内嵌，运行时零磁盘依赖）；
+    * manifest 的 version / checksum / desc / changelog 统一由本脚本写入：
+      checksum 取 app.tgz 的 md5，service_port 保持 8790、native_app=true，
+      desktop_uidir=ui + desktop_applaunchname=onesite.Application 保证桌面图标可点击进入。
 """
 import argparse
 import hashlib
@@ -33,9 +36,31 @@ DEFAULT_BIN = os.path.expanduser(
 )
 MTIME = 1700000000
 MAX_FPK_BYTES = 8 * 1024 * 1024
+DEFAULT_VERSION = "3.0.0"
+DESKTOP_APP = "onesite.Application"
+
+# 应用中心列表与桌面图标共用的对外介绍：只讲功能，不描述实现方式。
+MANIFEST_DESC = (
+    "上传静态站点压缩包即可自动建站上线，自动修正包内资源引用路径，"
+    "兼容带动画、多级目录、哈希路由的复杂站点；内置团队导航门户，支持搜索、分类、"
+    "图标与点击统计；后台提供站点、分类、用户、常规设置与备份管理；"
+    "支持飞牛桌面图标一键进入。默认账号 admin，默认口令 123456，首次登录需修改口令。"
+)
+
+MANIFEST_CHANGELOG = (
+    "v3.0.0：新增飞牛桌面图标一键进入（安装后桌面直接点击打开门户）；"
+    "新增应用中心「常规设置」，可调整站点目录、压缩包目录、登录有效期、"
+    "反向代理与 HTTPS 登录凭证选项、日志级别，保存后自动重启生效；"
+    "默认账号 admin、默认口令 123456，首次登录强制修改口令；"
+    "上传 zip 自动建站时统一修正站点资源引用路径，避免子路径部署后样式脚本 404；"
+    "站点与压缩包目录默认落在应用数据目录，可在常规设置中改到共享目录。"
+)
+
+UI_TITLE = "OneSite 导航"
+UI_DESC = "建站托管 + 团队导航 + 管理后台"
 
 CONFIG = """#!/bin/bash
-# OneSite 3.0 运行参数（全部来自框架环境变量，禁止硬编码卷号/绝对卷路径）
+# OneSite 运行参数（全部来自框架环境变量与「常规设置」，禁止硬编码卷号/绝对卷路径）
 APPDEST="${TRIM_APPDEST:-$(cd "$(dirname "$0")/.." && pwd)}"
 APP_HOME="${TRIM_PKGVAR:-${APPDEST}/var}"
 APP_BIN="${APPDEST}/bin/onesite-server"
@@ -43,11 +68,28 @@ APP_PID_FILE="${APP_HOME}/onesite.pid"
 LOG_DIR="${APP_HOME}/logs"
 LOG_FILE="${LOG_DIR}/onesite.log"
 ENV_FILE="${APP_HOME}/onesite.env"
+SETTINGS_FILE="${APP_HOME}/onesite.settings"
 APP_PORT="${TRIM_SERVICE_PORT:-8790}"
 APP_BIND="${ONESITE_BIND:-0.0.0.0}"
 # 共享目录由 config/resource 的 data-share 声明，框架通过 TRIM_DATA_SHARE_PATHS 下发
 DATA_SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}"
 SVC_QUIET=""
+
+# 读取「常规设置」保存项：文件不存在或无该项时返回空串（空值表示沿用应用默认值）
+settings_get() {
+    [ -r "${SETTINGS_FILE}" ] || return 0
+    sed -n "s/^$1=//p" "${SETTINGS_FILE}" 2>/dev/null | tail -n 1
+}
+
+# 常规设置项；环境变量优先于设置文件，便于临时覆盖
+ONESITE_SITES_DIR="${ONESITE_SITES_DIR:-$(settings_get ONESITE_SITES_DIR)}"
+ONESITE_ZIPS_DIR="${ONESITE_ZIPS_DIR:-$(settings_get ONESITE_ZIPS_DIR)}"
+ONESITE_SESSION_TTL_HOURS="${ONESITE_SESSION_TTL_HOURS:-$(settings_get ONESITE_SESSION_TTL_HOURS)}"
+ONESITE_TRUST_PROXY_HEADERS="${ONESITE_TRUST_PROXY_HEADERS:-$(settings_get ONESITE_TRUST_PROXY_HEADERS)}"
+ONESITE_COOKIE_SECURE="${ONESITE_COOKIE_SECURE:-$(settings_get ONESITE_COOKIE_SECURE)}"
+ONESITE_LOG_LEVEL="${ONESITE_LOG_LEVEL:-$(settings_get ONESITE_LOG_LEVEL)}"
+export ONESITE_SITES_DIR ONESITE_ZIPS_DIR ONESITE_SESSION_TTL_HOURS
+export ONESITE_TRUST_PROXY_HEADERS ONESITE_COOKIE_SECURE ONESITE_LOG_LEVEL
 """
 
 SERVICE = """#!/bin/bash
@@ -76,6 +118,10 @@ start_app() {
     export ONESITE_HOME="${APP_HOME}"
     export ONESITE_PORT="${APP_PORT}"
     export ONESITE_BIND="${APP_BIND}"
+    # 常规设置里的日志级别映射到 RUST_LOG；未设置时保持默认 info
+    if [ -n "${ONESITE_LOG_LEVEL}" ]; then
+        export RUST_LOG="onesite_server=${ONESITE_LOG_LEVEL},onesite_core=${ONESITE_LOG_LEVEL}"
+    fi
     export RUST_LOG="${RUST_LOG:-info}"
     if [ -n "${DATA_SHARE_PATHS}" ]; then
         export TRIM_DATA_SHARE_PATHS="${DATA_SHARE_PATHS}"
@@ -144,12 +190,84 @@ ensure_layout() {
     chmod 700 "${APP_HOME}" "${LOG_DIR}" "${APP_HOME}/data" 2>/dev/null || true
     if [ ! -f "${ENV_FILE}" ]; then
         {
-            echo "# OneSite 3.0 运行参数，修改后重启应用生效"
+            echo "# OneSite 运行参数，修改后重启应用生效"
             echo "# ONESITE_BIND 监听地址，默认 0.0.0.0；RUST_LOG 日志级别，默认 info"
             echo "ONESITE_BIND=${APP_BIND}"
         } >"${ENV_FILE}"
     fi
     chmod 600 "${ENV_FILE}" 2>/dev/null || true
+    # 「常规设置」持久化文件：只记录用户在应用中心里改过的项
+    if [ ! -f "${SETTINGS_FILE}" ]; then
+        : > "${SETTINGS_FILE}"
+    fi
+    chmod 600 "${SETTINGS_FILE}" 2>/dev/null || true
+}
+
+# 写入或替换单个设置项（每行 key=value）
+settings_write() {
+    mkdir -p "${APP_HOME}" 2>/dev/null || true
+    tmp="${SETTINGS_FILE}.tmp.$$"
+    if [ -r "${SETTINGS_FILE}" ]; then
+        grep -v "^$1=" "${SETTINGS_FILE}" > "${tmp}" 2>/dev/null || : > "${tmp}"
+    else
+        : > "${tmp}"
+    fi
+    printf '%s=%s\\n' "$1" "$2" >> "${tmp}"
+    chmod 600 "${tmp}" 2>/dev/null || true
+    mv "${tmp}" "${SETTINGS_FILE}"
+}
+
+# 目录类设置：留空表示沿用默认值；非空必须是绝对路径且可创建
+apply_dir_setting() {
+    key="$1"
+    value="$2"
+    label="$3"
+    [ -n "${value}" ] || return 0
+    case "${value}" in
+        /*) ;;
+        *)
+            print_log "error: ${label}必须是绝对路径（如 /vol2/@appshare/onesite/sites），当前值: ${value}"
+            return 1
+            ;;
+    esac
+    if ! mkdir -p "${value}" 2>/dev/null; then
+        print_log "error: ${label}无法创建或不可写: ${value}"
+        return 1
+    fi
+    settings_write "${key}" "${value}"
+    print_log "${label}: ${value}"
+    return 0
+}
+
+# 把应用中心「常规设置」提交的 wizard_* 变量写入设置文件；空值表示保持原有设置
+apply_settings() {
+    rc=0
+    apply_dir_setting ONESITE_SITES_DIR "${wizard_sites_dir:-}" "站点目录" || rc=1
+    apply_dir_setting ONESITE_ZIPS_DIR "${wizard_zips_dir:-}" "压缩包目录" || rc=1
+    if [ -n "${wizard_session_ttl_hours:-}" ]; then
+        case "${wizard_session_ttl_hours}" in
+            *[!0-9]*)
+                print_log "error: 登录有效期必须是整数小时，当前值: ${wizard_session_ttl_hours}"
+                rc=1
+                ;;
+            *)
+                settings_write ONESITE_SESSION_TTL_HOURS "${wizard_session_ttl_hours}"
+                print_log "登录有效期: ${wizard_session_ttl_hours} 小时"
+                ;;
+        esac
+    fi
+    for item in trust_proxy_headers cookie_secure log_level; do
+        eval "value=\\${wizard_${item}:-}"
+        [ -n "${value}" ] || continue
+        case "${item}" in
+            trust_proxy_headers) key=ONESITE_TRUST_PROXY_HEADERS ;;
+            cookie_secure) key=ONESITE_COOKIE_SECURE ;;
+            *) key=ONESITE_LOG_LEVEL ;;
+        esac
+        settings_write "${key}" "${value}"
+        print_log "${key}: ${value}"
+    done
+    return ${rc}
 }
 
 report_dirs() {
@@ -162,7 +280,7 @@ report_dirs() {
     print_log "binary:       ${APP_BIN}"
     print_log "portal:       http://<nas-ip>:${APP_PORT}/"
     print_log "admin:        http://<nas-ip>:${APP_PORT}/admin"
-    print_log "首次启动会在 ${LOG_FILE} 打印随机 admin 口令，请登录后立即修改"
+    print_log "默认账号 admin / 默认口令 123456，首次登录后必须先修改口令"
 }
 
 install_init() {
@@ -213,6 +331,106 @@ uninstall_callback() {
 }
 """
 
+
+CONFIG_INIT = """#!/bin/bash
+# 「常规设置」变更前回调：只准备目录、记录日志，不改动任何用户数据
+DIR="$(cd "$(dirname "$0")" && pwd)"
+. "${DIR}/config"
+. "${DIR}/common"
+
+step_log "config_init"
+mkdir -p "${APP_HOME}" "${LOG_DIR}" 2>/dev/null || true
+print_log "常规设置即将变更，准备应用目录"
+exit 0
+"""
+
+CONFIG_CALLBACK = """#!/bin/bash
+# 「常规设置」变更后回调：把表单值写入设置文件，并重启服务使其生效
+DIR="$(cd "$(dirname "$0")" && pwd)"
+. "${DIR}/config"
+. "${DIR}/common"
+. "${DIR}/package"
+
+step_log "config_callback"
+ensure_layout
+if apply_settings; then
+    print_log "常规设置已保存: ${SETTINGS_FILE}"
+else
+    print_log "部分设置项未保存（见上方提示），其余项已生效"
+fi
+# 目录与日志级别在进程启动时读取，必须重启服务才会生效
+"${DIR}/main" restart
+rc=$?
+print_log "服务重启完成 rc=${rc}"
+exit 0
+"""
+
+WIZARD_CONFIG = [
+    {
+        "stepTitle": "常规设置",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": "保存后会自动重启 OneSite 使设置生效。目录类设置留空表示沿用当前值；填写时必须是绝对路径（如 /vol2/@appshare/onesite/sites），目录不存在会自动创建。登录有效期单位小时，默认 24。反向代理与 HTTPS 两项请按实际部署方式选择：由 nginx / 反代转发访问时开启信任代理头；通过 https 访问时开启 Cookie 仅 HTTPS 传输。",
+            },
+            {
+                "type": "text",
+                "field": "wizard_sites_dir",
+                "label": "站点目录（绝对路径，留空沿用当前）",
+                "initValue": "",
+            },
+            {
+                "type": "text",
+                "field": "wizard_zips_dir",
+                "label": "压缩包目录（绝对路径，留空沿用当前）",
+                "initValue": "",
+            },
+            {
+                "type": "text",
+                "field": "wizard_session_ttl_hours",
+                "label": "登录有效期（小时，留空沿用当前）",
+                "initValue": "",
+            },
+            {
+                "type": "radio",
+                "field": "wizard_trust_proxy_headers",
+                "label": "信任反向代理头（X-Forwarded-For / X-Forwarded-Proto）",
+                "initValue": "",
+                "options": [
+                    {"label": "保持不变", "value": ""},
+                    {"label": "开启：由反向代理转发访问", "value": "true"},
+                    {"label": "关闭：直接访问 8790 端口", "value": "false"},
+                ],
+            },
+            {
+                "type": "radio",
+                "field": "wizard_cookie_secure",
+                "label": "登录 Cookie 仅在 HTTPS 下传输",
+                "initValue": "",
+                "options": [
+                    {"label": "保持不变", "value": ""},
+                    {"label": "开启：通过 HTTPS 访问", "value": "true"},
+                    {"label": "关闭：HTTP 直连访问", "value": "false"},
+                ],
+            },
+            {
+                "type": "radio",
+                "field": "wizard_log_level",
+                "label": "日志级别",
+                "initValue": "",
+                "options": [
+                    {"label": "保持不变", "value": ""},
+                    {"label": "info（默认）", "value": "info"},
+                    {"label": "warn", "value": "warn"},
+                    {"label": "error", "value": "error"},
+                    {"label": "debug（排查问题用）", "value": "debug"},
+                ],
+            },
+        ],
+    },
+]
+
+
 WIZARD_INSTALL = [
     {
         "stepTitle": "安装说明",
@@ -220,18 +438,18 @@ WIZARD_INSTALL = [
             {
                 "type": "tips",
                 "helpText": (
-                    "OneSite 3.0：Rust 单进程重写版（静态 musl 二进制，包内不含 JRE、不使用 Docker）。"
-                    "一个进程同时提供门户导航、静态站点托管与管理后台。服务端口 8790，"
-                    "门户 http://<nas-ip>:8790/ ，管理后台 http://<nas-ip>:8790/admin 。"
-                    "首次启动会在应用日志（默认 应用数据目录/logs/onesite.log）中打印随机 admin 初始口令，"
-                    "请用它登录后在后台立即修改密码。"
-                    "把静态站点 zip 上传到后台或放进共享目录的 zips 目录，门户会自动扫描、解压、"
-                    "改写根绝对路径并上线，兼容 Vite/Three.js 等带动画与哈希路由的复杂站点。"
-                    "站点与 zip 默认存放在应用数据目录（框架若下发共享目录 TRIM_DATA_SHARE_PATHS 则优先使用，"
-                    "不写死卷号），二者均可在后台设置中查看当前实际路径。"
-                    "从 2.x 升级时，首次启动会自动把 data/db.json 迁移进 SQLite，原文件备份为 "
-                    "db.json.bak-<时间戳>；迁移幂等，库内已有用户时不再重复执行。"
-                    "数据库、图标与日志保存在应用数据目录，卸载时默认保留。建议可用内存 ≥ 256MB。"
+                    "OneSite 用一个应用完成三件事：把静态站点压缩包一键建成可访问的网站、"
+                    "为团队提供统一导航门户、为管理员提供后台管理。安装后可从飞牛桌面图标直接进入门户。"
+                    "服务端口 8790，门户 http://<nas-ip>:8790/ ，管理后台 http://<nas-ip>:8790/admin 。"
+                    "默认账号 admin，默认口令 123456，首次登录后必须先修改口令才能进入后台。"
+                    "建站：把静态站点 zip 上传到后台，或放进压缩包目录，系统会自动扫描、解压并修正"
+                    "资源引用路径后上线，带动画、多级目录、哈希路由的站点可直接使用。"
+                    "导航门户支持搜索、分类、自定义图标与点击统计。"
+                    "后台提供站点、分类、用户、常规设置与备份管理；数据库、图标与日志保存在应用数据目录，"
+                    "卸载时默认保留。"
+                    "安装完成后可在应用中心「常规设置」里调整站点目录、压缩包目录、登录有效期、"
+                    "反向代理与 HTTPS 选项、日志级别，保存后自动重启应用生效。"
+                    "建议可用内存 ≥ 256MB。"
                 ),
             }
         ],
@@ -283,11 +501,17 @@ def prepare_stage(version):
         write_script(common_path, common)
 
     write_script(os.path.join(STAGE, "cmd", "config"), CONFIG)
+    write_script(os.path.join(STAGE, "cmd", "config_init"), CONFIG_INIT)
+    write_script(os.path.join(STAGE, "cmd", "config_callback"), CONFIG_CALLBACK)
     write_script(os.path.join(STAGE, "cmd", "service"), SERVICE)
     write_script(os.path.join(STAGE, "cmd", "package"), PACKAGE)
     write_script(
         os.path.join(STAGE, "wizard", "install"),
         json.dumps(WIZARD_INSTALL, ensure_ascii=False, indent=2) + "\n",
+    )
+    write_script(
+        os.path.join(STAGE, "wizard", "config"),
+        json.dumps(WIZARD_CONFIG, ensure_ascii=False, indent=2) + "\n",
     )
 
     # 4) app/ui/config 与 3.0 描述、端口保持 8790
@@ -348,12 +572,30 @@ def update_manifest(version, checksum):
         fh.writelines(lines)
 
 
+def _normalize_member(info):
+    """Windows 上 os.chmod 不产生 Unix 权限位，打包时按角色显式归一化，
+    否则解压到 fnOS 后 cmd/ 下的生命周期脚本会丢掉可执行位。"""
+    if info.isdir():
+        info.mode = 0o755
+    elif info.name.split("/")[0] == "cmd" and "/" in info.name:
+        info.mode = 0o755
+    else:
+        info.mode = 0o644
+    info.uid = info.gid = 0
+    info.uname = info.gname = "root"
+    return info
+
+
 def build_fpk(version):
     os.makedirs(DIST, exist_ok=True)
     fpk = os.path.join(DIST, "onesite-%s.fpk" % version)
     with tarfile.open(fpk, "w:gz", compresslevel=9) as tar:
         for name in sorted(os.listdir(STAGE)):
-            tar.add(os.path.join(STAGE, name), arcname=name)
+            tar.add(
+                os.path.join(STAGE, name),
+                arcname=name,
+                filter=_normalize_member,
+            )
     return fpk
 
 

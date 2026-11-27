@@ -1,0 +1,242 @@
+//! 上传 zip 建站闭环：multipart 上传 → 安全解压 → 引用路径改写 → 站点记录 → 直接访问。
+
+use std::io::Write;
+
+use axum::body::Body;
+use axum::http::{header, Method, Request, StatusCode};
+use http_body_util::BodyExt;
+use serde_json::Value;
+
+use super::{read_json, TestApp};
+
+/// 表单字段 `file` 的 multipart 包装（其余字段为普通文本）。
+fn multipart_body(
+    file_name: &str,
+    zip_bytes: &[u8],
+    extra_fields: &[(&str, &str)],
+) -> (String, Vec<u8>) {
+    let boundary = "----onesite-test-boundary".to_string();
+    let mut body = Vec::new();
+    for (name, value) in extra_fields {
+        body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+        body.extend_from_slice(
+            format!("Content-Disposition: form-data; name=\"{name}\"\r\n\r\n").as_bytes(),
+        );
+        body.extend_from_slice(value.as_bytes());
+        body.extend_from_slice(b"\r\n");
+    }
+    body.extend_from_slice(format!("--{boundary}\r\n").as_bytes());
+    body.extend_from_slice(
+        format!(
+            "Content-Disposition: form-data; name=\"file\"; filename=\"{file_name}\"\r\n\
+             Content-Type: application/zip\r\n\r\n"
+        )
+        .as_bytes(),
+    );
+    body.extend_from_slice(zip_bytes);
+    body.extend_from_slice(b"\r\n");
+    body.extend_from_slice(format!("--{boundary}--\r\n").as_bytes());
+    (boundary, body)
+}
+
+/// 用内存中的文件清单打包一个 zip。
+fn build_zip(entries: &[(&str, &str)]) -> Vec<u8> {
+    let mut buffer = std::io::Cursor::new(Vec::new());
+    {
+        let mut writer = zip::ZipWriter::new(&mut buffer);
+        let options = zip::write::SimpleFileOptions::default()
+            .compression_method(zip::CompressionMethod::Deflated);
+        for (name, content) in entries {
+            writer
+                .start_file(*name, options)
+                .expect("写入 zip 条目失败");
+            writer
+                .write_all(content.as_bytes())
+                .expect("写入 zip 内容失败");
+        }
+        writer.finish().expect("完成 zip 失败");
+    }
+    buffer.into_inner()
+}
+
+/// 解析 multipart 上传响应，返回创建的站点 JSON。
+async fn import_zip(
+    app: &TestApp,
+    client: &super::Client,
+    zip_bytes: &[u8],
+    extra_fields: &[(&str, &str)],
+) -> (StatusCode, Value) {
+    let (boundary, body) = multipart_body("site.zip", zip_bytes, extra_fields);
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/sites/import")
+        .header(header::COOKIE, &client.cookie)
+        .header(crate::auth::csrf::HEADER_NAME, &client.csrf)
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .expect("构造上传请求失败");
+    let response = app.send(request).await;
+    let status = response.status();
+    (status, read_json(response).await)
+}
+
+async fn get_text(app: &TestApp, client: &super::Client, uri: &str) -> (StatusCode, String) {
+    let request = Request::builder()
+        .method(Method::GET)
+        .uri(uri)
+        .header(header::COOKIE, &client.cookie)
+        .body(Body::empty())
+        .expect("构造请求失败");
+    let response = app.send(request).await;
+    let status = response.status();
+    let bytes = response
+        .into_body()
+        .collect()
+        .await
+        .expect("读取响应体失败")
+        .to_bytes();
+    (status, String::from_utf8_lossy(&bytes).to_string())
+}
+
+#[tokio::test]
+async fn upload_zip_creates_site_and_is_reachable() {
+    let app = TestApp::new().await;
+    let client = app.client().await;
+
+    let zip_bytes = build_zip(&[
+        (
+            "index.html",
+            r##"<html><head><link rel="stylesheet" href="/assets/app.css"></head>
+<body><img src="assets/img/logo.png"><a href="/about/">about</a>
+<script src="/assets/app.js"></script></body></html>"##,
+        ),
+        (
+            "assets/app.css",
+            "body{background:url(../assets/img/logo.png)}",
+        ),
+        ("assets/app.js", "fetch('/api/healthz')"),
+        ("assets/img/logo.png", "png-bytes"),
+        ("about/index.html", r#"<a href="../index.html">home</a>"#),
+    ]);
+
+    let (status, body) = import_zip(&app, &client, &zip_bytes, &[("title", "演示站点")]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let site = &body["data"]["site"];
+    let slug = site["slug"].as_str().expect("应返回 slug").to_owned();
+    assert_eq!(site["title"], "演示站点");
+    // 返回的站点地址为绝对 URL，其路径必须指向托管前缀。
+    let url = site["url"].as_str().expect("应返回 url");
+    assert!(url.ends_with(&format!("/s/{slug}/")), "{url}");
+    let import = &body["data"]["import"];
+    assert_eq!(import["files"], 5, "{body}");
+    assert_eq!(import["skipped_count"], 0, "{body}");
+    assert_eq!(import["rewritten"], 3, "三个文本文件被改写：{body}");
+
+    // 解压结果落盘，且 HTML/CSS 中的根绝对路径已改写为站点前缀。
+    let root = app.config.paths.sites_dir.join(&slug);
+    let index = std::fs::read_to_string(root.join("index.html")).expect("应生成 index.html");
+    assert!(
+        index.contains(&format!(r#"href="/s/{slug}/assets/app.css""#)),
+        "{index}"
+    );
+    assert!(
+        index.contains(&format!(r#"src="/s/{slug}/assets/img/logo.png""#)),
+        "{index}"
+    );
+    assert!(
+        index.contains(&format!(r#"href="/s/{slug}/about/""#)),
+        "{index}"
+    );
+    assert!(
+        index.contains(&format!(r#"src="/s/{slug}/assets/app.js""#)),
+        "{index}"
+    );
+
+    let css = std::fs::read_to_string(root.join("assets/app.css")).expect("应生成 css");
+    assert!(
+        css.contains(&format!("url(/s/{slug}/assets/img/logo.png)")),
+        "{css}"
+    );
+    let sub = std::fs::read_to_string(root.join("about/index.html")).expect("应生成子页");
+    assert!(
+        sub.contains(&format!(r#"href="/s/{slug}/index.html""#)),
+        "{sub}"
+    );
+
+    // 站点记录已可见，且能直接通过托管路由访问。
+    let (status, list) = get_text(&app, &client, "/api/sites").await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert!(list.contains(&slug), "{list}");
+
+    let (status, page) = get_text(&app, &client, &format!("/s/{slug}/")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("stylesheet"), "{page}");
+
+    let (status, asset) = get_text(&app, &client, &format!("/s/{slug}/assets/app.css")).await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(asset.contains("background"), "{asset}");
+}
+
+#[tokio::test]
+async fn upload_zip_strips_wrapper_directory() {
+    let app = TestApp::new().await;
+    let client = app.client().await;
+
+    let zip_bytes = build_zip(&[
+        ("dist/index.html", "<html>ok</html>"),
+        ("dist/assets/main.js", "console.log(1)"),
+    ]);
+    let (status, body) = import_zip(&app, &client, &zip_bytes, &[("slug", "wrapped")]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let root = app.config.paths.sites_dir.join("wrapped");
+    assert!(
+        root.join("index.html").is_file(),
+        "根目录应扁平化到 index.html"
+    );
+    assert!(root.join("assets/main.js").is_file());
+}
+
+#[tokio::test]
+async fn upload_zip_rejects_unsafe_archive() {
+    let app = TestApp::new().await;
+    let client = app.client().await;
+
+    // 越权路径条目必须被拒。
+    let zip_bytes = build_zip(&[("../escape.html", "x"), ("index.html", "ok")]);
+    let (status, body) = import_zip(&app, &client, &zip_bytes, &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+    assert_eq!(body["error"]["code"], "invalid_archive", "{body}");
+
+    // 没有可托管 HTML 的包同样被拒。
+    let zip_bytes = build_zip(&[("readme.txt", "no html here")]);
+    let (status, body) = import_zip(&app, &client, &zip_bytes, &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+
+    // 非 zip 扩展名直接拒绝。
+    let (status, body) = import_zip(&app, &client, b"not a zip at all", &[]).await;
+    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
+}
+
+#[tokio::test]
+async fn upload_zip_requires_csrf_token() {
+    let app = TestApp::new().await;
+    let client = app.client().await;
+    let zip_bytes = build_zip(&[("index.html", "<html/>")]);
+    let (boundary, body) = multipart_body("site.zip", &zip_bytes, &[]);
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri("/api/sites/import")
+        .header(header::COOKIE, &client.cookie)
+        .header(
+            header::CONTENT_TYPE,
+            format!("multipart/form-data; boundary={boundary}"),
+        )
+        .body(Body::from(body))
+        .expect("构造请求失败");
+    let response = app.send(request).await;
+    assert_eq!(response.status(), StatusCode::FORBIDDEN);
+}

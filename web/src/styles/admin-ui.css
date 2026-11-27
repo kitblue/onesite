@@ -373,6 +373,28 @@
   width: 240px;
 }
 
+.ad-form__hint {
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  line-height: var(--leading-relaxed);
+}
+
+/* ---------- 上传进度 ---------- */
+.ad-progress {
+  width: 100%;
+  height: 6px;
+  overflow: hidden;
+  background: var(--surface-3);
+  border-radius: var(--radius-pill);
+}
+
+.ad-progress__bar {
+  height: 100%;
+  background: var(--accent-500);
+  border-radius: inherit;
+  transition: width var(--duration-fast) var(--ease-out);
+}
+
 .ad-btn {
   display: inline-flex;
   align-items: center;

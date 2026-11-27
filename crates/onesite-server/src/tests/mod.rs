@@ -17,6 +17,7 @@ use crate::state::AppState;
 use crate::store::migrations;
 use crate::InitReport;
 
+mod import;
 mod p2;
 
 /// 极简临时目录：进程内唯一命名，`Drop` 时清理。
@@ -298,12 +299,15 @@ async fn migrations_create_expected_schema() {
 }
 
 #[tokio::test]
-async fn first_boot_creates_admin_with_random_password() {
+async fn first_boot_creates_admin_with_default_password() {
     let app = TestApp::new().await;
     assert_eq!(app.admin_username(), "admin");
-    let password = app.temp_password();
-    assert_eq!(password.chars().count(), 16, "一次性口令长度应为 16");
-    assert_ne!(password, "123456", "初始化口令不得硬编码");
+    // 首启使用固定初始口令（登录后强制改密），便于内网部署直接取用。
+    assert_eq!(
+        app.temp_password(),
+        crate::store::bootstrap::DEFAULT_ADMIN_PASSWORD,
+        "首启口令应为固定初始口令"
+    );
 
     assert_eq!(app.report.preset_categories, 6, "应预置 6 个分类");
 }

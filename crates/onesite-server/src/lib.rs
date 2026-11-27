@@ -4,6 +4,7 @@
 //! 二进制 `main.rs` 与集成测试 `tests/` 共用这两个入口，保证测试路径与生产一致。
 
 pub mod api;
+pub mod archive;
 pub mod assets;
 pub mod auth;
 pub mod cli;
@@ -31,7 +32,7 @@ use crate::store::Db;
 pub struct InitReport {
     /// 首次启动创建的管理员用户名。
     pub created_admin: Option<String>,
-    /// 与新管理员配对的一次性随机口令，**只在内存中停留一次**。
+    /// 与新管理员配对的初始口令（默认 123456，登录后强制修改）。
     pub temp_password: Option<String>,
     /// 本次预置的分类数量。
     pub preset_categories: usize,
@@ -76,8 +77,8 @@ pub async fn init(config: &Config) -> Result<(AppState, InitReport), CoreError> 
             warn!("首次启动：已创建管理员账号，请登录后立即修改口令");
             info!(
                 username = %username,
-                temp_password = %password,
-                "【一次性初始口令】该口令仅在本次启动日志中出现，请立即抄录"
+                initial_password = %password,
+                "【初始口令】默认账号 admin / 默认口令 123456，登录后必须先修改口令"
             );
         }
         _ => info!("检测到已有用户，跳过首启引导"),

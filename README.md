@@ -72,6 +72,7 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 | POST | `/api/auth/logout` | 删除当前会话并清 Cookie（`Max-Age=0`） |
 | GET | `/api/auth/me` | 当前用户；未登录返回 401 `unauthorized` |
 | POST | `/api/auth/password` | `{"current_password","new_password"}`，成功后 `must_change_password=0` |
+| POST | `/api/sites/import` | `multipart/form-data`：`file`（.zip，≤256MB）+ 可选 `title`/`slug`/`description`/`is_visible`；安全解压到站点目录、自动改写包内引用为 `/s/{slug}/` 前缀，返回站点记录与解压统计（`files`/`bytes`/`rewritten`/`skipped_count`） |
 | GET | `/`、`/admin` | 内嵌静态页（`assets/`） |
 
 响应统一信封：成功 `{"ok":true,"data":...}`，失败 `{"ok":false,"error":{"code","message"}}`。
