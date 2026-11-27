@@ -43,17 +43,15 @@ cargo run --release                       # 读取 ./config.toml
 cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 ```
 
-首次启动（库中无用户）时，终端与日志会打印**一次性随机口令**：
+首次启动（库中无用户）时自动创建管理员，口令固定为默认值：
 
-```
-================ OneSite 首次启动 ================
-管理员账号：admin
-一次性口令：<16 位随机串>
-该口令仅出现这一次，登录后请立即修改。
-==================================================
-```
+| 项 | 值 |
+| --- | --- |
+| 管理员账号 | `admin` |
+| 默认口令 | `123456` |
+| 首次登录 | 必须修改口令后才能进入后台（`must_change_password`） |
 
-该口令只以日志形式出现，不落盘、不可复现；登录后通过 `POST /api/auth/password` 修改。
+改密接口为 `POST /api/auth/password`，改密后默认口令即失效。部署到公网前请务必先完成改密。
 
 ### 环境变量（优先级高于配置文件）
 
@@ -113,17 +111,22 @@ $env:CARGO_TARGET_DIR = "C:\Users\ike\.cargo-target\onesite-v3"
 cargo build --release --target x86_64-unknown-linux-musl -p onesite-server
 
 # 2) 出包
-python tools/build_fpk.py                       # → dist/onesite-0.1.0.fpk
-python tools/build_fpk.py --version 3.0.1 --bin <onesite-server 路径>
+python tools/build_fpk.py                       # → dist/onesite-0.1.1.fpk
+python tools/build_fpk.py --version 1.2.3 --bin <onesite-server 路径>
 ```
 
-包结构：`manifest`（`service_port=8790`、`native_app=true`、`checksum` 自动写为 app.tgz 的 md5）、
+包结构：`manifest`（`service_port=8790`、`native_app=true`、`desktop_uidir=ui`、
+`desktop_applaunchname=onesite.Application`、`checksum` 自动写为 app.tgz 的 md5）、
 `cmd/*`（`config`/`service`/`package` 由脚本重写，直接 `nohup` 执行二进制并注入
-`ONESITE_HOME`/`ONESITE_PORT`/`ONESITE_BIND`/`RUST_LOG`，不再依赖 JVM）、
-`config/{privilege,resource}`、`app/ui/*` + `app.tgz`（tgz 内只有 `bin/onesite-server`，权限 755）、
-`wizard/{install,uninstall}`、`ICON.PNG`/`ICON_256.PNG`。
+`ONESITE_HOME`/`ONESITE_PORT`/`ONESITE_BIND`/`RUST_LOG`，不再依赖 JVM；`config_init` 与
+`config_callback` 承载应用中心「常规设置」的读取与回写）、
+`config/{privilege,resource}`、`app/ui/{config,images}` + `app.tgz`（tgz 内只有 `bin/onesite-server`，权限 755）、
+`wizard/{install,config,uninstall}`、`ICON.PNG`/`ICON_256.PNG`。
 
-模板静态资源只读复用 `../fpk/onesite`，不修改 2.x 目录；产物上限 8MB，当前约 1.76MB。
+打包时按角色归一化归档权限（`cmd/` 下脚本与各目录 755、其余文件 644），因为 Windows 上
+`os.chmod` 不产生 Unix 权限位，不归一化会让安装端生命周期脚本丢失可执行位。
+
+模板静态资源只读复用 `../fpk/onesite`，不修改 2.x 目录；产物上限 8MB，当前约 2.0MB。
 升级安装时首次启动自动迁移 `data/db.json`（备份 `db.json.bak-<时间戳>`，幂等）。
 
 ## 已知环境约束
