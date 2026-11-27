@@ -1,0 +1,23 @@
+{
+  "name": "onesite-web",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build && node scripts/sync-assets.mjs",
+    "build:only": "vite build",
+    "preview": "vite preview",
+    "check": "svelte-check --tsconfig ./tsconfig.json --config ./svelte.config.js --fail-on-warnings",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "@sveltejs/vite-plugin-svelte": "^5.0.3",
+    "@tsconfig/svelte": "^5.0.4",
+    "@types/node": "^22.20.7",
+    "svelte": "^5.19.0",
+    "svelte-check": "^4.1.4",
+    "typescript": "~5.7.3",
+    "vite": "^6.0.11"
+  }
+}

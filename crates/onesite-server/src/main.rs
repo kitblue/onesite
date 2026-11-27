@@ -1,0 +1,170 @@
+//! OneSite 3.0 服务端入口。
+//!
+//! 启动顺序：日志 → 配置 → 数据库（含迁移与首启引导）→ 监听。
+//! 首次启动若库中无用户，会创建管理员并把**一次性随机口令**打印到日志，
+//! 该口令不会写进配置文件，也不会再次出现。
+
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+use onesite_core::config::Config;
+use onesite_server::{build_router, init};
+use tracing::{error, info, warn};
+use tracing_subscriber::EnvFilter;
+
+/// 未设置 `RUST_LOG` 时的默认过滤规则。
+const DEFAULT_LOG_FILTER: &str = "onesite_server=info,onesite_core=info";
+
+/// 初始化日志：同时写标准输出与 `data_dir/logs/onesite.log`。
+fn init_tracing(log_file: Option<PathBuf>) {
+    let filter =
+        EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(DEFAULT_LOG_FILTER));
+
+    let builder = tracing_subscriber::fmt()
+        .with_env_filter(filter)
+        .with_target(false)
+        .with_level(true);
+
+    match log_file {
+        Some(path) => {
+            let writer = onesite_server::logging::TeeWriter::new(path);
+            builder.with_writer(writer).with_ansi(false).init();
+        }
+        None => builder.init(),
+    }
+}
+
+#[tokio::main]
+async fn main() -> ExitCode {
+    let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
+    let args = match onesite_server::cli::parse(raw_args) {
+        Ok(args) => args,
+        Err(err) => {
+            eprintln!("参数错误：{err}");
+            eprintln!();
+            eprint!("{}", onesite_server::cli::USAGE);
+            return ExitCode::FAILURE;
+        }
+    };
+    if args.help {
+        print!("{}", onesite_server::cli::USAGE);
+        return ExitCode::SUCCESS;
+    }
+    if args.version {
+        println!("onesite-server {}", env!("CARGO_PKG_VERSION"));
+        return ExitCode::SUCCESS;
+    }
+
+    let config_path = args.config_path.clone();
+    // 配置先加载，日志才能落到数据目录；配置不可用时退回纯标准输出。
+    let config = match Config::load(config_path.as_deref()) {
+        Ok(config) => config,
+        Err(err) => {
+            eprintln!("配置加载失败：{err}");
+            return ExitCode::FAILURE;
+        }
+    };
+    let log_file = onesite_server::logging::ensure_log_dir(&config.paths.data_dir)
+        .map_err(|err| eprintln!("日志目录不可用，日志仅输出到标准输出：{err}"))
+        .ok();
+    init_tracing(log_file);
+
+    // `--import-legacy`：迁移完即退出，不监听端口，便于升级脚本里串行执行。
+    if let Some(source) = args.import_legacy.clone() {
+        return match onesite_server::import_legacy(&config, &source).await {
+            Ok(report) => {
+                println!(
+                    "{}",
+                    serde_json::to_string_pretty(&report).unwrap_or_else(|_| "{}".to_owned())
+                );
+                println!("迁移前后对比：{}", report.compare_line());
+                if report.skipped {
+                    println!("注意：本次未做改动，原因见 skip_reason。");
+                }
+                if !report.users_need_reset.is_empty() {
+                    println!("需重置口令的用户：{}", report.users_need_reset.join(", "));
+                }
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                error!(error = %err, "2.x 数据迁移失败");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
+    match run(config).await {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(err) => {
+            error!(error = %err, "服务启动失败");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+async fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
+    let (state, report) = init(&config).await?;
+
+    if let (Some(username), Some(password)) = (&report.created_admin, &report.temp_password) {
+        // 同时写日志与标准输出：容器 / systemd 场景下都能第一时间看到。
+        println!();
+        println!("================ OneSite 首次启动 ================");
+        println!("管理员账号：{username}");
+        println!("一次性口令：{password}");
+        println!("该口令仅出现这一次，登录后请立即修改。");
+        println!("==================================================");
+        println!();
+        warn!(username = %username, "已输出一次性初始口令，请及时抄录");
+    }
+
+    if let Some(legacy) = &report.legacy_import {
+        if !legacy.skipped {
+            println!("2.x 数据迁移：{}", legacy.compare_line());
+        }
+    }
+
+    let addr = config.bind_addr();
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+
+    info!(
+        addr = %addr,
+        version = env!("CARGO_PKG_VERSION"),
+        schema_version = report.schema_version,
+        preset_categories = report.preset_categories,
+        "OneSite 3.0 服务已启动"
+    );
+
+    axum::serve(listener, build_router(state))
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
+
+    info!("服务已退出");
+    Ok(())
+}
+
+/// 等待 Ctrl+C 或 SIGTERM（`systemctl stop` / 容器 stop）。
+async fn shutdown_signal() {
+    let ctrl_c = async {
+        if let Err(err) = tokio::signal::ctrl_c().await {
+            error!(error = %err, "监听 Ctrl+C 失败");
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut signal) => {
+                signal.recv().await;
+            }
+            Err(err) => error!(error = %err, "监听 SIGTERM 失败"),
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => info!("收到 Ctrl+C，准备退出"),
+        _ = terminate => info!("收到 SIGTERM，准备退出"),
+    }
+}

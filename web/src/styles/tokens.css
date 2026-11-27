@@ -1,0 +1,201 @@
+/* ==========================================================================
+   OneSite 3.0 设计令牌 (Design Tokens)
+   - 明暗双主题：html[data-color-mode="light" | "dark"]
+   - 所有组件只消费变量，不写死颜色/尺寸
+   ========================================================================== */
+
+:root {
+  /* ---------- 字体 ---------- */
+  --font-sans:
+    'Inter', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system,
+    'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
+  --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+
+  /* 字号阶梯（1.200 Minor Third 微调） */
+  --text-2xs: 0.6875rem; /* 11px 辅助标记 */
+  --text-xs: 0.75rem; /* 12px 元信息 */
+  --text-sm: 0.8125rem; /* 13px 次要正文 */
+  --text-base: 0.9375rem; /* 15px 正文 */
+  --text-md: 1rem; /* 16px 强调正文 */
+  --text-lg: 1.125rem; /* 18px 卡片标题 */
+  --text-xl: 1.375rem; /* 22px 区块标题 */
+  --text-2xl: 1.75rem; /* 28px 页面标题 */
+  --text-3xl: 2.25rem; /* 36px Hero */
+  --text-4xl: 2.75rem; /* 44px Hero(L) */
+
+  --leading-tight: 1.2;
+  --leading-snug: 1.35;
+  --leading-normal: 1.55;
+  --leading-relaxed: 1.7;
+
+  --weight-normal: 400;
+  --weight-medium: 500;
+  --weight-semibold: 600;
+  --weight-bold: 700;
+
+  --tracking-tight: -0.015em;
+  --tracking-normal: 0;
+  --tracking-wide: 0.02em;
+
+  /* ---------- 间距（4px 基数） ---------- */
+  --space-0: 0;
+  --space-1: 0.25rem;
+  --space-2: 0.5rem;
+  --space-3: 0.75rem;
+  --space-4: 1rem;
+  --space-5: 1.25rem;
+  --space-6: 1.5rem;
+  --space-7: 1.75rem;
+  --space-8: 2rem;
+  --space-10: 2.5rem;
+  --space-12: 3rem;
+  --space-16: 4rem;
+  --space-20: 5rem;
+
+  /* ---------- 圆角 ---------- */
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-pill: 999px;
+  --radius-circle: 50%;
+
+  /* ---------- 层级 ---------- */
+  --z-base: 1;
+  --z-sticky: 100;
+  --z-overlay: 500;
+  --z-dialog: 600;
+  --z-toast: 700;
+
+  /* ---------- 动效 ---------- */
+  --duration-fast: 120ms;
+  --duration-base: 200ms;
+  --duration-slow: 320ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0.05, 0.36, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  /* ---------- 布局 ---------- */
+  --container-max: 1280px;
+  --container-pad: var(--space-6);
+  --topbar-h: 64px;
+
+  /* ---------- 品牌强调色（可被后台设置覆盖 --accent-*） ---------- */
+  --accent-500: #3b82f6;
+  --accent-600: #2563eb;
+  --accent-700: #1d4ed8;
+  --accent-soft: rgba(59, 130, 246, 0.12);
+  --accent-contrast: #ffffff;
+  --accent-ring: rgba(59, 130, 246, 0.45);
+
+  /* ---------- 语义色 ---------- */
+  --success-500: #16a34a;
+  --success-soft: rgba(22, 163, 74, 0.12);
+  --warning-500: #b45309;
+  --warning-soft: rgba(217, 119, 6, 0.14);
+  --danger-500: #dc2626;
+  --danger-600: #b91c1c;
+  --danger-soft: rgba(220, 38, 38, 0.12);
+  --info-500: #0e7490;
+  --info-soft: rgba(14, 116, 144, 0.12);
+}
+
+/* ---------- 明亮主题 ---------- */
+html[data-color-mode='light'] {
+  color-scheme: light;
+
+  --bg: #f6f7f9;
+  --bg-elevated: #ffffff;
+  --surface: #ffffff;
+  --surface-2: #f2f4f7;
+  --surface-3: #e9ecf1;
+  --surface-hover: #f8fafc;
+
+  --border: #e2e6ec;
+  --border-strong: #cfd5de;
+  --divider: #eceff3;
+
+  --text: #101828;
+  --text-secondary: #475467;
+  --text-muted: #667085;
+  --text-inverse: #ffffff;
+
+  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.08), 0 2px 4px rgba(16, 24, 40, 0.04);
+  --shadow-lg: 0 12px 28px rgba(16, 24, 40, 0.12), 0 4px 10px rgba(16, 24, 40, 0.06);
+  --shadow-xl: 0 24px 56px rgba(16, 24, 40, 0.18);
+
+  --hero-glow: radial-gradient(1200px 420px at 50% -180px, rgba(59, 130, 246, 0.18), transparent 70%);
+  --scrim: rgba(16, 24, 40, 0.45);
+  --card-hover-border: var(--accent-500);
+
+  /* 语义强调色：文字用途保证 WCAG AA（≥4.5:1） */
+  --accent-text: #1d4ed8;
+  --accent-text-strong: #1e40af;
+}
+
+/* ---------- 暗黑主题 ---------- */
+html[data-color-mode='dark'] {
+  color-scheme: dark;
+
+  --bg: #0b0e14;
+  --bg-elevated: #11151d;
+  --surface: #141922;
+  --surface-2: #1a202b;
+  --surface-3: #222a37;
+  --surface-hover: #1d2431;
+
+  --border: #262e3b;
+  --border-strong: #364153;
+  --divider: #1f2632;
+
+  --text: #eef2f8;
+  --text-secondary: #b6c0cf;
+  --text-muted: #8e9aab;
+  --text-inverse: #0b0e14;
+
+  --accent-500: #60a5fa;
+  --accent-600: #3b82f6;
+  --accent-700: #2563eb;
+  --accent-soft: rgba(96, 165, 250, 0.16);
+  --accent-contrast: #08111f;
+  --accent-ring: rgba(96, 165, 250, 0.5);
+
+  --success-500: #4ade80;
+  --warning-500: #fbbf24;
+  --danger-500: #f87171;
+  --danger-600: #ef4444;
+
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
+  --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 16px 36px rgba(0, 0, 0, 0.6);
+  --shadow-xl: 0 28px 64px rgba(0, 0, 0, 0.7);
+
+  --hero-glow: radial-gradient(1200px 420px at 50% -180px, rgba(96, 165, 250, 0.22), transparent 70%);
+  --scrim: rgba(2, 4, 8, 0.66);
+  --card-hover-border: var(--accent-500);
+
+  /* 语义强调色：文字用途保证 WCAG AA（≥4.5:1） */
+  --accent-text: #8ab4fd;
+  --accent-text-strong: #b6c9ff;
+}
+
+/* ---------- 无障碍：尊重减弱动效偏好 ---------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --duration-fast: 0ms;
+    --duration-base: 0ms;
+    --duration-slow: 0ms;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.001ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.001ms !important;
+    scroll-behavior: auto !important;
+  }
+}

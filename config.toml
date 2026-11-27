@@ -1,0 +1,34 @@
+# OneSite 3.0 配置示例
+#
+# 加载顺序：内置默认值 → 本文件 → 环境变量（ONESITE_*）
+# 相对路径以进程工作目录为基准；以本文件为例，数据库落在 <工作目录>/data/onesite.db。
+
+[server]
+# 监听地址：0.0.0.0 表示对内网所有网卡开放（fnOS 场景需要）
+bind = "0.0.0.0"
+# 与 2.x 保持一致的端口，便于前端/书签无缝切换
+port = 8790
+# 前置反向代理（Nginx / Caddy）时置为 true，才会采信 X-Forwarded-For
+trust_proxy_headers = false
+
+[database]
+# SQLite 数据库文件
+path = "data/onesite.db"
+
+[auth]
+# 会话有效期（小时），默认 30 天
+session_ttl_hours = 720
+# 会话 Cookie 名
+cookie_name = "onesite_sid"
+# 仅在 HTTPS 下发送 Cookie；反代终结 TLS 时置为 true
+cookie_secure = false
+# 首次启动（库中无用户）时自动创建的管理员用户名
+admin_username = "admin"
+
+[paths]
+# 数据根目录（数据库、图标缓存）
+data_dir = "data"
+# 站点静态目录根
+sites_dir = "sites"
+# 站点 zip 包目录
+zips_dir = "zips"

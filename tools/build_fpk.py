@@ -1,0 +1,391 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+"""OneSite 3.0 fpk 打包脚本（Rust 单二进制，去 JRE / 去 Docker）。
+
+用法：
+    python tools/build_fpk.py                        # 产物 dist/onesite-0.1.0.fpk
+    python tools/build_fpk.py --version 3.0.1
+    python tools/build_fpk.py --bin <onesite-server 路径>
+
+要点：
+    * 只读复用 2.x 模板目录 ../fpk/onesite（manifest / ICON / app-ui / config / wizard-uninstall），
+      不修改模板本身；
+    * cmd/config、cmd/service、cmd/package、wizard/install 由本脚本重写（3.0 启动方式）；
+    * app.tgz 内只放 bin/onesite-server（前端已 rust-embed 内嵌）；
+    * manifest.checksum 自动写为 app.tgz 的 md5，service_port 保持 8790、native_app=true。
+"""
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import sys
+import tarfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PROJ = os.path.dirname(HERE)
+TEMPLATE = os.path.join(os.path.dirname(PROJ), "fpk", "onesite")
+STAGE = os.path.join(PROJ, "build", "fpk")
+DIST = os.path.join(PROJ, "dist")
+DEFAULT_BIN = os.path.expanduser(
+    "~/.cargo-target/onesite-v3/x86_64-unknown-linux-musl/release/onesite-server"
+)
+MTIME = 1700000000
+MAX_FPK_BYTES = 8 * 1024 * 1024
+
+CONFIG = """#!/bin/bash
+# OneSite 3.0 运行参数（全部来自框架环境变量，禁止硬编码卷号/绝对卷路径）
+APPDEST="${TRIM_APPDEST:-$(cd "$(dirname "$0")/.." && pwd)}"
+APP_HOME="${TRIM_PKGVAR:-${APPDEST}/var}"
+APP_BIN="${APPDEST}/bin/onesite-server"
+APP_PID_FILE="${APP_HOME}/onesite.pid"
+LOG_DIR="${APP_HOME}/logs"
+LOG_FILE="${LOG_DIR}/onesite.log"
+ENV_FILE="${APP_HOME}/onesite.env"
+APP_PORT="${TRIM_SERVICE_PORT:-8790}"
+APP_BIND="${ONESITE_BIND:-0.0.0.0}"
+# 共享目录由 config/resource 的 data-share 声明，框架通过 TRIM_DATA_SHARE_PATHS 下发
+DATA_SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}"
+SVC_QUIET=""
+"""
+
+SERVICE = """#!/bin/bash
+
+process_status() {
+    [ -r "${APP_PID_FILE}" ] || return 1
+    pid=$(cat "${APP_PID_FILE}" 2>/dev/null | tr -d '[:space:]')
+    [ -n "${pid}" ] || return 1
+    kill -0 "${pid}" 2>/dev/null || return 1
+    return 0
+}
+
+start_app() {
+    check_layout
+    if process_status; then
+        print_log "onesite already running (pid=$(cat "${APP_PID_FILE}"))"
+        return 0
+    fi
+    rm -f "${APP_PID_FILE}"
+    if [ ! -x "${APP_BIN}" ]; then
+        print_log "error: application binary not executable: ${APP_BIN}"
+        return 1
+    fi
+    rotate_log "${LOG_FILE}"
+    cd "${APP_HOME}" || return 1
+    export ONESITE_HOME="${APP_HOME}"
+    export ONESITE_PORT="${APP_PORT}"
+    export ONESITE_BIND="${APP_BIND}"
+    export RUST_LOG="${RUST_LOG:-info}"
+    if [ -n "${DATA_SHARE_PATHS}" ]; then
+        export TRIM_DATA_SHARE_PATHS="${DATA_SHARE_PATHS}"
+    fi
+    nohup "${APP_BIN}" >>"${LOG_FILE}" 2>&1 &
+    pid=$!
+    echo "${pid}" >"${APP_PID_FILE}"
+    i=0
+    while [ "${i}" -lt 20 ]; do
+        sleep 1
+        kill -0 "${pid}" 2>/dev/null || break
+        i=$((i + 1))
+    done
+    if process_status; then
+        print_log "onesite started port=${APP_PORT} pid=${pid} home=${APP_HOME}"
+        return 0
+    fi
+    print_log "onesite failed to start, see ${LOG_FILE}"
+    rm -f "${APP_PID_FILE}"
+    return 1
+}
+
+stop_app() {
+    if ! process_status; then
+        rm -f "${APP_PID_FILE}"
+        print_log "onesite not running"
+        return 0
+    fi
+    pid=$(cat "${APP_PID_FILE}" 2>/dev/null | tr -d '[:space:]')
+    kill "${pid}" 2>/dev/null
+    i=0
+    while [ "${i}" -lt 15 ]; do
+        kill -0 "${pid}" 2>/dev/null || break
+        sleep 1
+        i=$((i + 1))
+    done
+    if kill -0 "${pid}" 2>/dev/null; then
+        kill -9 "${pid}" 2>/dev/null || true
+    fi
+    rm -f "${APP_PID_FILE}"
+    print_log "onesite stopped (pid=${pid})"
+    return 0
+}
+
+status_app() {
+    if process_status; then
+        print_log "onesite running (pid=$(cat "${APP_PID_FILE}"))"
+        return 0
+    fi
+    print_log "onesite stopped"
+    return 3
+}
+
+start_all() { start_app; }
+stop_all() { stop_app; }
+status_all() { status_app; }
+"""
+
+PACKAGE = """#!/bin/bash
+. "$(dirname "$0")/config"
+. "$(dirname "$0")/common"
+
+ensure_layout() {
+    mkdir -p "${APP_HOME}" "${LOG_DIR}" "${APP_HOME}/data" "${APP_HOME}/data/icons" 2>/dev/null || true
+    mkdir -p "${APP_HOME}/sites" "${APP_HOME}/zips" "${APP_HOME}/tmp-unzip" 2>/dev/null || true
+    chmod 700 "${APP_HOME}" "${LOG_DIR}" "${APP_HOME}/data" 2>/dev/null || true
+    if [ ! -f "${ENV_FILE}" ]; then
+        {
+            echo "# OneSite 3.0 运行参数，修改后重启应用生效"
+            echo "# ONESITE_BIND 监听地址，默认 0.0.0.0；RUST_LOG 日志级别，默认 info"
+            echo "ONESITE_BIND=${APP_BIND}"
+        } >"${ENV_FILE}"
+    fi
+    chmod 600 "${ENV_FILE}" 2>/dev/null || true
+}
+
+report_dirs() {
+    if [ -n "${DATA_SHARE_PATHS}" ]; then
+        print_log "share root from TRIM_DATA_SHARE_PATHS=${DATA_SHARE_PATHS}"
+    else
+        print_log "share root not provided by framework, fallback to app data dir"
+    fi
+    print_log "app data dir: ${APP_HOME}"
+    print_log "binary:       ${APP_BIN}"
+    print_log "portal:       http://<nas-ip>:${APP_PORT}/"
+    print_log "admin:        http://<nas-ip>:${APP_PORT}/admin"
+    print_log "首次启动会在 ${LOG_FILE} 打印随机 admin 口令，请登录后立即修改"
+}
+
+install_init() {
+    step_log "install_init"
+    ensure_layout
+}
+
+install_callback() {
+    step_log "install_callback"
+    ensure_layout
+    report_dirs
+}
+
+upgrade_init() {
+    step_log "upgrade_init"
+    stop_all >/dev/null 2>&1 || true
+}
+
+upgrade_callback() {
+    step_log "upgrade_callback"
+    ensure_layout
+    report_dirs
+    print_log "2.x 数据（data/db.json）将在首次启动时自动迁移，备份为 db.json.bak-<时间戳>"
+}
+
+uninstall_init() {
+    step_log "uninstall_init"
+    stop_all >/dev/null 2>&1 || true
+}
+
+uninstall_callback() {
+    step_log "uninstall_callback"
+    stop_all >/dev/null 2>&1 || true
+    if [ "${wizard_delete_data:-false}" = "true" ]; then
+        if [ -n "${APP_HOME}" ] && [ -d "${APP_HOME}" ]; then
+            rm -rf "${APP_HOME}"
+            print_log "application data removed: ${APP_HOME}"
+        fi
+        if [ -n "${DATA_SHARE_PATHS}" ]; then
+            for d in $(echo "${DATA_SHARE_PATHS}" | tr ':' ' '); do
+                if [ -n "${d}" ] && [ -d "${d}" ]; then
+                    rm -rf "${d}"
+                    print_log "shared data removed: ${d}"
+                fi
+            done
+        fi
+    fi
+}
+"""
+
+WIZARD_INSTALL = [
+    {
+        "stepTitle": "安装说明",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": (
+                    "OneSite 3.0：Rust 单进程重写版（静态 musl 二进制，包内不含 JRE、不使用 Docker）。"
+                    "一个进程同时提供门户导航、静态站点托管与管理后台。服务端口 8790，"
+                    "门户 http://<nas-ip>:8790/ ，管理后台 http://<nas-ip>:8790/admin 。"
+                    "首次启动会在应用日志（默认 应用数据目录/logs/onesite.log）中打印随机 admin 初始口令，"
+                    "请用它登录后在后台立即修改密码。"
+                    "把静态站点 zip 上传到后台或放进共享目录的 zips 目录，门户会自动扫描、解压、"
+                    "改写根绝对路径并上线，兼容 Vite/Three.js 等带动画与哈希路由的复杂站点。"
+                    "站点与 zip 默认存放在应用数据目录（框架若下发共享目录 TRIM_DATA_SHARE_PATHS 则优先使用，"
+                    "不写死卷号），二者均可在后台设置中查看当前实际路径。"
+                    "从 2.x 升级时，首次启动会自动把 data/db.json 迁移进 SQLite，原文件备份为 "
+                    "db.json.bak-<时间戳>；迁移幂等，库内已有用户时不再重复执行。"
+                    "数据库、图标与日志保存在应用数据目录，卸载时默认保留。建议可用内存 ≥ 256MB。"
+                ),
+            }
+        ],
+    }
+]
+
+
+def log(msg):
+    print("[build_fpk] " + msg, flush=True)
+
+
+def write_script(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.write(text)
+    os.chmod(path, 0o755)
+
+
+def copy_file(src, dst, mode=None):
+    os.makedirs(os.path.dirname(dst), exist_ok=True)
+    shutil.copyfile(src, dst)
+    if mode is not None:
+        os.chmod(dst, mode)
+
+
+def prepare_stage(version):
+    """生成打包暂存目录：复用 2.x 模板的静态资源，重写 3.0 启动脚本。"""
+    if not os.path.isdir(TEMPLATE):
+        raise SystemExit("模板目录不存在: %s" % TEMPLATE)
+    os.makedirs(STAGE, exist_ok=True)
+
+    # 1) 静态资源直接取自模板（模板只读，不做任何修改）
+    copy_file(os.path.join(TEMPLATE, "manifest"), os.path.join(STAGE, "manifest"), 0o644)
+    for icon in ("ICON.PNG", "ICON_256.PNG"):
+        copy_file(os.path.join(TEMPLATE, icon), os.path.join(STAGE, icon), 0o644)
+    for sub in ("app", "config", "wizard", "cmd"):
+        src = os.path.join(TEMPLATE, sub)
+        if os.path.isdir(src):
+            shutil.copytree(src, os.path.join(STAGE, sub), dirs_exist_ok=True)
+
+    # 2) 模板 fpk 目录里遗留的旧 jar / 旧 tgz 不参与新包：跳过即可（不复制、不删除）
+    # 3) 3.0 启动脚本
+    # 模板 common 里的 resolve_java_opts 在 3.0 已无意义，用空实现覆盖（不改模板文件）
+    common_path = os.path.join(STAGE, "cmd", "common")
+    with open(common_path, encoding="utf-8") as fh:
+        common = fh.read()
+    if "resolve_java_opts" in common:
+        common = re.sub(r"\nresolve_java_opts\(\) \{.*?\n\}\n", "\n", common, flags=re.S)
+        write_script(common_path, common)
+
+    write_script(os.path.join(STAGE, "cmd", "config"), CONFIG)
+    write_script(os.path.join(STAGE, "cmd", "service"), SERVICE)
+    write_script(os.path.join(STAGE, "cmd", "package"), PACKAGE)
+    write_script(
+        os.path.join(STAGE, "wizard", "install"),
+        json.dumps(WIZARD_INSTALL, ensure_ascii=False, indent=2) + "\n",
+    )
+
+    # 4) app/ui/config 与 3.0 描述、端口保持 8790
+    ui_cfg = os.path.join(STAGE, "app", "ui", "config")
+    if os.path.isfile(ui_cfg):
+        with open(ui_cfg, encoding="utf-8") as fh:
+            data = json.load(fh)
+        app = data.get(".url", {}).get("onesite.Application", {})
+        if app:
+            app["port"] = "8790"
+            app["desc"] = "建站托管 + 团队导航 + 管理后台（Rust 单进程）"
+            with open(ui_cfg, "w", encoding="utf-8", newline="\n") as fh:
+                json.dump(data, fh, ensure_ascii=False, indent=4)
+                fh.write("\n")
+    return STAGE
+
+
+def build_app_tgz(bin_path):
+    target = os.path.join(STAGE, "app.tgz")
+    with tarfile.open(target, "w:gz", compresslevel=9) as tar:
+        info = tarfile.TarInfo("./bin")
+        info.type = tarfile.DIRTYPE
+        info.mode = 0o755
+        info.mtime = MTIME
+        info.uid = info.gid = 0
+        info.uname = info.gname = "root"
+        tar.addfile(info)
+        info = tarfile.TarInfo("./bin/onesite-server")
+        info.size = os.path.getsize(bin_path)
+        info.mode = 0o755
+        info.mtime = MTIME
+        info.uid = info.gid = 0
+        info.uname = info.gname = "root"
+        with open(bin_path, "rb") as fh:
+            tar.addfile(info, fh)
+    return target
+
+
+def md5_of(path):
+    h = hashlib.md5()
+    with open(path, "rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 256), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def update_manifest(version, checksum):
+    path = os.path.join(STAGE, "manifest")
+    lines = []
+    with open(path, encoding="utf-8") as fh:
+        for line in fh:
+            if line.startswith("version="):
+                line = 'version="%s"\n' % version
+            elif line.startswith("checksum="):
+                line = 'checksum="%s"\n' % checksum
+            lines.append(line)
+    with open(path, "w", encoding="utf-8", newline="\n") as fh:
+        fh.writelines(lines)
+
+
+def build_fpk(version):
+    os.makedirs(DIST, exist_ok=True)
+    fpk = os.path.join(DIST, "onesite-%s.fpk" % version)
+    with tarfile.open(fpk, "w:gz", compresslevel=9) as tar:
+        for name in sorted(os.listdir(STAGE)):
+            tar.add(os.path.join(STAGE, name), arcname=name)
+    return fpk
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description="打包 OneSite 3.0 fpk")
+    ap.add_argument("--version", default="0.1.0", help="包版本号，默认 0.1.0")
+    ap.add_argument("--bin", default=DEFAULT_BIN, help="musl 静态二进制路径")
+    args = ap.parse_args(argv)
+
+    bin_path = os.path.abspath(os.path.expanduser(args.bin))
+    if not os.path.isfile(bin_path):
+        raise SystemExit("二进制不存在: %s" % bin_path)
+    with open(bin_path, "rb") as fh:
+        head = fh.read(4)
+    if head != b"\x7fELF":
+        raise SystemExit("不是 Linux ELF 文件（需 musl 交叉编译产物）: %s" % bin_path)
+
+    log("binary: %s (%.2f MB)" % (bin_path, os.path.getsize(bin_path) / 1048576.0))
+    prepare_stage(args.version)
+    app_tgz = build_app_tgz(bin_path)
+    checksum = md5_of(app_tgz)
+    update_manifest(args.version, checksum)
+    log("app.tgz md5=%s size=%.2f MB" % (checksum, os.path.getsize(app_tgz) / 1048576.0))
+
+    fpk = build_fpk(args.version)
+    size = os.path.getsize(fpk)
+    log("fpk: %s (%.2f MB)" % (fpk, size / 1048576.0))
+    if size > MAX_FPK_BYTES:
+        raise SystemExit("fpk 体积超出 8MB 上限: %d bytes" % size)
+    log("done")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

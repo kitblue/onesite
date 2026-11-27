@@ -1,0 +1,255 @@
+//! 站点管理接口（分页、搜索、CRUD、批量排序、可见性切换）。
+//!
+//! 写操作一律要求登录 + CSRF，并把变更摘要写入 `audit_logs`。
+
+use axum::extract::rejection::JsonRejection;
+use axum::extract::{Path, Query, State};
+use axum::http::HeaderMap;
+use axum::Json;
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use onesite_core::validate::Pagination;
+
+use crate::api::{ensure_admin, record_audit, require_csrf};
+use crate::auth::json_ok;
+use crate::auth::session::Session;
+use crate::error::ApiError;
+use crate::state::AppState;
+use crate::store::sites::{self, SiteFilter, SiteInput};
+
+/// 站点列表查询参数。
+#[derive(Debug, Default, Deserialize)]
+pub struct ListQuery {
+    pub page: Option<u32>,
+    pub per_page: Option<u32>,
+    /// 关键词（匹配标题 / 描述 / 地址）。
+    #[serde(alias = "q")]
+    pub keyword: Option<String>,
+    pub category_id: Option<i64>,
+    /// `true` 仅可见，`false` 仅隐藏，缺省全部。
+    pub visible: Option<bool>,
+}
+
+/// 新增 / 编辑站点请求体。
+#[derive(Debug, Deserialize)]
+pub struct SiteRequest {
+    pub title: String,
+    pub url: String,
+    #[serde(default)]
+    pub description: Option<String>,
+    #[serde(default)]
+    pub icon_url: Option<String>,
+    #[serde(default)]
+    pub category_id: Option<i64>,
+    /// 空串或不传表示不托管。
+    #[serde(default)]
+    pub slug: Option<String>,
+    #[serde(default)]
+    pub sort_order: Option<i64>,
+    #[serde(default)]
+    pub is_pinned: bool,
+    /// 缺省为 `true`（新建站点默认公开可见）。
+    #[serde(default = "default_visible")]
+    pub is_visible: bool,
+}
+
+fn default_visible() -> bool {
+    true
+}
+
+/// 可见性切换请求体。
+#[derive(Debug, Deserialize)]
+pub struct VisibilityRequest {
+    pub visible: bool,
+}
+
+/// 批量排序请求体。
+#[derive(Debug, Deserialize)]
+pub struct ReorderRequest {
+    pub ids: Vec<i64>,
+}
+
+impl SiteRequest {
+    fn into_input(self) -> SiteInput {
+        SiteInput {
+            title: self.title,
+            url: self.url,
+            description: self.description.unwrap_or_default(),
+            icon_url: self.icon_url.unwrap_or_default(),
+            category_id: self.category_id,
+            slug: self.slug,
+            sort_order: self.sort_order,
+            is_pinned: self.is_pinned,
+            is_visible: self.is_visible,
+        }
+    }
+}
+
+fn parse_json<T>(payload: Result<Json<T>, JsonRejection>, what: &str) -> Result<T, ApiError> {
+    payload.map(|Json(value)| value).map_err(|rej| {
+        ApiError::bad_request(
+            "invalid_body",
+            format!("{what}请求体无效：{}", rej.body_text()),
+        )
+    })
+}
+
+/// `GET /api/sites`
+///
+/// 后台列表会返回隐藏站点，因此要求管理员登录；门户侧一律走 `/api/portal/*`。
+pub async fn list(
+    State(state): State<AppState>,
+    session: Session,
+    Query(query): Query<ListQuery>,
+) -> Result<Json<Value>, ApiError> {
+    ensure_admin(&session)?;
+    let pagination = Pagination::new(query.page, query.per_page);
+    let filter = SiteFilter {
+        keyword: query.keyword,
+        category_id: query.category_id,
+        visible: query.visible,
+    }
+    .normalize()?;
+
+    let page = sites::list(&state.db, filter, pagination).await?;
+    Ok(json_ok(page))
+}
+
+/// `GET /api/sites/{id}`
+pub async fn detail(
+    State(state): State<AppState>,
+    session: Session,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    ensure_admin(&session)?;
+    let site = sites::find(&state.db, id).await?.ok_or_else(|| {
+        ApiError::new(
+            axum::http::StatusCode::NOT_FOUND,
+            "not_found",
+            format!("站点 {id} 不存在"),
+        )
+    })?;
+    Ok(json_ok(site))
+}
+
+/// `POST /api/sites`
+pub async fn create(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    payload: Result<Json<SiteRequest>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    require_csrf(&headers, &state)?;
+    let request = parse_json(payload, "新增站点")?;
+    let site = sites::create(&state.db, request.into_input()).await?;
+    record_audit(
+        &state,
+        Some(session.0.user.id),
+        "site.create",
+        format!("site:{}", site.id),
+        format!(
+            "title={};url={};slug={}",
+            site.title,
+            site.url,
+            site.slug.as_deref().unwrap_or("-")
+        ),
+        &headers,
+    )
+    .await;
+    Ok(json_ok(site))
+}
+
+/// `PUT /api/sites/{id}`
+pub async fn update(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    payload: Result<Json<SiteRequest>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    require_csrf(&headers, &state)?;
+    let request = parse_json(payload, "编辑站点")?;
+    let site = sites::update(&state.db, id, request.into_input()).await?;
+    record_audit(
+        &state,
+        Some(session.0.user.id),
+        "site.update",
+        format!("site:{id}"),
+        format!(
+            "title={};visible={};slug={}",
+            site.title,
+            site.is_visible,
+            site.slug.as_deref().unwrap_or("-")
+        ),
+        &headers,
+    )
+    .await;
+    Ok(json_ok(site))
+}
+
+/// `POST /api/sites/{id}/visibility`
+pub async fn set_visibility(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    payload: Result<Json<VisibilityRequest>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    require_csrf(&headers, &state)?;
+    let request = parse_json(payload, "可见性切换")?;
+    let site = sites::set_visibility(&state.db, id, request.visible).await?;
+    record_audit(
+        &state,
+        Some(session.0.user.id),
+        "site.visibility",
+        format!("site:{id}"),
+        format!("visible={}", site.is_visible),
+        &headers,
+    )
+    .await;
+    Ok(json_ok(site))
+}
+
+/// `POST /api/sites/reorder`
+pub async fn reorder(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    payload: Result<Json<ReorderRequest>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    require_csrf(&headers, &state)?;
+    let request = parse_json(payload, "站点排序")?;
+    let updated = sites::reorder(&state.db, &request.ids).await?;
+    record_audit(
+        &state,
+        Some(session.0.user.id),
+        "site.reorder",
+        "site:*".to_owned(),
+        format!("ids={:?}", request.ids),
+        &headers,
+    )
+    .await;
+    Ok(json_ok(json!({ "updated": updated })))
+}
+
+/// `DELETE /api/sites/{id}`
+pub async fn delete(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+) -> Result<Json<Value>, ApiError> {
+    require_csrf(&headers, &state)?;
+    sites::delete(&state.db, id).await?;
+    record_audit(
+        &state,
+        Some(session.0.user.id),
+        "site.delete",
+        format!("site:{id}"),
+        "站点已删除".to_owned(),
+        &headers,
+    )
+    .await;
+    Ok(json_ok(json!({ "deleted": id })))
+}

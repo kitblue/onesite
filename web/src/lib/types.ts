@@ -1,0 +1,172 @@
+/** 前后端共享的数据结构（与 Rust 端 serde 输出保持一一对应）。 */
+
+export type Role = 'admin' | 'user';
+
+export interface User {
+  id: number;
+  username: string;
+  role: Role;
+  must_change_password: boolean;
+  created_at: number;
+  last_login_at: number | null;
+}
+
+export interface Category {
+  id: number;
+  name: string;
+  icon: string;
+  sort_order: number;
+  created_at: number;
+  site_count: number;
+}
+
+export interface Site {
+  id: number;
+  title: string;
+  url: string;
+  description: string;
+  icon_url: string;
+  category_id: number | null;
+  slug: string | null;
+  sort_order: number;
+  is_pinned: boolean;
+  is_visible: boolean;
+  click_count: number;
+  created_at: number;
+  updated_at: number;
+}
+
+/** 后端统一分页结构 [`onesite_core::model::Page`]。 */
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  per_page: number;
+  total_pages: number;
+}
+
+export interface PortalSettings {
+  site_name: string;
+  site_description: string;
+  icp: string;
+  footer: string;
+  theme: string;
+  accent: string;
+  logo: string;
+  show_stats: boolean;
+  default_view: string;
+}
+
+export interface PortalStats {
+  total_sites: number;
+  total_clicks: number;
+  today_clicks: number;
+}
+
+export interface BootstrapPayload {
+  settings: PortalSettings;
+  categories: Category[];
+  sites: Site[];
+  stats: PortalStats;
+  generated_at: number;
+}
+
+export interface SearchPayload {
+  q: string;
+  items: Site[];
+  total: number;
+}
+
+export interface ClickPayload {
+  site_id: number;
+  click_count: number;
+  today: number;
+  today_hits: number;
+}
+
+/** `GET /api/settings`：分组视图 + 扁平视图 + 允许的分组白名单。 */
+export interface SettingsPayload {
+  settings: Record<string, Record<string, string>>;
+  flat: Record<string, string>;
+  groups: string[];
+}
+
+/** `GET /api/storage/tree`：单层目录列举。 */
+export interface StorageEntry {
+  name: string;
+  path: string;
+  kind: 'dir' | 'file';
+  size: number;
+  modified: number;
+  is_site_root: boolean;
+  child_count: number;
+}
+
+export interface StorageTree {
+  root: string;
+  path: string;
+  parent: string | null;
+  entries: StorageEntry[];
+  truncated: boolean;
+}
+
+export interface StorageSummary {
+  root: string;
+  dirs: number;
+  files: number;
+  bytes: number;
+  site_roots: number;
+  truncated: boolean;
+}
+
+/** `GET /api/logs`：日志分页。 */
+export interface LogItem {
+  index: number;
+  time: string;
+  level: string;
+  message: string;
+}
+
+export interface LogPage {
+  items: LogItem[];
+  total: number;
+  page: number;
+  per_page: number;
+  total_pages: number;
+  counts: Record<string, number>;
+  file: string;
+  size: number;
+  truncated: boolean;
+}
+
+/** `GET /api/backups`：备份文件描述。 */
+export interface BackupItem {
+  name: string;
+  kind: 'manual' | 'imported' | 'safety' | 'auto' | 'other';
+  size: number;
+  created_at: number;
+}
+
+export interface BackupList {
+  dir: string;
+  items: BackupItem[];
+  total: number;
+}
+
+export interface AuditItem {
+  id: number;
+  actor_id: number | null;
+  /** 后端 LEFT JOIN users 得到的操作者用户名；用户已删除或系统动作为 null。 */
+  actor_name: string | null;
+  action: string;
+  target: string;
+  detail: string;
+  ip: string | null;
+  created_at: number;
+}
+
+export interface Envelope<T> {
+  ok: boolean;
+  data?: T;
+  error?: { code: string; message: string };
+}

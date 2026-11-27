@@ -1,0 +1,404 @@
+<script lang="ts">
+  /** 站点管理：检索、分类筛选、可见性切换、新增/编辑/删除。 */
+  import { onMount } from 'svelte';
+  import { api, ApiError, type SiteInput } from '$lib/api';
+  import type { Category, Site } from '$lib/types';
+  import { errorText, fmtTime } from '$lib/format';
+
+  interface Props {
+    onchanged?: () => void;
+  }
+
+  let { onchanged }: Props = $props();
+
+  let loading = $state(true);
+  let error = $state('');
+  let flash = $state('');
+
+  let keyword = $state('');
+  let categoryFilter = $state<string>('all');
+  let visibilityFilter = $state<string>('all');
+  let page = $state(1);
+  let perPage = $state(20);
+
+  let items = $state<Site[]>([]);
+  let total = $state(0);
+  let totalPages = $state(1);
+  let categories = $state<Category[]>([]);
+
+  let editing = $state<Site | null>(null);
+  let showForm = $state(false);
+  let saving = $state(false);
+  let formError = $state('');
+  let pendingDelete = $state<Site | null>(null);
+
+  let form = $state<SiteInput>({
+    title: '',
+    url: '',
+    description: '',
+    icon_url: '',
+    category_id: null,
+    slug: '',
+    sort_order: 0,
+    is_pinned: false,
+    is_visible: true
+  });
+
+  async function loadCategories(): Promise<void> {
+    try {
+      const result = await api.listCategories();
+      categories = result.items;
+    } catch {
+      categories = [];
+    }
+  }
+
+  async function load(): Promise<void> {
+    loading = true;
+    error = '';
+    try {
+      const result = await api.listSites({
+        page,
+        per_page: perPage,
+        keyword: keyword.trim() || undefined,
+        category_id: categoryFilter === 'all' ? undefined : Number(categoryFilter),
+        visible: visibilityFilter === 'all' ? undefined : visibilityFilter === 'visible'
+      });
+      items = result.items;
+      total = result.total;
+      totalPages = Math.max(1, result.total_pages);
+      if (page > totalPages) {
+        page = totalPages;
+        await load();
+      }
+    } catch (err) {
+      error = errorText(err, '站点列表加载失败');
+      items = [];
+    } finally {
+      loading = false;
+    }
+  }
+
+  function categoryName(id: number | null): string {
+    if (id === null || id === undefined) return '未分类';
+    return categories.find((item) => item.id === id)?.name ?? `分类 ${id}`;
+  }
+
+  function openCreate(): void {
+    editing = null;
+    formError = '';
+    form = {
+      title: '',
+      url: '',
+      description: '',
+      icon_url: '',
+      category_id: categories[0]?.id ?? null,
+      slug: '',
+      sort_order: 0,
+      is_pinned: false,
+      is_visible: true
+    };
+    showForm = true;
+  }
+
+  function openEdit(site: Site): void {
+    editing = site;
+    formError = '';
+    form = {
+      title: site.title,
+      url: site.url,
+      description: site.description ?? '',
+      icon_url: site.icon_url ?? '',
+      category_id: site.category_id,
+      slug: site.slug ?? '',
+      sort_order: site.sort_order,
+      is_pinned: site.is_pinned,
+      is_visible: site.is_visible
+    };
+    showForm = true;
+  }
+
+  async function submit(): Promise<void> {
+    if (saving) return;
+    const title = form.title.trim();
+    const url = form.url.trim();
+    if (!title || !url) {
+      formError = '名称与地址为必填项';
+      return;
+    }
+    saving = true;
+    formError = '';
+    const payload: SiteInput = {
+      title,
+      url,
+      description: form.description?.trim() ?? '',
+      icon_url: form.icon_url?.trim() ?? '',
+      category_id: form.category_id ?? null,
+      slug: form.slug?.trim() ? form.slug.trim() : null,
+      sort_order: Number(form.sort_order ?? 0),
+      is_pinned: Boolean(form.is_pinned),
+      is_visible: Boolean(form.is_visible)
+    };
+    try {
+      if (editing) await api.updateSite(editing.id, payload);
+      else await api.createSite(payload);
+      showForm = false;
+      flash = editing ? `已更新站点「${title}」` : `已新增站点「${title}」`;
+      onchanged?.();
+      await load();
+    } catch (err) {
+      formError = err instanceof ApiError ? err.message : errorText(err, '保存失败');
+    } finally {
+      saving = false;
+    }
+  }
+
+  async function toggleVisible(site: Site): Promise<void> {
+    try {
+      await api.setSiteVisibility(site.id, !site.is_visible);
+      items = items.map((item) =>
+        item.id === site.id ? { ...item, is_visible: !item.is_visible } : item
+      );
+      flash = `站点「${site.title}」已${site.is_visible ? '隐藏' : '显示'}`;
+      onchanged?.();
+    } catch (err) {
+      error = errorText(err, '切换可见性失败');
+    }
+  }
+
+  async function confirmDelete(): Promise<void> {
+    const target = pendingDelete;
+    if (!target) return;
+    pendingDelete = null;
+    try {
+      await api.deleteSite(target.id);
+      flash = `已删除站点「${target.title}」`;
+      onchanged?.();
+      await load();
+    } catch (err) {
+      error = errorText(err, '删除站点失败');
+    }
+  }
+
+  function changePage(next: number): void {
+    if (next < 1 || next > totalPages || next === page) return;
+    page = next;
+    void load();
+  }
+
+  let searchTimer: ReturnType<typeof setTimeout> | undefined;
+
+  function onSearchInput(): void {
+    if (searchTimer) clearTimeout(searchTimer);
+    searchTimer = setTimeout(() => {
+      page = 1;
+      void load();
+    }, 260);
+  }
+
+  onMount(() => {
+    void loadCategories();
+    void load();
+    return () => {
+      if (searchTimer) clearTimeout(searchTimer);
+    };
+  });
+</script>
+
+<section class="ad-view">
+  <h2 class="ad-sr-only">站点列表</h2>
+  <div class="ad-toolbar">
+    <input
+      class="ad-input ad-input--search"
+      type="search"
+      placeholder="搜索站点名称或地址"
+      bind:value={keyword}
+      oninput={onSearchInput}
+    />
+    <select class="ad-select" style="width:auto" bind:value={categoryFilter} onchange={() => { page = 1; void load(); }}>
+      <option value="all">全部分类</option>
+      {#each categories as category (category.id)}
+        <option value={String(category.id)}>{category.name}（{category.site_count}）</option>
+      {/each}
+    </select>
+    <select class="ad-select" style="width:auto" bind:value={visibilityFilter} onchange={() => { page = 1; void load(); }}>
+      <option value="all">全部可见性</option>
+      <option value="visible">仅显示</option>
+      <option value="hidden">仅隐藏</option>
+    </select>
+    <span class="ad-toolbar__spacer"></span>
+    <span class="ad-card__hint">共 {total} 个站点</span>
+    <button class="ad-btn ad-btn--primary" type="button" onclick={openCreate}>新增站点</button>
+  </div>
+
+  {#if flash}
+    <div class="ad-flash ad-flash--ok" role="status">{flash}</div>
+  {/if}
+  {#if error}
+    <div class="ad-flash ad-flash--err" role="alert">{error}</div>
+  {/if}
+
+  <div class="ad-card ad-card--flush">
+    {#if loading}
+      <div class="ad-empty">正在加载站点…</div>
+    {:else if items.length === 0}
+      <div class="ad-empty">
+        <div class="ad-empty__title">没有符合条件的站点</div>
+        <div>调整筛选条件，或点击「新增站点」添加第一条记录。</div>
+      </div>
+    {:else}
+      <div class="ad-table-wrap">
+        <table class="ad-table">
+          <thead>
+            <tr>
+              <th>站点</th>
+              <th>分类</th>
+              <th>排序</th>
+              <th>点击</th>
+              <th>可见</th>
+              <th>更新时间</th>
+              <th style="text-align:right">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each items as site (site.id)}
+              <tr>
+                <td>
+                  <div class="ad-cell-title">{site.title}</div>
+                  <div class="ad-cell-sub">{site.url}</div>
+                </td>
+                <td>{categoryName(site.category_id)}</td>
+                <td class="ad-table__num">{site.sort_order}</td>
+                <td class="ad-table__num">{site.click_count}</td>
+                <td>
+                  <button
+                    class="ad-switch"
+                    type="button"
+                    role="switch"
+                    aria-checked={site.is_visible}
+                    aria-label={`切换 ${site.title} 的可见性`}
+                    onclick={() => void toggleVisible(site)}
+                  ></button>
+                </td>
+                <td class="ad-table__num">{fmtTime(site.updated_at)}</td>
+                <td>
+                  <div class="ad-table__actions">
+                    <button class="ad-btn ad-btn--sm" type="button" onclick={() => openEdit(site)}>编辑</button>
+                    <button class="ad-btn ad-btn--sm ad-btn--danger" type="button" onclick={() => (pendingDelete = site)}>
+                      删除
+                    </button>
+                  </div>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <div class="ad-pager">
+        <span>第 {page} / {totalPages} 页</span>
+        <select class="ad-select" style="width:auto" bind:value={perPage} onchange={() => { page = 1; void load(); }}>
+          <option value={10}>10 条/页</option>
+          <option value={20}>20 条/页</option>
+          <option value={50}>50 条/页</option>
+        </select>
+        <button class="ad-btn ad-btn--sm" type="button" onclick={() => changePage(page - 1)} disabled={page <= 1}>
+          上一页
+        </button>
+        <button class="ad-btn ad-btn--sm" type="button" onclick={() => changePage(page + 1)} disabled={page >= totalPages}>
+          下一页
+        </button>
+      </div>
+    {/if}
+  </div>
+</section>
+
+{#if showForm}
+  <div class="ad-scrim" role="presentation" onclick={() => (showForm = false)}></div>
+  <form
+    class="ad-dialog"
+    onsubmit={(event) => {
+      event.preventDefault();
+      void submit();
+    }}
+  >
+    <div class="ad-dialog__title">{editing ? '编辑站点' : '新增站点'}</div>
+    {#if formError}
+      <div class="ad-flash ad-flash--err" role="alert">{formError}</div>
+    {/if}
+    <div class="ad-form">
+      <div class="ad-form__row">
+        <label class="ad-form__label" for="site-title">站点名称</label>
+        <input id="site-title" class="ad-input" bind:value={form.title} required />
+      </div>
+      <div class="ad-form__row">
+        <label class="ad-form__label" for="site-url">站点地址</label>
+        <input id="site-url" class="ad-input" bind:value={form.url} placeholder="https://" required />
+      </div>
+      <div class="ad-form__row ad-form__row--wide">
+        <label class="ad-form__label" for="site-desc">描述</label>
+        <input id="site-desc" class="ad-input" bind:value={form.description} />
+      </div>
+      <div class="ad-form__row">
+        <label class="ad-form__label" for="site-cat">所属分类</label>
+        <select id="site-cat" class="ad-select" bind:value={form.category_id}>
+          <option value={null}>未分类</option>
+          {#each categories as category (category.id)}
+            <option value={category.id}>{category.name}</option>
+          {/each}
+        </select>
+      </div>
+      <div class="ad-form__row">
+        <label class="ad-form__label" for="site-sort">排序值（越小越靠前）</label>
+        <input id="site-sort" class="ad-input" type="number" bind:value={form.sort_order} />
+      </div>
+      <div class="ad-form__row">
+        <label class="ad-form__label" for="site-slug">托管路径（可选）</label>
+        <input id="site-slug" class="ad-input" bind:value={form.slug} placeholder="例如 docs" />
+      </div>
+      <div class="ad-form__row">
+        <label class="ad-form__label" for="site-icon">图标地址（可选）</label>
+        <input id="site-icon" class="ad-input" bind:value={form.icon_url} />
+      </div>
+      <div class="ad-form__row">
+        <span class="ad-form__label">置顶</span>
+        <button
+          class="ad-switch"
+          type="button"
+          role="switch"
+          aria-checked={form.is_pinned}
+          aria-label="切换置顶"
+          onclick={() => (form.is_pinned = !form.is_pinned)}
+        ></button>
+      </div>
+      <div class="ad-form__row">
+        <span class="ad-form__label">在门户显示</span>
+        <button
+          class="ad-switch"
+          type="button"
+          role="switch"
+          aria-checked={form.is_visible}
+          aria-label="切换显示"
+          onclick={() => (form.is_visible = !form.is_visible)}
+        ></button>
+      </div>
+    </div>
+    <div class="ad-dialog__foot">
+      <button class="ad-btn" type="button" onclick={() => (showForm = false)}>取消</button>
+      <button class="ad-btn ad-btn--primary" type="submit" disabled={saving}>{saving ? '保存中…' : '保存'}</button>
+    </div>
+  </form>
+{/if}
+
+{#if pendingDelete}
+  <div class="ad-scrim" role="presentation" onclick={() => (pendingDelete = null)}></div>
+  <div class="ad-dialog" role="dialog" aria-modal="true">
+    <div class="ad-dialog__title">删除站点</div>
+    <p class="ad-card__hint">
+      即将删除「{pendingDelete.title}」，该操作会移除站点记录与其点击统计，且无法撤销。
+    </p>
+    <div class="ad-dialog__foot">
+      <button class="ad-btn" type="button" onclick={() => (pendingDelete = null)}>取消</button>
+      <button class="ad-btn ad-btn--danger" type="button" onclick={() => void confirmDelete()}>确认删除</button>
+    </div>
+  </div>
+{/if}

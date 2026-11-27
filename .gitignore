@@ -1,0 +1,42 @@
+# Rust
+/target/
+**/*.rs.bk
+*.pdb
+
+# 运行期数据（数据库、站点、压缩包、日志）
+/data/
+/sites/
+/zips/
+
+# 编辑器
+.idea/
+.vscode/
+
+# 构建产物（不入库）
+/target/
+/build/
+/dist/
+/crates/onesite-server/assets/
+web/node_modules/
+web/dist/
+
+# 构建与校验日志
+*.log
+*.exit
+BUILD.out
+
+# 运行期数据备份
+/data.bak-*/
+
+# 本机工具链配置
+/.cargo/
+
+# Python 缓存
+__pycache__/
+*.pyc
+
+# 前端临时脚本与草稿
+/web/probe.cjs
+/web/probe.ts
+/web/temp_check.cjs
+/web/temp_newviews/
