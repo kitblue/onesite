@@ -102,7 +102,7 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 - **站点类型无限制**：静态 HTML、SPA、Vite/React/Vue 构建产物、H5 游戏（`data/mem/pck/unityweb/glb/gltf/ktx2/wasm` 等都有对应 MIME，不会因类型未知被浏览器拒绝执行）。
 - **上传上限可配**：设置 → 站点托管 → 上传上限（MB），默认 4096，填 `0` 表示不限制；改动即时生效，无需重启；另有 `hosting.keep_zip` 决定建站后是否保留原始压缩包。
 - **技术信息展示**：站点详情/编辑弹窗展示「技术信息」分组（程序语言、框架、构建工具、数据库、标准与 H5/3D 特征），支持一键重新探测（`GET /api/sites/{id}?refresh=1`），悬停标签可见证据文件。
-- **第三方应用源索引**：仓库根放静态 `fnpack.json`（`http://<gitea>/ike/onesite/raw/branch/main/fnpack.json`），飞牛「应用中心 - 设置 - 第三方应用源」填该地址即可识别并安装本应用，安装包直链指向 Gitea Release；OneSite 服务自身不提供任何源接口。
+- **第三方应用源索引**：仓库根放静态 `fnpack.json`（`http://192.168.31.112:3001/ike/onesite/raw/branch/main/fnpack.json`，添加方法见上文「安装」章节），飞牛「应用中心 - 设置 - 第三方应用源」填该地址即可识别并安装本应用，安装包直链指向 Gitea Release；OneSite 服务自身不提供任何源接口。
 - **资源存放位置可查**：`GET /api/storage/paths` 与后台「存储」页列出站点目录、数据目录、上传临时目录、源包目录的真实路径，并说明为何在飞牛「我的应用数据」里看不到 zip 与解压产物。
 - **导入失败更可诊断**：连接中断、413、401/403 分别给出针对性处置建议，不再统一报「网络异常」。
 
