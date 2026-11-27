@@ -1,8 +1,23 @@
-# OneSite 0.1.0（Rust 重构）
+# OneSite
 
-fnOS 原生应用 OneSite 的 Rust 重写版。P0–P4 阶段已完成：工程骨架、配置、日志、健康检查、SQLite 迁移、会话鉴权、站点/分类/统计业务接口与 Svelte 5 全新 UI 均已落地，可产出 fpk 安装包。
+跑在飞牛 fnOS 上的建站与导航应用。把一个压缩包交给它，它还原成一个能直接打开的网站，并自动出现在导航首页；团队常用的站点集中在一处，按分类摆放，点开即用。
 
-> 2.x 的全部源码与构建产物保留在 `../`（`src/OneSite.java`、`fpk/`、`dist/` 等），本目录不读写其中任何文件。
+## 它用来做什么
+
+- 手里做好的静态页、演示站、H5 小游戏，不必再折腾 Web 服务器和目录权限，上传即上线。
+- 团队入口散落在聊天记录里，换个人就找不到；统一收进导航页，支持搜索、分类、图标与点击统计。
+- 站点打不开时，后台能看到它用的语言、框架、构建工具，以及文件真实落在哪个目录。
+
+## 主要能力
+
+- **上传即建站**：zip 或服务器目录导入，自动拆掉多余的一层根目录，把包内的绝对/相对引用改写为站点地址，建完直接给链接。
+- **站点类型不挑**：静态 HTML、SPA、Vite/React/Vue 构建产物、H5 游戏（Unity/Godot 导出）都能跑，常见游戏资源类型都有对应 MIME。
+- **上传大小可控**：设置里改上传上限，默认 4096MB，填 0 不限制，改完即时生效。
+- **导航门户**：站点建好自动进入导航页，支持搜索、分类、自定义图标与点击统计。
+- **技术信息与存储位置**：站点详情给程序语言、框架、构建工具、数据库、标准与 H5/3D 特征，可一键重新探测；存储页列出站点与上传目录的真实路径。
+- **默认账号 admin / 默认口令 123456**，首次登录强制修改口令。
+
+> 本目录为当前版本源码；2.x 的源码与构建产物保留在 `../`，本目录不读写其中任何文件。
 
 ## 目录结构
 
@@ -61,6 +76,16 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 
 日志级别用 `RUST_LOG`（默认 `onesite_server=info,onesite_core=info`）。
 
+## 0.1.3 能力清单
+
+- **zip 自动建站**：上传 zip（或填服务器目录）后安全解压到 `sites_dir/<slug>/`，自动剥离单层根目录、把包内绝对/相对引用改写到 `/s/<slug>/`，成功后直接返回可访问链接，后台提示条内可「打开站点 / 复制链接」。
+- **站点类型无限制**：静态 HTML、SPA、Vite/React/Vue 构建产物、H5 游戏（`data/mem/pck/unityweb/glb/gltf/ktx2/wasm` 等都有对应 MIME，不会因类型未知被浏览器拒绝执行）。
+- **上传上限可配**：设置 → 站点托管 → 上传上限（MB），默认 4096，填 `0` 表示不限制；改动即时生效，无需重启；另有 `hosting.keep_zip` 决定建站后是否保留原始压缩包。
+- **技术信息展示**：站点详情/编辑弹窗展示「技术信息」分组（程序语言、框架、构建工具、数据库、标准与 H5/3D 特征），支持一键重新探测（`GET /api/sites/{id}?refresh=1`），悬停标签可见证据文件。
+- **第三方应用源索引**：仓库根放静态 `fnpack.json`（`http://<gitea>/ike/onesite/raw/branch/main/fnpack.json`），飞牛「应用中心 - 设置 - 第三方应用源」填该地址即可识别并安装本应用，安装包直链指向 Gitea Release；OneSite 服务自身不提供任何源接口。
+- **资源存放位置可查**：`GET /api/storage/paths` 与后台「存储」页列出站点目录、数据目录、上传临时目录、源包目录的真实路径，并说明为何在飞牛「我的应用数据」里看不到 zip 与解压产物。
+- **导入失败更可诊断**：连接中断、413、401/403 分别给出针对性处置建议，不再统一报「网络异常」。
+
 ## 接口
 
 | 方法 | 路径 | 说明 |
@@ -70,7 +95,9 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 | POST | `/api/auth/logout` | 删除当前会话并清 Cookie（`Max-Age=0`） |
 | GET | `/api/auth/me` | 当前用户；未登录返回 401 `unauthorized` |
 | POST | `/api/auth/password` | `{"current_password","new_password"}`，成功后 `must_change_password=0` |
-| POST | `/api/sites/import` | `multipart/form-data`：`file`（.zip，≤256MB）+ 可选 `title`/`slug`/`description`/`is_visible`；安全解压到站点目录、自动改写包内引用为 `/s/{slug}/` 前缀，返回站点记录与解压统计（`files`/`bytes`/`rewritten`/`skipped_count`） |
+| POST | `/api/sites/import` | `multipart/form-data`：`file`（.zip，上限取设置项 `hosting.max_upload_mb`，默认 4096MB，填 0 不限）+ 可选 `title`/`slug`/`description`/`is_visible`；安全解压到站点目录、自动改写包内引用为 `/s/{slug}/` 前缀，返回站点记录与解压统计（`files`/`bytes`/`rewritten`/`skipped_count`） |
+| GET | `/api/sites/{id}?refresh=1` | 站点详情；`refresh=1` 重扫站点目录刷新「技术指纹」（程序语言、框架、构建工具、数据库、标准、H5/3D 特征） |
+| GET | `/api/storage/paths` | 返回站点、数据、上传与源包的真实磁盘路径，并附带飞牛「我的应用数据」可见性说明 |
 | GET | `/`、`/admin` | 内嵌静态页（`assets/`） |
 
 响应统一信封：成功 `{"ok":true,"data":...}`，失败 `{"ok":false,"error":{"code","message"}}`。
@@ -115,18 +142,24 @@ python tools/build_fpk.py                       # → dist/onesite-0.1.1.fpk
 python tools/build_fpk.py --version 1.2.3 --bin <onesite-server 路径>
 ```
 
-包结构：`manifest`（`service_port=8790`、`native_app=true`、`desktop_uidir=ui`、
-`desktop_applaunchname=onesite.Application`、`checksum` 自动写为 app.tgz 的 md5）、
-`cmd/*`（`config`/`service`/`package` 由脚本重写，直接 `nohup` 执行二进制并注入
-`ONESITE_HOME`/`ONESITE_PORT`/`ONESITE_BIND`/`RUST_LOG`，不再依赖 JVM；`config_init` 与
-`config_callback` 承载应用中心「常规设置」的读取与回写）、
-`config/{privilege,resource}`、`app/ui/{config,images}` + `app.tgz`（tgz 内只有 `bin/onesite-server`，权限 755）、
-`wizard/{install,config,uninstall}`、`ICON.PNG`/`ICON_256.PNG`。
+包结构（顶层按白名单收口，`ui/` 与 `config/` 的运行时副本只走 `app.tgz`，顶层不重复）：
 
-打包时按角色归一化归档权限（`cmd/` 下脚本与各目录 755、其余文件 644），因为 Windows 上
-`os.chmod` 不产生 Unix 权限位，不归一化会让安装端生命周期脚本丢失可执行位。
+| 成员 | 说明 |
+| --- | --- |
+| `manifest` | 由脚本整份生成，不继承模板：`install_type=root`、`os_min_version=1.1.8`、`checkport=true`、`service_port=8790`、`disable_authorization_path=false`、`desktop_uidir=ui`、`desktop_applaunchname=onesite.Application`，`checksum` 自动写为 app.tgz 的 md5，`desc`/`changelog` 按当前功能口径 |
+| `app.tgz` | `bin/onesite-server`（755）+ `ui/`（`config`、`index.html`、`images/icon_{0}.png` 等）；`ui/` 必须随归档安装到应用目录，桌面图标与入口页才生效 |
+| `cmd/*` | `config`/`service`/`package` 由脚本重写，直接 `nohup` 执行二进制并注入 `ONESITE_HOME`/`ONESITE_PORT`/`ONESITE_BIND`/`RUST_LOG`，不再依赖 JVM；`config_init` 与 `config_callback` 承载应用中心「常规设置」的读取与回写 |
+| `config/{privilege,resource}` | `privilege` 以 `onesite` 用户运行；`resource` 声明 `data-share` 共享卷（`OneSite`，`onesite` 读写），设置页才会出现「授权目录」 |
+| `wizard/{install,config,uninstall}` | 安装/配置/卸载向导，`config` 提供站点目录、压缩包目录、登录有效期、信任代理头、HTTPS Cookie、日志级别 |
+| `ICON.PNG`/`ICON_256.PNG` | 64×64 与 256×256 应用图标，留在 fpk 顶层 |
+
+归档由 `tools/build_fpk.py` 内手写递归写入并按角色归一化权限（目录与 `cmd/` 下脚本 755、其余 644），不用 `tarfile` 的 `filter`——其复用 `TarInfo` 会产生成员名错位与重复条目；Windows 上 `os.chmod` 不产生 Unix 权限位，不归一化会让生命周期脚本丢失可执行位。
 
 模板静态资源只读复用 `../fpk/onesite`，不修改 2.x 目录；产物上限 8MB，当前约 2.0MB。
+出包前后各有一道门禁，口径与 fnvault 一致：
+
+- 写盘前 `validate_manifest`：必填键齐备、`source=thirdparty`、`platform∈{x86,arm,all}`、`install_type∈{"",root}`、`service_port` 为数字、`desc` 不换行、值不带引号（带引号会被装端按字面取到）、`desktop_applaunchname` 必须存在于 `ui/config` 的 `.url`。
+- 打包后 `self_check`：`manifest.checksum` 与 `app.tgz` md5 一致、fpk 顶层仅白名单 7 项、`cmd/*` 带可执行位、`app.tgz` 内含 `bin/onesite-server`、`ui/config`、`ui/index.html`、`ui/images/icon_*.png`。
 升级安装时首次启动自动迁移 `data/db.json`（备份 `db.json.bak-<时间戳>`，幂等）。
 
 ## 已知环境约束
