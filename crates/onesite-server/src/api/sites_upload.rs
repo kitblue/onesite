@@ -188,13 +188,9 @@ async fn prepare_and_import(
         .to_owned();
 
     let sites_dir = state.config.paths.sites_dir.clone();
+    // 地址一律自动生成：目录重名时追加序号，不向用户索取托管路径。
+    let slug = unique_slug(&sites_dir, &slug);
     let dest = sites_dir.join(&slug);
-    if dest.exists() {
-        return Err(ApiError::bad_request(
-            "slug_taken",
-            format!("站点目录 `{slug}` 已存在，请通过 slug 字段指定其他标识"),
-        ));
-    }
 
     let index_file = settings::load(&state.db)
         .await
@@ -378,13 +374,9 @@ pub async fn import_path(
         .unwrap_or(true);
 
     let sites_dir = state.config.paths.sites_dir.clone();
+    // 地址一律自动生成：目录重名时追加序号，不向用户索取托管路径。
+    let slug = unique_slug(&sites_dir, &slug);
     let dest = sites_dir.join(&slug);
-    if dest.exists() {
-        return Err(ApiError::bad_request(
-            "slug_taken",
-            format!("站点目录 `{slug}` 已存在，请通过 slug 字段指定其他标识"),
-        ));
-    }
     tokio::fs::create_dir_all(&sites_dir)
         .await
         .map_err(|err| ApiError::internal(format!("创建站点根目录失败：{err}")))?;
@@ -612,6 +604,24 @@ fn is_safe_host(host: &str) -> bool {
 }
 
 /// 由包名推导站点标识：非字母数字统一转短横线。
+/// 自动生成不冲突的站点标识：目录已存在时依次尝试 `-2`、`-3`…，最坏情况追加时间戳。
+fn unique_slug(sites_dir: &Path, base: &str) -> String {
+    if !sites_dir.join(base).exists() {
+        return base.to_owned();
+    }
+    for n in 2..=99u32 {
+        let candidate = format!("{base}-{n}");
+        if !sites_dir.join(&candidate).exists() {
+            return candidate;
+        }
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|value| value.as_secs())
+        .unwrap_or_default();
+    format!("{base}-{stamp}")
+}
+
 fn slugify(raw: &str) -> String {
     let mut out = String::with_capacity(raw.len());
     let mut last_dash = false;

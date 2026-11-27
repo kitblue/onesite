@@ -38,7 +38,6 @@
   let importOpen = $state(false);
   let importFile = $state<File | null>(null);
   let importTitle = $state('');
-  let importSlug = $state('');
   let importDescription = $state('');
   let importCategoryId = $state<number | null>(null);
   let importVisible = $state(true);
@@ -81,7 +80,6 @@
     try {
       const result = await api.importSitePath(path, {
         title: importTitle,
-        slug: importSlug,
         description: importDescription,
         isVisible: importVisible
       });
@@ -106,7 +104,6 @@
     description: '',
     icon_url: '',
     category_id: null,
-    slug: '',
     sort_order: 0,
     is_pinned: false,
     is_visible: true
@@ -161,7 +158,6 @@
       description: '',
       icon_url: '',
       category_id: categories[0]?.id ?? null,
-      slug: '',
       sort_order: 0,
       is_pinned: false,
       is_visible: true
@@ -178,7 +174,6 @@
       description: site.description ?? '',
       icon_url: site.icon_url ?? '',
       category_id: site.category_id,
-      slug: site.slug ?? '',
       sort_order: site.sort_order,
       is_pinned: site.is_pinned,
       is_visible: site.is_visible
@@ -220,7 +215,6 @@
       description: form.description?.trim() ?? '',
       icon_url: form.icon_url?.trim() ?? '',
       category_id: form.category_id ?? null,
-      slug: form.slug?.trim() ? form.slug.trim() : null,
       sort_order: Number(form.sort_order ?? 0),
       is_pinned: Boolean(form.is_pinned),
       is_visible: Boolean(form.is_visible)
@@ -244,8 +238,6 @@
   function importFailureText(err: unknown): string {
     if (!(err instanceof ApiError)) return errorText(err, '上传建站失败');
     switch (err.code) {
-      case 'slug_taken':
-        return `${err.message}（换一个托管路径再试）`;
       case 'invalid_archive':
         return `${err.message}（请确认包内有首页文件，且未包含可执行文件或敏感配置）`;
       case 'upload_too_large':
@@ -254,8 +246,6 @@
         return '只支持上传 .zip 压缩包';
       case 'empty_file':
         return '所选压缩包是空文件，请重新选择';
-      case 'invalid_slug':
-        return `${err.message}（托管路径只能包含小写字母、数字和短横线）`;
       default:
         return err.message || '上传建站失败';
     }
@@ -264,7 +254,6 @@
   function openImport(): void {
     importFile = null;
     importTitle = '';
-    importSlug = '';
     importDescription = '';
     importCategoryId = categories[0]?.id ?? null;
     importVisible = true;
@@ -339,7 +328,6 @@
         file,
         {
           title: importTitle,
-          slug: importSlug,
           description: importDescription,
           isVisible: importVisible
         },
@@ -596,10 +584,6 @@
         <input id="site-sort" class="ad-input" type="number" bind:value={form.sort_order} />
       </div>
       <div class="ad-form__row">
-        <label class="ad-form__label" for="site-slug">托管路径（可选）</label>
-        <input id="site-slug" class="ad-input" bind:value={form.slug} placeholder="例如 docs" />
-      </div>
-      <div class="ad-form__row">
         <label class="ad-form__label" for="site-icon">图标地址（可选）</label>
         <input id="site-icon" class="ad-input" bind:value={form.icon_url} />
       </div>
@@ -746,16 +730,6 @@
           class="ad-input"
           bind:value={importTitle}
           placeholder="留空按压缩包名生成"
-          disabled={importing || importPathBusy}
-        />
-      </div>
-      <div class="ad-form__row">
-        <label class="ad-form__label" for="import-slug">托管路径（可选）</label>
-        <input
-          id="import-slug"
-          class="ad-input"
-          bind:value={importSlug}
-          placeholder="留空自动生成，例如 docs"
           disabled={importing || importPathBusy}
         />
       </div>

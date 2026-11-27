@@ -31,12 +31,12 @@
    http://192.168.31.112:3001/ike/onesite/raw/branch/main/fnpack.json
    ```
 
-4. 保存后回到应用中心搜索「OneSite」，安装 0.1.3；之后新版本直接在源里升级，无需重装。
+4. 保存后回到应用中心搜索「OneSite」，安装 0.1.4；之后新版本直接在源里升级，无需重装。
 
 补充说明：
 
 - 该源索引只是仓库根目录下的一个静态 JSON，安装包直链指向 Gitea Release 资产，任何能访问这台 Gitea 的设备都可添加。
-- 目前源内登记的是 `x86` 平台的 0.1.3；其他架构需要另行出包。
+- 目前源内登记的是 `x86` 平台的 0.1.4；其他架构需要另行出包。
 - 源内容由仓库维护，改 `fnpack.json` 并提交 main 即生效，服务端不提供任何源接口。
 
 ## 目录结构
@@ -96,8 +96,9 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 
 日志级别用 `RUST_LOG`（默认 `onesite_server=info,onesite_core=info`）。
 
-## 0.1.3 能力清单
+## 0.1.4 能力清单
 
+- **站点地址自动生成**：新建与导入站点不再要求填写托管路径（slug），访问地址 `/s/<slug>/` 由系统按站点名称生成，同名自动追加序号；编辑站点不再改动已生效的地址，避免改名后链接失效。
 - **zip 自动建站**：上传 zip（或填服务器目录）后安全解压到 `sites_dir/<slug>/`，自动剥离单层根目录、把包内绝对/相对引用改写到 `/s/<slug>/`，成功后直接返回可访问链接，后台提示条内可「打开站点 / 复制链接」。
 - **站点类型无限制**：静态 HTML、SPA、Vite/React/Vue 构建产物、H5 游戏（`data/mem/pck/unityweb/glb/gltf/ktx2/wasm` 等都有对应 MIME，不会因类型未知被浏览器拒绝执行）。
 - **上传上限可配**：设置 → 站点托管 → 上传上限（MB），默认 4096，填 `0` 表示不限制；改动即时生效，无需重启；另有 `hosting.keep_zip` 决定建站后是否保留原始压缩包。
@@ -115,7 +116,7 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 | POST | `/api/auth/logout` | 删除当前会话并清 Cookie（`Max-Age=0`） |
 | GET | `/api/auth/me` | 当前用户；未登录返回 401 `unauthorized` |
 | POST | `/api/auth/password` | `{"current_password","new_password"}`，成功后 `must_change_password=0` |
-| POST | `/api/sites/import` | `multipart/form-data`：`file`（.zip，上限取设置项 `hosting.max_upload_mb`，默认 4096MB，填 0 不限）+ 可选 `title`/`slug`/`description`/`is_visible`；安全解压到站点目录、自动改写包内引用为 `/s/{slug}/` 前缀，返回站点记录与解压统计（`files`/`bytes`/`rewritten`/`skipped_count`） |
+| POST | `/api/sites/import` | `multipart/form-data`：`file`（.zip，上限取设置项 `hosting.max_upload_mb`，默认 4096MB，填 0 不限）+ 可选 `title`/`description`/`is_visible`（站点地址由系统按标题自动生成，同名自动追加序号，不接受手工指定）；安全解压到站点目录、自动改写包内引用为 `/s/{slug}/` 前缀，返回站点记录与解压统计（`files`/`bytes`/`rewritten`/`skipped_count`） |
 | GET | `/api/sites/{id}?refresh=1` | 站点详情；`refresh=1` 重扫站点目录刷新「技术指纹」（程序语言、框架、构建工具、数据库、标准、H5/3D 特征） |
 | GET | `/api/storage/paths` | 返回站点、数据、上传与源包的真实磁盘路径，并附带飞牛「我的应用数据」可见性说明 |
 | GET | `/`、`/admin` | 内嵌静态页（`assets/`） |

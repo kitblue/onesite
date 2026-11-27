@@ -261,6 +261,9 @@ pub async fn create(db: &Db, input: SiteInput) -> Result<Site, CoreError> {
 }
 
 /// 全量更新站点。
+///
+/// `slug` 不参与更新：站点地址在导入（建站）时自动生成后即固定，
+/// 编辑名称、描述等元信息不得改变已生效的 `/s/{slug}/` 访问地址。
 pub async fn update(db: &Db, id: i64, input: SiteInput) -> Result<Site, CoreError> {
     let input = input.normalize()?;
     db.run_blocking(move |conn| {
@@ -280,16 +283,15 @@ pub async fn update(db: &Db, id: i64, input: SiteInput) -> Result<Site, CoreErro
         conn.execute(
             "UPDATE sites SET
                  title = ?1, url = ?2, description = ?3, icon_url = ?4,
-                 category_id = ?5, slug = ?6, sort_order = ?7,
-                 is_pinned = ?8, is_visible = ?9, updated_at = ?10
-             WHERE id = ?11",
+                 category_id = ?5, sort_order = ?6,
+                 is_pinned = ?7, is_visible = ?8, updated_at = ?9
+             WHERE id = ?10",
             params![
                 input.title,
                 input.url,
                 input.description,
                 input.icon_url,
                 input.category_id,
-                input.slug,
                 sort_order,
                 i64::from(input.is_pinned),
                 i64::from(input.is_visible),
