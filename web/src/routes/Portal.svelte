@@ -612,7 +612,7 @@
           <dd>{site.category_id ? categoryName(site.category_id) : '未分类'}</dd>
         </div>
         <div>
-          <dt>托管路径</dt>
+          <dt>站点地址</dt>
           <dd>{site.slug ? `/s/${site.slug}` : '外链站点'}</dd>
         </div>
         <div>

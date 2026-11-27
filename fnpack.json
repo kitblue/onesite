@@ -33,8 +33,8 @@
           "packages": {
             "x86": {
               "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.4/onesite-0.1.4.fpk",
-              "sha256": "295e5c02ddb1e5c631c9da7e94d1dda7aa06b8aec5bcdac996499a63789567a0",
-              "size": 2156828,
+              "sha256": "3bf71df42d97203cb3aa91cb899183c6053bc13f312222c558868700815b0706",
+              "size": 2156953,
               "updated_at": "2026-11-28T02:11:12+08:00"
             }
           }
