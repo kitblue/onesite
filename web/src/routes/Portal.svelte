@@ -77,6 +77,18 @@
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
   }
 
+  /** 卡片副标题：站内站点显示访问路径，外链显示去协议后的域名与路径。 */
+  function siteAddress(site: Site): string {
+    if (site.slug) return `/s/${site.slug}/`;
+    try {
+      const url = new URL(site.url, window.location.href);
+      const path = url.pathname.replace(/\/+$/, '') || '/';
+      return `${url.host}${path === '/' ? '' : path}` || site.url;
+    } catch {
+      return site.url;
+    }
+  }
+
   async function load(): Promise<void> {
     loading = true;
     loadError = '';
@@ -454,10 +466,18 @@
       <ul class="site-grid" aria-hidden="true">
         {#each Array(6) as _, index (index)}
           <li class="site-card site-card--skeleton">
-            <Skeleton width="44px" height="44px" radius="var(--radius-md)" />
-            <Skeleton width="60%" height="1rem" />
+            <div class="site-card__top">
+              <Skeleton width="40px" height="40px" radius="var(--radius-md)" />
+              <div class="site-card__identity">
+                <Skeleton width="72%" height="0.95rem" />
+                <Skeleton width="48%" height="0.7rem" />
+              </div>
+            </div>
             <Skeleton width="100%" height="0.75rem" />
-            <Skeleton width="45%" height="0.75rem" />
+            <div class="site-card__meta site-card__meta--skeleton">
+              <Skeleton width="52px" height="1.1rem" radius="var(--radius-pill)" />
+              <Skeleton width="64px" height="0.7rem" />
+            </div>
           </li>
         {/each}
       </ul>
@@ -526,7 +546,7 @@
                 openSite(site);
               }}
             >
-              <span class="site-card__head">
+              <span class="site-card__top">
                 <span class="site-card__icon">
                   {#if site.icon_url}
                     <img src={site.icon_url} alt="" width="28" height="28" loading="lazy" />
@@ -534,17 +554,22 @@
                     <span class="site-card__letter" aria-hidden="true">{initialOf(site.title)}</span>
                   {/if}
                 </span>
+                <span class="site-card__identity">
+                  <span class="site-card__title" title={site.title}>{site.title}</span>
+                  <span class="site-card__address" title={site.url}>{siteAddress(site)}</span>
+                </span>
                 {#if site.is_pinned}
                   <span class="site-card__pin" title="常用站点">
-                    <Icon name="star" size={14} label="常用站点" />
+                    <Icon name="star" size={13} label="常用站点" />
                   </span>
                 {/if}
               </span>
 
-              <span class="site-card__title">{site.title}</span>
-              <span class="site-card__desc">
-                {site.description || '暂无描述'}
-              </span>
+              {#if site.description && site.description.trim()}
+                <span class="site-card__desc" title={site.description}>
+                  {site.description}
+                </span>
+              {/if}
 
               <span class="site-card__meta">
                 <span class="site-card__category">
@@ -552,7 +577,7 @@
                 </span>
                 <span class="site-card__clicks">{site.click_count} 次访问</span>
               </span>
-              <Icon name="arrowRight" size={16} cssClass="site-card__arrow" />
+              <Icon name="arrowRight" size={15} cssClass="site-card__arrow" />
             </a>
           </li>
         {/each}
@@ -914,7 +939,7 @@
 
   .site-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     gap: var(--space-4);
   }
 
@@ -922,9 +947,10 @@
     position: relative;
     display: flex;
     flex-direction: column;
-    gap: var(--space-2);
+    gap: var(--space-3);
     height: 100%;
-    padding: var(--space-5);
+    min-height: 118px;
+    padding: var(--space-4);
     overflow: hidden;
     background: var(--surface);
     border: 1px solid var(--border);
@@ -949,12 +975,11 @@
   }
 
   .site-card--skeleton {
-    gap: var(--space-3);
     cursor: default;
   }
 
   .site-card:hover {
-    transform: translateY(-4px);
+    transform: translateY(-3px);
     border-color: var(--card-hover-border);
     box-shadow: var(--shadow-lg);
   }
@@ -968,22 +993,23 @@
   .site-card:focus-visible {
     outline: 2px solid var(--accent-500);
     outline-offset: 3px;
-    transform: translateY(-4px);
+    transform: translateY(-3px);
     box-shadow: var(--shadow-lg);
   }
 
-  .site-card__head {
-    display: flex;
-    align-items: flex-start;
-    justify-content: space-between;
-    gap: var(--space-2);
+  .site-card__top {
+    display: grid;
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+    align-items: start;
+    gap: var(--space-3);
+    min-width: 0;
   }
 
   .site-card__icon {
     display: grid;
     place-items: center;
-    width: 44px;
-    height: 44px;
+    width: 40px;
+    height: 40px;
     border-radius: var(--radius-md);
     background: var(--surface-tint);
     border: 1px solid var(--accent-line);
@@ -992,36 +1018,59 @@
   }
 
   .site-card__icon img {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     object-fit: contain;
   }
 
   .site-card__letter {
-    font-size: var(--text-md);
+    font-size: var(--text-sm);
     font-weight: var(--weight-bold);
     color: var(--accent-text);
+  }
+
+  .site-card__identity {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    min-width: 0;
+  }
+
+  .site-card__title {
+    font-size: var(--text-base);
+    font-weight: var(--weight-semibold);
+    line-height: 1.35;
+    letter-spacing: var(--tracking-tight);
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+  }
+
+  .site-card__address {
+    font-family: var(--font-mono);
+    font-size: var(--text-2xs);
+    color: var(--text-muted);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
   }
 
   .site-card__pin {
     display: grid;
     place-items: center;
-    width: 24px;
-    height: 24px;
+    width: 22px;
+    height: 22px;
     border-radius: var(--radius-pill);
     color: var(--warning-600);
     background: var(--warning-soft);
   }
 
-  .site-card__title {
-    font-size: var(--text-lg);
-    font-weight: var(--weight-semibold);
-    letter-spacing: var(--tracking-tight);
-  }
-
   .site-card__desc {
-    flex: 1;
-    font-size: var(--text-sm);
+    margin-top: -2px;
+    font-size: var(--text-xs);
+    line-height: 1.5;
     color: var(--text-secondary);
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -1034,12 +1083,17 @@
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    margin-top: var(--space-2);
+    margin-top: auto;
     padding-top: var(--space-3);
-    padding-right: var(--space-6);
+    padding-right: var(--space-5);
     border-top: 1px solid var(--hairline);
     font-size: var(--text-2xs);
     color: var(--text-muted);
+    white-space: nowrap;
+  }
+
+  .site-card__meta--skeleton {
+    padding-top: var(--space-3);
   }
 
   .site-card__category {
@@ -1056,7 +1110,7 @@
   :global(.site-card__arrow) {
     position: absolute;
     right: var(--space-4);
-    bottom: var(--space-4);
+    bottom: var(--space-3);
     color: var(--accent-500);
     opacity: 0;
     transform: translateX(-6px);
@@ -1072,7 +1126,6 @@
   .site-grid > li {
     display: flex;
     flex-direction: column;
-    gap: 6px;
   }
 
   .footer {
@@ -1144,7 +1197,8 @@
     }
 
     .site-grid {
-      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+      gap: var(--space-3);
     }
   }
 
@@ -1226,8 +1280,8 @@
     }
 
     .site-grid {
-      grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
-      gap: var(--space-5);
+      grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+      gap: var(--space-4);
     }
   }
 </style>
