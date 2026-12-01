@@ -164,11 +164,12 @@
           id="storage-data-root"
           class="ad-input"
           bind:value={dataRootInput}
-          placeholder={paths?.data_root_expression ?? '${APPSHARE}/OneSite'}
+          placeholder={paths?.data_root_expression ?? '${APPSHARE}'}
           spellcheck="false"
         />
         <span class="ad-form__hint">
-          站点解压结果与导入包都落在这里。可写变量路径，默认 <code>{'${APPSHARE}/OneSite'}</code>，留空即用默认。
+          站点解压结果与导入包都落在这里。可写变量路径，默认 <code>{'${APPSHARE}'}</code>（飞牛「我的应用数据/OneSite」），留空即用默认，换卷后自动跟随。
+          {#if paths}当前解析到 <code>{paths.data_root}</code>。{/if}
         </span>
       </div>
       <div class="ad-form__row ad-form__row--wide">
@@ -185,6 +186,7 @@
         />
         <span class="ad-form__hint">
           数据库备份快照存放处，默认 <code>{'${APPSHARE}/backups'}</code>，留空即用默认。
+          {#if paths}当前解析到 <code>{paths.backup_dir}</code>。{/if}
         </span>
       </div>
       {#if paths}

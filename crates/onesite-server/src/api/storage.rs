@@ -114,7 +114,7 @@ pub async fn tree(
 /// `GET /api/storage/paths`：返回各数据目录的真实绝对路径与用途。
 ///
 /// 目录以后台设置 `hosting.data_root` / `backup.dir` 为准，未设置时按默认表达式
-/// 展开（`${APPSHARE}/OneSite`、`${APPSHARE}/backups`），因此这里同时展示
+/// 展开（`${APPSHARE}`、`${APPSHARE}/backups`），因此这里同时展示
 /// 「表达式」和「解析后的真实路径」，让用户在卷号不同的机器上一眼看清落点。
 pub async fn paths(
     State(state): State<AppState>,
@@ -123,14 +123,16 @@ pub async fn paths(
     ensure_admin(&session)?;
     let dirs = crate::paths::resolve(&state).await;
     let flat = crate::store::settings::load(&state.db).await?;
-    let data_raw = flat
-        .get(crate::paths::DATA_ROOT_KEY)
-        .cloned()
-        .unwrap_or_default();
-    let backup_raw = flat
-        .get(crate::paths::BACKUP_DIR_KEY)
-        .cloned()
-        .unwrap_or_default();
+    let data_raw = crate::paths::normalize_expression(
+        flat.get(crate::paths::DATA_ROOT_KEY)
+            .map(String::as_str)
+            .unwrap_or_default(),
+    );
+    let backup_raw = crate::paths::normalize_expression(
+        flat.get(crate::paths::BACKUP_DIR_KEY)
+            .map(String::as_str)
+            .unwrap_or_default(),
+    );
     let backup_dir = crate::paths::resolve_backup_with(&backup_raw, &state);
     let vol = dirs.vol.clone().or_else(crate::paths::detect_vol);
     let volumes: Vec<String> = crate::paths::list_volumes()
@@ -163,14 +165,18 @@ pub async fn paths(
         "vol_detected": vol.is_some(),
         "volumes": volumes,
         "variables": [
-            {"name": "${VOL}", "desc": "自动识别到的存储卷根，例如 /vol1、/vol2"},
-            {"name": "${APPSHARE}", "desc": "卷内共享目录，即 ${VOL}/@appshare"},
+            {"name": "${VOL}", "desc": "存储卷根，例如 /vol1、/vol2（取自 TRIM_APPDEST_VOL）"},
+            {"name": "${APPSHARE}", "desc": "应用共享目录，即 /vol{n}/@appshare/OneSite（飞牛「我的应用数据/OneSite」）"},
+            {"name": "${APPSHARE_ROOT}", "desc": "卷内共享根，即 /vol{n}/@appshare"},
+            {"name": "${APPDATA}", "desc": "应用数据目录 /vol{n}/@appdata/onesite（TRIM_PKGVAR，升级保留）"},
+            {"name": "${APPDEST}", "desc": "应用安装目录 /vol{n}/@appcenter/onesite（TRIM_APPDEST，升级替换）"},
+            {"name": "${APPHOME}", "desc": "用户数据目录 /vol{n}/@apphome/onesite（TRIM_PKGHOME，升级保留）"}
         ],
         "notes": [
             "站点静态文件解压在 <数据目录>/sites/<站点标识>/ 下，通过 /s/<站点标识>/ 对外提供。",
             "导入的原始 zip 在 <数据目录>/zips/<站点标识>.zip（关闭「保留原始 zip」后不再留存）。",
             "数据库备份快照保存在 <备份目录> 下，可在「后台 - 备份」创建、下载、恢复。",
-            "数据目录与备份目录都在本页统一修改，可直接写 ${APPSHARE}/OneSite 这类带变量的路径。"
+            "数据目录与备份目录都在本页统一修改，可直接写 ${APPSHARE} 这类带变量的路径；留空即用默认变量，装在不同卷号的机器上自动展开。"
         ],
     })))
 }

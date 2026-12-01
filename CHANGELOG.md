@@ -13,6 +13,16 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.7] - 2026-12-02
+### 变更
+- 目录变量对齐飞牛应用规范：`${APPSHARE}` 改为取飞牛下发的 `TRIM_DATA_SHARE_PATHS`（即「我的应用数据/OneSite」），`${VOL}` 优先取 `TRIM_APPDEST_VOL`，取不到再从 `TRIM_APPDEST` / `TRIM_PKGVAR` 反推卷根；新增 `${APPSHARE_ROOT}`、`${APPDATA}`、`${APPDEST}`、`${APPHOME}` 四个变量，分别对应 `TRIM_PKGVAR` / `TRIM_APPDEST` / `TRIM_PKGHOME`。
+- 默认数据目录由 `${APPSHARE}/OneSite` 改为 `${APPSHARE}`：共享目录本身已经叫 OneSite，不再重复拼一层。
+- 共享目录名统一为 `OneSite`（与 `config/resource` 的 data-share 声明一致），修掉环境变量缺失时兜底拼成小写目录的问题。
+
+### 新增
+- 旧版本写进设置的默认表达式（`${APPSHARE}/OneSite`）自动视为未自定义，升级后按新默认解析，无需手动改设置。
+- 后台数据目录页同时展示变量表达式与本机解析出的真实路径，并列出全部 6 个可用变量及其对应的框架环境变量。
+
 ## [0.1.6] - 2026-12-02
 ### 新增
 - 数据目录与备份目录改为可设置项：均支持 `${VOL}`、`${APPSHARE}` 变量，默认 `${APPSHARE}/OneSite` 与 `${APPSHARE}/backups`；默认数据卷自动探测（不再写死 vol1），保存后即时生效，可一键恢复默认。

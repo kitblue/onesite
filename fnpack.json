@@ -26,6 +26,18 @@
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.7": {
+          "updated_at": "2026-12-02T02:59:40+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.7 目录路径按飞牛应用规范对齐。\n① 目录变量不再自行拼装：${APPSHARE} 改取飞牛下发的 TRIM_DATA_SHARE_PATHS（我的应用数据/OneSite），${VOL} 优先取 TRIM_APPDEST_VOL，取不到再从 TRIM_APPDEST / TRIM_PKGVAR 反推卷根。\n② 新增 ${APPSHARE_ROOT}、${APPDATA}、${APPDEST}、${APPHOME} 四个变量，分别对应 TRIM_PKGVAR、TRIM_APPDEST、TRIM_PKGHOME。\n③ 默认数据目录由 ${APPSHARE}/OneSite 改为 ${APPSHARE}，不再重复拼一层共享名；共享目录名统一为 OneSite。\n④ 旧版本写入的默认表达式自动视为未自定义，升级后按新默认解析，无需手动改设置。\n⑤ 后台数据目录页同时展示变量表达式与本机展开后的真实路径，并列出全部 6 个变量。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.7/onesite-0.1.7.fpk",
+              "sha256": "47a9cc42bd1e70525cc2582abfe0d57dd1bf7a18aadadc598d47c914a24bb5ba",
+              "size": 3098857
+            }
+          }
+        },
         "0.1.6": {
           "updated_at": "2026-12-02T02:23:33+08:00",
           "os_min_version": "1.1.8",

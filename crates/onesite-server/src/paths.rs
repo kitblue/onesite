@@ -1,20 +1,29 @@
 //! 站点、导入包与备份目录解析。
 //!
-//! 目录支持「变量 + 绝对路径」两种写法，变量在运行时按本机实际存储卷展开，
-//! 因此同一份配置在 `/vol1`、`/vol2`、`/volume1` 等不同卷号的机器上都能直接用：
+//! 目录支持「变量 + 绝对路径」两种写法。变量按飞牛（fnOS）应用中心注入的环境变量
+//! 在运行时展开，因此同一份配置装在不同卷号（`/vol1`、`/vol2`）的机器上都能直接用：
 //!
-//! - `${VOL}`：自动识别到的存储卷根，如 `/vol1`；
-//! - `${APPSHARE}`：卷内的共享目录，即 `${VOL}/@appshare`。
+//! - `${VOL}`：存储卷根，如 `/vol1`（`TRIM_APPDEST_VOL` → `ONESITE_VOL` → 探测）；
+//! - `${APPSHARE}`：应用共享目录 `/vol{n}/@appshare/OneSite`（飞牛「我的应用数据/OneSite」），
+//!   由 `config/resource` 的 `data-share` 声明、安装时自动创建；运行期以飞牛下发的
+//!   `TRIM_DATA_SHARE_PATHS` 为准，取不到时才按「卷根 + 共享名」拼；
+//! - `${APPSHARE_ROOT}`：卷内共享根 `${VOL}/@appshare`；
+//! - `${APPDATA}`：应用数据目录 `/vol{n}/@appdata/onesite`（`TRIM_PKGVAR`，升级保留）；
+//! - `${APPDEST}`：应用安装目录 `/vol{n}/@appcenter/onesite`（`TRIM_APPDEST`，升级整体替换）；
+//! - `${APPHOME}`：用户数据目录 `/vol{n}/@apphome/onesite`（`TRIM_PKGHOME`，升级保留）。
 //!
 //! 目录来源优先级：
 //! 1. 后台设置 [`DATA_ROOT_KEY`]（`hosting.data_root`）：站点落 `<root>/sites`、
 //!    导入包落 `<root>/zips`；
-//! 2. 未设置时按 [`DEFAULT_DATA_ROOT_VAR`]（`${APPSHARE}/OneSite`）展开；
-//! 3. 变量展开失败（例如非飞牛环境认不到 `/vol*`）时回退到启动配置
+//! 2. 未设置时按 [`DEFAULT_DATA_ROOT_VAR`]（`${APPSHARE}`）展开；
+//! 3. 变量展开失败（非飞牛环境且认不到 `/vol*`）时回退到启动配置
 //!    （`ONESITE_HOME` / `ONESITE_SITES_DIR` / `ONESITE_ZIPS_DIR`）。
 //!
 //! 备份目录同理：默认 [`DEFAULT_BACKUP_VAR`]（`${APPSHARE}/backups`），
 //! 展开失败回退到 `data_dir/backups`。
+//!
+//! 设置里留空即表示「按默认表达式」，界面上同时给出表达式与展开后的本机实际路径；
+//! 不把展开结果写回设置，换卷或迁移后仍能自动跟随。
 //!
 //! 解析结果缓存在 [`AppState`] 里，设置写入后由设置接口调用
 //! [`crate::state::AppState::invalidate_dirs`] 让下一次请求重新解析。
@@ -39,17 +48,51 @@ pub const INDEX_FILE_KEY: &str = "hosting.index_file";
 /// 存储卷根变量。
 pub const VOL_VAR: &str = "${VOL}";
 
-/// 共享目录变量。
+/// 应用共享目录变量（飞牛 `data-share` 目录，安装后即实际路径）。
 pub const APPSHARE_VAR: &str = "${APPSHARE}";
 
-/// 数据目录默认表达式（未设置时使用）。
-pub const DEFAULT_DATA_ROOT_VAR: &str = "${APPSHARE}/OneSite";
+/// 卷内共享根变量（`${VOL}/@appshare`）。
+pub const APPSHARE_ROOT_VAR: &str = "${APPSHARE_ROOT}";
+
+/// 应用数据目录变量（`TRIM_PKGVAR`，升级保留）。
+pub const APPDATA_VAR: &str = "${APPDATA}";
+
+/// 应用安装目录变量（`TRIM_APPDEST`，升级整体替换）。
+pub const APPDEST_VAR: &str = "${APPDEST}";
+
+/// 用户数据目录变量（`TRIM_PKGHOME`，升级保留）。
+pub const APPHOME_VAR: &str = "${APPHOME}";
+
+/// 应用名，与 manifest 的 `appname` 一致：安装目录/数据目录为 `@appcenter|@appdata|@apphome/onesite`。
+pub const APP_NAME: &str = "onesite";
+
+/// 共享目录名，与 `config/resource` 的 `data-share.name` 一致：`@appshare/OneSite`。
+///
+/// 飞牛按声明在安装时创建 `/vol{n}/@appshare/OneSite`，运行期再经
+/// `TRIM_DATA_SHARE_PATHS` 把实际路径下发给进程；这里只是拿不到环境变量时的兜底拼法。
+pub const SHARE_NAME: &str = "OneSite";
+
+/// 数据目录默认表达式（未设置时使用）：应用共享目录本身。
+pub const DEFAULT_DATA_ROOT_VAR: &str = "${APPSHARE}";
+
+/// 0.1.6 及更早版本写入的默认数据目录表达式，读到即视为「未自定义」并迁移。
+pub const LEGACY_DATA_ROOT_VAR: &str = "${APPSHARE}/OneSite";
 
 /// 备份目录默认表达式（未设置时使用）。
 pub const DEFAULT_BACKUP_VAR: &str = "${APPSHARE}/backups";
 
 /// 探测卷号时的上限（`/vol24` 封顶，再多也不像真实卷号）。
 const MAX_VOL_PROBE: u32 = 24;
+
+/// 目录表达式里允许出现的变量名（与飞牛环境变量一一对应）。
+const SUPPORTED_VARS: [&str; 6] = [
+    "VOL",
+    "APPSHARE",
+    "APPSHARE_ROOT",
+    "APPDATA",
+    "APPDEST",
+    "APPHOME",
+];
 
 /// 解析后的目录集合。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -117,20 +160,33 @@ impl SiteDirs {
 
 /// 自动识别的存储卷根（进程内只探测一次）。
 ///
-/// 判定顺序：`ONESITE_VOL` 环境变量 → 首个含 `@appshare` 的 `/vol<N>` →
-/// 卷号最小的 `/vol<N>`。非 Unix 环境（开发机）不猜，直接返回 `None`。
+/// 判定顺序：`TRIM_APPDEST_VOL` / `ONESITE_VOL` 环境变量 → 由 `TRIM_APPDEST` /
+/// `TRIM_PKGVAR` 反推 `/vol<N>` → 首个含 `@appshare` 的 `/vol<N>` → 卷号最小的 `/vol<N>`。
+/// 非 Unix 环境（开发机）不猜，直接返回 `None`。
 pub fn detect_vol() -> Option<PathBuf> {
     static CACHE: OnceLock<Option<PathBuf>> = OnceLock::new();
     CACHE.get_or_init(probe_vol).clone()
 }
 
 fn probe_vol() -> Option<PathBuf> {
-    if let Ok(raw) = std::env::var("ONESITE_VOL") {
-        let trimmed = raw.trim();
-        if !trimmed.is_empty() {
-            let path = PathBuf::from(trimmed);
-            if path.is_dir() {
-                return Some(path);
+    for key in ["TRIM_APPDEST_VOL", "ONESITE_VOL"] {
+        if let Ok(raw) = std::env::var(key) {
+            let trimmed = raw.trim();
+            if !trimmed.is_empty() {
+                let path = PathBuf::from(trimmed);
+                if path.is_dir() {
+                    return Some(path);
+                }
+            }
+        }
+    }
+    // 框架没直接给卷根时，从应用目录反推：/vol{n}/@appcenter/onesite → /vol{n}
+    for key in ["TRIM_APPDEST", "TRIM_PKGVAR"] {
+        if let Some(path) = env_first(key) {
+            if let Some(vol) = vol_of(&path) {
+                if vol.is_dir() {
+                    return Some(vol);
+                }
             }
         }
     }
@@ -156,30 +212,163 @@ pub fn list_volumes() -> Vec<PathBuf> {
         .collect()
 }
 
+/// 读取路径类环境变量的首个值（飞牛的 `TRIM_DATA_SHARE_PATHS` 用 `:` 分隔多项）。
+fn env_first(key: &str) -> Option<PathBuf> {
+    let raw = std::env::var(key).ok()?;
+    let first = raw
+        .split(':')
+        .map(str::trim)
+        .find(|part| !part.is_empty())?;
+    Some(PathBuf::from(first))
+}
+
+/// 从 `/vol{n}/@appcenter/onesite` 这类路径里取出卷根 `/vol{n}`。
+fn vol_of(path: &Path) -> Option<PathBuf> {
+    for component in path.components() {
+        let std::path::Component::Normal(part) = component else {
+            continue;
+        };
+        let Some(name) = part.to_str() else { continue };
+        let Some(digits) = name.strip_prefix("vol") else {
+            continue;
+        };
+        if !digits.is_empty() && digits.chars().all(|item| item.is_ascii_digit()) {
+            return Some(Path::new("/").join(name));
+        }
+    }
+    None
+}
+
+/// 应用共享目录 `/vol{n}/@appshare/OneSite`（进程内只探测一次）。
+///
+/// 判定顺序：`ONESITE_APPSHARE` 显式覆盖 → 飞牛下发的 `TRIM_DATA_SHARE_PATHS`
+/// （`data-share` 声明的目录，安装时已建好）→ `${VOL}/@appshare/OneSite` 兜底。
+pub fn appshare_dir() -> Option<PathBuf> {
+    static CACHE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    CACHE.get_or_init(probe_appshare).clone()
+}
+
+fn probe_appshare() -> Option<PathBuf> {
+    if let Ok(raw) = std::env::var("ONESITE_APPSHARE") {
+        let trimmed = raw.trim();
+        if !trimmed.is_empty() {
+            return Some(PathBuf::from(trimmed));
+        }
+    }
+    if let Some(share) = env_first("TRIM_DATA_SHARE_PATHS") {
+        return Some(share);
+    }
+    let vol = detect_vol()?;
+    Some(vol.join("@appshare").join(SHARE_NAME))
+}
+
+/// 卷内共享根 `/vol{n}/@appshare`。
+pub fn appshare_root_dir() -> Option<PathBuf> {
+    static CACHE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    CACHE
+        .get_or_init(|| {
+            let share = appshare_dir()?;
+            match share.parent() {
+                Some(parent) => Some(parent.to_path_buf()),
+                None => detect_vol().map(|vol| vol.join("@appshare")),
+            }
+        })
+        .clone()
+}
+
+/// 应用数据目录 `/vol{n}/@appdata/onesite`（`TRIM_PKGVAR`，升级保留）。
+pub fn appdata_dir() -> Option<PathBuf> {
+    static CACHE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    CACHE.get_or_init(|| env_first("TRIM_PKGVAR")).clone()
+}
+
+/// 应用安装目录 `/vol{n}/@appcenter/onesite`（`TRIM_APPDEST`，升级整体替换）。
+pub fn appdest_dir() -> Option<PathBuf> {
+    static CACHE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    CACHE.get_or_init(|| env_first("TRIM_APPDEST")).clone()
+}
+
+/// 用户数据目录 `/vol{n}/@apphome/onesite`（`TRIM_PKGHOME`，升级保留）。
+pub fn apphome_dir() -> Option<PathBuf> {
+    static CACHE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    CACHE.get_or_init(|| env_first("TRIM_PKGHOME")).clone()
+}
+
+/// 变量展开所需的路径上下文（首访问探测一次）。
+#[derive(Debug, Clone, Default)]
+pub struct PathCtx {
+    pub vol: Option<PathBuf>,
+    pub appshare: Option<PathBuf>,
+    pub appshare_root: Option<PathBuf>,
+    pub appdest: Option<PathBuf>,
+    pub appdata: Option<PathBuf>,
+    pub apphome: Option<PathBuf>,
+}
+
+/// 当前进程的路径上下文。
+pub fn context() -> &'static PathCtx {
+    static CACHE: OnceLock<PathCtx> = OnceLock::new();
+    CACHE.get_or_init(|| PathCtx {
+        vol: detect_vol(),
+        appshare: appshare_dir(),
+        appshare_root: appshare_root_dir(),
+        appdest: appdest_dir(),
+        appdata: appdata_dir(),
+        apphome: apphome_dir(),
+    })
+}
+
+/// 以指定卷派生上下文（测试与「换卷试算」用）。
+fn context_for(vol: Option<&Path>) -> PathCtx {
+    let base = context();
+    match vol {
+        None => base.clone(),
+        Some(vol) if base.vol.as_deref() == Some(vol) => base.clone(),
+        Some(vol) => PathCtx {
+            vol: Some(vol.to_path_buf()),
+            appshare: Some(vol.join("@appshare").join(SHARE_NAME)),
+            appshare_root: Some(vol.join("@appshare")),
+            appdest: Some(vol.join("@appcenter").join(APP_NAME)),
+            appdata: Some(vol.join("@appdata").join(APP_NAME)),
+            apphome: Some(vol.join("@apphome").join(APP_NAME)),
+        },
+    }
+}
+
 /// 展开目录变量，返回绝对路径；变量无法展开时返回 `None`。
 pub fn expand(raw: &str, vol: Option<&Path>) -> Option<PathBuf> {
+    let ctx = context_for(vol);
+    expand_with(raw, &ctx)
+}
+
+/// 按给定上下文展开（变量值来自飞牛环境变量，缺一个就整体判失败，不猜半截路径）。
+fn expand_with(raw: &str, ctx: &PathCtx) -> Option<PathBuf> {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
         return None;
     }
-    let mut text = trimmed.to_owned();
-    let needs_vol = contains_var(&text, "VOL") || contains_var(&text, "APPSHARE");
-    let vol_path = match (needs_vol, vol) {
-        (true, Some(vol)) => vol.to_string_lossy().to_string(),
-        (true, None) => return None,
-        (false, _) => String::new(),
-    };
-    let appshare = if vol_path.is_empty() {
-        String::new()
-    } else {
-        format!("{}/@appshare", vol_path.trim_end_matches('/'))
-    };
-    text = replace_var(&text, "APPSHARE", &appshare);
-    text = replace_var(&text, "VOL", &vol_path);
-    if let Some(unknown) = unknown_vars(&text) {
-        // 未知变量不猜，交给校验阶段报错。
-        let _ = unknown;
+    if unknown_vars(trimmed).is_some() {
         return None;
+    }
+    let mut text = trimmed.to_owned();
+    let slots: [(&str, Option<&PathBuf>); 6] = [
+        ("APPSHARE_ROOT", ctx.appshare_root.as_ref()),
+        ("APPSHARE", ctx.appshare.as_ref()),
+        ("APPDEST", ctx.appdest.as_ref()),
+        ("APPDATA", ctx.appdata.as_ref()),
+        ("APPHOME", ctx.apphome.as_ref()),
+        ("VOL", ctx.vol.as_ref()),
+    ];
+    for (name, value) in slots {
+        if !contains_var(&text, name) {
+            continue;
+        }
+        let value = value?;
+        let mut value_text = value.to_string_lossy().to_string();
+        while value_text.len() > 1 && value_text.ends_with('/') {
+            value_text.pop();
+        }
+        text = replace_var(&text, name, &value_text);
     }
     if is_absolute_any(&text) {
         Some(PathBuf::from(text))
@@ -218,7 +407,7 @@ pub fn unknown_vars(raw: &str) -> Option<String> {
             continue;
         }
         let upper = name.to_ascii_uppercase();
-        if upper != "VOL" && upper != "APPSHARE" {
+        if !SUPPORTED_VARS.contains(&upper.as_str()) {
             return Some(upper);
         }
     }
@@ -267,9 +456,23 @@ pub async fn resolve(state: &AppState) -> SiteDirs {
     dirs
 }
 
+/// 归一化设置里的目录表达式。
+///
+/// 空串表示「按默认表达式」；0.1.6 及更早写入的旧默认 `${APPSHARE}/OneSite`
+/// 语义上等同默认（数据目录已改为应用共享目录本身），一并当作未设置处理。
+pub fn normalize_expression(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case(LEGACY_DATA_ROOT_VAR) {
+        return String::new();
+    }
+    trimmed.to_owned()
+}
+
+
 /// 按表达式解析数据目录（空串走默认表达式，展开失败回退启动配置）。
 pub fn resolve_with(raw: &str, state: &AppState) -> SiteDirs {
-    let trimmed = raw.trim();
+    let normalized = normalize_expression(raw);
+    let trimmed = normalized.as_str();
     if !trimmed.is_empty() && unknown_vars(trimmed).is_some() {
         return SiteDirs::from_config(state);
     }
@@ -297,7 +500,8 @@ pub async fn resolve_backup(state: &AppState) -> PathBuf {
 
 /// 备份目录解析（同步版本，供快照路径使用）。
 pub fn resolve_backup_with(raw: &str, state: &AppState) -> PathBuf {
-    let trimmed = raw.trim();
+    let normalized = normalize_expression(raw);
+    let trimmed = normalized.as_str();
     let expression = if trimmed.is_empty() {
         DEFAULT_BACKUP_VAR.to_owned()
     } else {
@@ -336,13 +540,13 @@ pub fn validate_dir(raw: &str, label: &str, writable: bool) -> Result<(), CoreEr
     }
     if let Some(name) = unknown_vars(trimmed) {
         return Err(CoreError::Validation(format!(
-            "{label}里的变量 `${{{name}}}` 不支持，可用变量为 ${{VOL}} 与 ${{APPSHARE}}"
+            "{label}里的变量 `${{{name}}}` 不支持，可用变量为 ${{VOL}} / ${{APPSHARE}} / ${{APPSHARE_ROOT}} / ${{APPDATA}} / ${{APPDEST}} / ${{APPHOME}}"
         )));
     }
     let vol = detect_vol();
     let Some(path) = expand(trimmed, vol.as_deref()) else {
         return Err(CoreError::Validation(format!(
-            "{label}无法解析为绝对路径：{trimmed}。可写绝对路径（如 /vol1/@appshare/OneSite），或用变量 ${{APPSHARE}}/OneSite；本机未识别到存储卷时请直接填绝对路径"
+            "{label}无法解析为绝对路径：{trimmed}。可写绝对路径（如 /vol2/@appshare/OneSite），或用变量 ${{APPSHARE}}；本机未识别到存储卷时请直接填绝对路径"
         )));
     };
     if !writable {
@@ -385,25 +589,95 @@ mod tests {
         assert!(validate_data_root("", false).is_ok());
     }
 
-    #[test]
-    fn variables_expand_against_vol() {
+    /// 断言用：把平台分隔符统一成 `/`，让同一套期望值在 Linux 飞牛与 Windows 都能跑。
+    fn shown(path: Option<PathBuf>) -> Option<String> {
+        path.map(|path| path.to_string_lossy().replace('\\', "/"))
+    }
+
+    fn sample_ctx() -> PathCtx {
         let vol = PathBuf::from("/vol2");
+        PathCtx {
+            appshare: Some(vol.join("@appshare").join(SHARE_NAME)),
+            appshare_root: Some(vol.join("@appshare")),
+            appdest: Some(vol.join("@appcenter").join(APP_NAME)),
+            appdata: Some(vol.join("@appdata").join(APP_NAME)),
+            apphome: Some(vol.join("@apphome").join(APP_NAME)),
+            vol: Some(vol),
+        }
+    }
+
+    #[test]
+    fn variables_expand_against_volumes() {
+        let ctx = sample_ctx();
+        // `${APPSHARE}` 就是飞牛 data-share 目录，不再自己拼 `OneSite` 后缀。
         assert_eq!(
-            expand("${APPSHARE}/OneSite", Some(&vol)),
-            Some(PathBuf::from("/vol2/@appshare/OneSite"))
+            shown(expand_with("${APPSHARE}", &ctx)).as_deref(),
+            Some("/vol2/@appshare/OneSite")
         );
         assert_eq!(
-            expand("$VOL/sites", Some(&vol)),
-            Some(PathBuf::from("/vol2/sites"))
+            shown(expand_with("${APPSHARE}/backups", &ctx)).as_deref(),
+            Some("/vol2/@appshare/OneSite/backups")
         );
-        // 认不到卷时不展开，避免拼出 `/ @appshare` 这种怪路径。
-        assert!(expand("${APPSHARE}/OneSite", None).is_none());
+        assert_eq!(
+            shown(expand_with("${APPSHARE_ROOT}/other", &ctx)).as_deref(),
+            Some("/vol2/@appshare/other")
+        );
+        assert_eq!(
+            shown(expand_with("${APPDATA}/backups", &ctx)).as_deref(),
+            Some("/vol2/@appdata/onesite/backups")
+        );
+        assert_eq!(
+            shown(expand_with("${APPDEST}/var", &ctx)).as_deref(),
+            Some("/vol2/@appcenter/onesite/var")
+        );
+        assert_eq!(
+            shown(expand_with("${APPHOME}/data", &ctx)).as_deref(),
+            Some("/vol2/@apphome/onesite/data")
+        );
+        assert_eq!(
+            shown(expand_with("$VOL/sites", &ctx)).as_deref(),
+            Some("/vol2/sites")
+        );
+    }
+
+    #[test]
+    fn volume_variables_need_a_detected_volume() {
+        let ctx = PathCtx::default();
+        assert!(expand_with("${APPSHARE}", &ctx).is_none());
+        assert!(expand_with("${VOL}/sites", &ctx).is_none());
+        assert_eq!(
+            expand_with("/data/onesite", &ctx),
+            Some(PathBuf::from("/data/onesite"))
+        );
+    }
+
+    #[test]
+    fn legacy_default_expression_is_treated_as_unset() {
+        assert_eq!(normalize_expression(""), "");
+        assert_eq!(normalize_expression("   "), "");
+        assert_eq!(normalize_expression(LEGACY_DATA_ROOT_VAR), "");
+        assert_eq!(normalize_expression("${APPSHARE}"), "${APPSHARE}");
+        assert_eq!(normalize_expression("/vol2/data"), "/vol2/data");
+    }
+
+    #[test]
+    fn volume_root_is_read_from_app_paths() {
+        assert_eq!(
+            shown(vol_of(Path::new("/vol3/@appcenter/onesite"))).as_deref(),
+            Some("/vol3")
+        );
+        assert_eq!(
+            shown(vol_of(Path::new("/mnt/vol12/@appdata/onesite"))).as_deref(),
+            Some("/vol12")
+        );
+        assert_eq!(vol_of(Path::new("/mnt/data")), None);
     }
 
     #[test]
     fn unknown_variable_is_reported() {
         assert_eq!(unknown_vars("${HOME}/x").as_deref(), Some("HOME"));
         assert_eq!(unknown_vars("${APPSHARE}/x"), None);
+        assert_eq!(unknown_vars("${APPSHARE_ROOT}/x"), None);
         assert_eq!(unknown_vars("/vol1/plain"), None);
     }
 

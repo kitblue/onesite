@@ -51,6 +51,11 @@ MANIFEST_DESC = (
 
 # 对齐 fnvault 的更新说明形态：每个版本一行 `x.y.z: 说明`，应用中心与商店按行展示
 MANIFEST_CHANGELOGS = [
+    "0.1.7: 目录路径按飞牛应用规范对齐。① 目录变量不再自己拼装：${APPSHARE} 取飞牛下发的"
+    "TRIM_DATA_SHARE_PATHS（我的应用数据/OneSite），${VOL} 取 TRIM_APPDEST_VOL，并新增 "
+    "${APPSHARE_ROOT} / ${APPDATA} / ${APPDEST} / ${APPHOME} 四个变量。② 默认数据目录由 "
+    "${APPSHARE}/OneSite 改为 ${APPSHARE}，不再重复拼共享名。③ 旧版本写入的默认表达式自动迁移，"
+    "无需手动改设置。④ 数据目录页同时展示变量表达式与本机展开后的真实路径。",
     "0.1.6: 升级自动重识别与目录可配置。① 升级后自动按新规则重扫既有站点，以前判为不支持、"
     "现在能跑的站点会自动转为支持，同时刷新技术信息缓存，变化写入审计日志。② 数据目录与备份"
     "目录可在后台设置，支持 ${VOL}、${APPSHARE} 变量，默认数据卷自动探测，不再写死 vol1。"
@@ -161,7 +166,7 @@ APP_BIND="${ONESITE_BIND:-0.0.0.0}"
 # 应用设置页「授权目录」的结果经 TRIM_DATA_ACCESSIBLE_PATHS 下发（同 fnvault 口径）
 DATA_SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}"
 DATA_ACCESSIBLE_PATHS="${TRIM_DATA_ACCESSIBLE_PATHS:-}"
-# 共享目录根（形如 /vol1/@appshare/onesite）：站点与压缩包默认落在这里，
+# 共享目录根（形如 /vol1/@appshare/OneSite）：站点与压缩包默认落在这里，
 # 这样飞牛「我的应用数据/OneSite」里能直接看到；框架未下发时留空退回私有目录。
 DATA_SHARE_ROOT="${DATA_SHARE_PATHS%%:*}"
 SVC_QUIET=""
@@ -328,7 +333,7 @@ apply_dir_setting() {
     case "${value}" in
         /*) ;;
         *)
-            print_log "error: ${label}必须是绝对路径（如 /vol2/@appshare/onesite/sites），当前值: ${value}"
+            print_log "error: ${label}必须是绝对路径（如 /vol2/@appshare/OneSite/sites），当前值: ${value}"
             return 1
             ;;
     esac
@@ -473,7 +478,7 @@ WIZARD_CONFIG = [
         "items": [
             {
                 "type": "tips",
-                "helpText": "保存后会自动重启 OneSite 使设置生效。目录类设置留空表示沿用当前值；填写时必须是绝对路径（如 /vol2/@appshare/onesite/sites），目录不存在会自动创建。登录有效期单位小时，默认 24。反向代理与 HTTPS 两项请按实际部署方式选择：由 nginx / 反代转发访问时开启信任代理头；通过 https 访问时开启 Cookie 仅 HTTPS 传输。",
+                "helpText": "保存后会自动重启 OneSite 使设置生效。目录类设置留空表示沿用当前值；填写时必须是绝对路径（如 /vol2/@appshare/OneSite/sites），目录不存在会自动创建。登录有效期单位小时，默认 24。反向代理与 HTTPS 两项请按实际部署方式选择：由 nginx / 反代转发访问时开启信任代理头；通过 https 访问时开启 Cookie 仅 HTTPS 传输。",
             },
             {
                 "type": "text",

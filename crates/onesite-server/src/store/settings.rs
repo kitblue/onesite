@@ -29,8 +29,11 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("hosting.cross_origin_isolation", "false"),
     ("hosting.max_upload_mb", "4096"),
     ("hosting.keep_zip", "true"),
-    // 站点与导入包的存放根目录；留空表示默认表达式 `${APPSHARE}/OneSite`。
-    // 目录表达式支持 `${VOL}` / `${APPSHARE}` 变量，运行时按本机实际卷号展开。
+    // 站点与导入包的存放根目录；留空表示默认表达式 `${APPSHARE}`
+    // （即飞牛 `data-share` 目录 `/vol{n}/@appshare/OneSite`，安装时自动创建，
+    // 运行期按 `TRIM_DATA_SHARE_PATHS` 解析）。留空即变量，换卷后自动跟随。
+    // 目录表达式支持 `${VOL}` / `${APPSHARE}` /
+    // `${APPSHARE_ROOT}` / `${APPDATA}` / `${APPDEST}` / `${APPHOME}`，运行时按本机实际卷号展开。
     ("hosting.data_root", ""),
     // 备份快照目录；留空表示默认表达式 `${APPSHARE}/backups`。
     ("backup.dir", ""),
