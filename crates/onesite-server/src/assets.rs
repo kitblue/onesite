@@ -35,6 +35,7 @@ fn content_type(path: &str) -> &'static str {
         "ico" => "image/x-icon",
         "woff" => "font/woff",
         "woff2" => "font/woff2",
+        "wasm" => "application/wasm",
         "txt" | "map" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
@@ -77,6 +78,31 @@ fn not_found() -> Response {
 /// 首页。
 pub async fn index() -> Response {
     serve("index.html")
+}
+
+/// 客户端源码运行时资源：`/runtime/source-runtime.js` 与 `/runtime/esbuild.wasm`。
+///
+/// 未构建的前端源码站点在浏览器里跑构建时，需要这两个文件；它们不属于任何站点目录，
+/// 由服务端以只读方式提供，内容在编译期嵌入，运行时不需要额外磁盘文件。
+/// 只放行白名单文件名，避免被拿来遍历其它嵌入资源。
+pub async fn runtime(axum::extract::Path(name): axum::extract::Path<String>) -> Response {
+    if !matches!(name.as_str(), "source-runtime.js" | "esbuild.wasm") {
+        return not_found();
+    }
+    let rel = format!("runtime/{name}");
+    let Some(file) = Asset::get(&rel) else {
+        return not_found();
+    };
+    (
+        StatusCode::OK,
+        [
+            (header::CONTENT_TYPE, content_type(&rel)),
+            (header::CACHE_CONTROL, "public, max-age=31536000, immutable"),
+            (header::X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        ],
+        file.data.into_owned(),
+    )
+        .into_response()
 }
 
 /// 管理页：与首页共用同一份 SPA 入口，具体视图由前端路由按 `location.pathname` 渲染。

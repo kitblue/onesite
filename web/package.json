@@ -4,8 +4,8 @@
   "version": "0.1.0",
   "type": "module",
   "scripts": {
-    "dev": "vite",
-    "build": "vite build && node scripts/sync-assets.mjs",
+    "dev": "node scripts/copy-runtime.mjs && vite",
+    "build": "node scripts/copy-runtime.mjs && vite build && node scripts/sync-assets.mjs",
     "build:only": "vite build",
     "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json --config ./svelte.config.js --fail-on-warnings",
@@ -15,6 +15,7 @@
     "@sveltejs/vite-plugin-svelte": "^5.0.3",
     "@tsconfig/svelte": "^5.0.4",
     "@types/node": "^22.20.7",
+    "esbuild-wasm": "^0.24.2",
     "svelte": "^5.19.0",
     "svelte-check": "^4.1.4",
     "typescript": "~5.7.3",

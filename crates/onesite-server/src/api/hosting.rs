@@ -113,7 +113,18 @@ fn prepare(root: &StdPath, relative: &StdPath, index_file: &str) -> Result<Prepa
         let prefix = format!("/s/{}", root_slug(root).unwrap_or_default());
         let bytes = match std::str::from_utf8(&bytes) {
             Ok(text) => {
-                rewrite_paths_typed(text, &prefix, RewriteKind::for_path(&path)).into_bytes()
+                let rewritten = rewrite_paths_typed(text, &prefix, RewriteKind::for_path(&path));
+                // 未构建的前端源码站点：把指向源码的入口 script 换成浏览器端运行时。
+                // 转译 / 依赖解析 / 打包全部由访问者的浏览器完成，服务器不做任何计算。
+                let rewritten = if content_type.starts_with("text/html") {
+                    match crate::web_runtime::rewrite_entry(&rewritten, &prefix) {
+                        Some(patch) => patch.html,
+                        None => rewritten,
+                    }
+                } else {
+                    rewritten
+                };
+                rewritten.into_bytes()
             }
             Err(_) => bytes,
         };

@@ -255,13 +255,13 @@ fn classify(scan: &Scan, index_file: &str) -> SiteInfo {
         info = SiteInfo::new(
             "source",
             "前端源码工程",
-            "not_built",
-            "未构建，无法直接运行",
-            "unsupported",
-            "不支持",
+            "client_build",
+            "浏览器端构建",
+            "partial",
+            "浏览器端可运行",
         );
         info.detail =
-            "目录里是未构建的前端源码（含 src/ 与配置文件），请本地构建后上传 dist / build 产物"
+            "目录里是未构建的前端源码（含 src/ 与配置文件）：服务器不装 Node，访问时由浏览器现场转译打包，依赖走 CDN"
                 .to_owned();
     } else if entry_missing && scan.files == 0 {
         info = SiteInfo::new(
@@ -293,13 +293,13 @@ fn classify(scan: &Scan, index_file: &str) -> SiteInfo {
         info = SiteInfo::new(
             "source",
             "前端源码工程",
-            "not_built",
-            "未构建，无法直接运行",
-            "unsupported",
-            "不支持",
+            "client_build",
+            "浏览器端构建",
+            "partial",
+            "浏览器端可运行",
         );
         info.detail =
-            "入口页面引用的是前端源码（Vite / TypeScript / JSX），浏览器无法直接运行，请先构建"
+            "入口页面引用的是前端源码（Vite / TypeScript / JSX）：访问时由浏览器用 esbuild-wasm 现场转译打包，无需服务器构建"
                 .to_owned();
     } else {
         let (kind, kind_label) = if is_app_pack(pack.0) {
@@ -677,27 +677,27 @@ mod tests {
     }
 
     #[test]
-    fn source_project_is_unsupported() {
+    fn source_project_is_client_build() {
         let root = temp_root("source");
         write(&root.join("demo/package.json"), "{}");
         write(&root.join("demo/vite.config.ts"), "export default {}");
         write(&root.join("demo/src/main.tsx"), "console.log(1)");
         let info = probe(&root, "demo", "index.html");
         assert_eq!(info.kind, "source");
-        assert_eq!(info.runtime, "not_built");
-        assert_eq!(info.support, "unsupported");
+        assert_eq!(info.runtime, "client_build");
+        assert_eq!(info.support, "partial");
         let _ = fs::remove_dir_all(&root);
     }
 
     #[test]
-    fn source_entry_marks_not_built() {
+    fn source_entry_is_client_build() {
         let root = temp_root("source-entry");
         write(
             &root.join("demo/index.html"),
             "<script type=\"module\" src=\"/src/main.tsx\"></script>",
         );
         let info = probe(&root, "demo", "index.html");
-        assert_eq!(info.runtime, "not_built");
+        assert_eq!(info.runtime, "client_build");
         let _ = fs::remove_dir_all(&root);
     }
 

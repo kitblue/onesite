@@ -18,6 +18,7 @@ pub mod siteinfo;
 pub mod state;
 pub mod store;
 pub mod tech;
+pub mod web_runtime;
 
 #[cfg(test)]
 mod tests;

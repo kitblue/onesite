@@ -26,6 +26,18 @@
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.8": {
+          "updated_at": "2026-12-02T05:08:13+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.8 未构建的前端源码工程直接建站。\n① 入口为 .ts/.tsx/.jsx 或 /src/*.js 的 Vite、TypeScript 工程，上传后由访问者浏览器现场转译打包，NAS 上不装 Node、不做编译。\n② 站点支持结论由「不支持」改为「浏览器端可运行」，列表与详情直接显示。\n③ 相对导入自动补扩展名，裸模块按依赖版本从 CDN 解析，CSS 自动注入，图片与模型等资源自动内联；内网可用 ONESITE_RUNTIME_CDN 指向自建镜像。\n④ 站点图标支持粘贴图片、本地上传、网络地址三种方式。\n⑤ 数据目录设置默认显示真实路径。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.8/onesite-0.1.8.fpk",
+              "sha256": "c9ff68b9fa8e4ae44b63d3b2fcb8e7f943fc9ed422611d558a89302391376866",
+              "size": 6178298
+            }
+          }
+        },
         "0.1.7": {
           "updated_at": "2026-12-02T02:59:40+08:00",
           "os_min_version": "1.1.8",

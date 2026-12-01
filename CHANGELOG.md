@@ -13,6 +13,21 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.8] - 2026-12-02
+### 新增
+- 站点图标支持三种录入方式：直接粘贴图片、上传本地文件、填写网络地址；图标文件统一存放在数据目录 `icons/`，单文件上限 512KB，仅接受 PNG / JPEG / WEBP / GIF / SVG / ICO。
+- 未构建的源码工程可直接建站：入口为 `.ts/.tsx/.jsx` 或 `/src/*.js` 的 Vite / TypeScript 工程，上传后由访问者浏览器现场完成转译与打包，服务端不安装 Node、不读取也不编译任何源码。
+- 运行时资源随程序内嵌（`/runtime/source-runtime.js`、`/runtime/esbuild.wasm`），匿名只读、长缓存、`wasm` 正确 MIME；内网环境可用环境变量 `ONESITE_RUNTIME_CDN` 指向自建依赖镜像。
+- 浏览器端能力覆盖：相对导入自动补扩展名（含 `/index.*`）、裸模块按 `package.json` 版本从 CDN 解析、CSS 编译后注入、图片/字体/模型/wasm 转 data URL、`?raw` / `?url` / `?inline` 以及 `.glsl/.vert/.frag`。
+
+### 变更
+- 源码工程的支持结论由「不支持」改为「浏览器端可运行」，站点列表与详情直接给出该状态，不再提示先本地构建再上传。
+- 数据目录与备份目录设置项默认展示展开后的真实路径，去掉多余说明文字。
+
+### 已知限制
+- Vue / Svelte 单文件组件、Vite 私有语法（`import.meta.glob`、`?worker` 等）与 `.env` 的 `VITE_*` 变量暂不支持，页面会给出明确提示。
+- 依赖较多的源码工程首次打开需要等待浏览器编译完成，编译在主线程执行。
+
 ## [0.1.7] - 2026-12-02
 ### 变更
 - 目录变量对齐飞牛应用规范：`${APPSHARE}` 改为取飞牛下发的 `TRIM_DATA_SHARE_PATHS`（即「我的应用数据/OneSite」），`${VOL}` 优先取 `TRIM_APPDEST_VOL`，取不到再从 `TRIM_APPDEST` / `TRIM_PKGVAR` 反推卷根；新增 `${APPSHARE_ROOT}`、`${APPDATA}`、`${APPDEST}`、`${APPHOME}` 四个变量，分别对应 `TRIM_PKGVAR` / `TRIM_APPDEST` / `TRIM_PKGHOME`。

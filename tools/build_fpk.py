@@ -51,6 +51,11 @@ MANIFEST_DESC = (
 
 # 对齐 fnvault 的更新说明形态：每个版本一行 `x.y.z: 说明`，应用中心与商店按行展示
 MANIFEST_CHANGELOGS = [
+    "0.1.8: 未构建的前端源码工程可直接建站。① 入口为 .ts/.tsx/.jsx 或 /src/*.js 的 Vite、"
+    "TypeScript 工程，上传后由访问者浏览器现场转译打包，NAS 上不安装 Node、不做编译。② 站点"
+    "支持结论由「不支持」改为「浏览器端可运行」，列表与详情直接显示。③ 相对导入自动补扩展名，"
+    "裸模块按依赖版本从 CDN 解析，CSS 自动注入，图片与模型等资源自动内联。④ 站点图标支持粘贴、"
+    "本地上传、网络地址三种方式。⑤ 数据目录设置默认显示真实路径。",
     "0.1.7: 目录路径按飞牛应用规范对齐。① 目录变量不再自己拼装：${APPSHARE} 取飞牛下发的"
     "TRIM_DATA_SHARE_PATHS（我的应用数据/OneSite），${VOL} 取 TRIM_APPDEST_VOL，并新增 "
     "${APPSHARE_ROOT} / ${APPDATA} / ${APPDEST} / ${APPHOME} 四个变量。② 默认数据目录由 "

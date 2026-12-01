@@ -18,26 +18,14 @@
   let flash = $state('');
   let saveError = $state('');
 
-  /** 目录真实路径行：标签 + 绝对路径 + 说明。 */
+  /** 目录真实路径行：标签 + 绝对路径。 */
   const pathRows = $derived.by(() => {
-    if (!paths) return [] as { label: string; value: string; hint: string }[];
+    if (!paths) return [] as { label: string; value: string }[];
     return [
-      {
-        label: '数据根目录',
-        value: paths.data_root,
-        hint: paths.data_root_is_default
-          ? `未自定义，按默认表达式 ${paths.data_root_expression} 展开`
-          : `按表达式 ${paths.data_root_expression} 展开`
-      },
-      { label: '站点托管目录', value: paths.sites_dir, hint: '每个站点的解压结果，按 slug 分子目录' },
-      { label: '上传包暂存', value: paths.zips_dir, hint: '导入的 zip 原包暂存处' },
-      {
-        label: '备份目录',
-        value: paths.backup_dir,
-        hint: paths.backup_is_default
-          ? `未自定义，按默认表达式 ${paths.backup_expression} 展开`
-          : `按表达式 ${paths.backup_expression} 展开`
-      }
+      { label: '数据根目录', value: paths.data_root },
+      { label: '站点托管目录', value: paths.sites_dir },
+      { label: '上传包暂存', value: paths.zips_dir },
+      { label: '备份目录', value: paths.backup_dir }
     ];
   });
 
@@ -47,9 +35,12 @@
     saveError = '';
     flash = '';
     try {
+      // 输入框默认展示真实路径，保存时若与当前默认落点一致则回传空值，继续跟随变量。
+      const dataValue = dataRootInput.trim();
+      const backupValue = backupInput.trim();
       await api.putSettings({
-        'hosting.data_root': dataRootInput.trim(),
-        'backup.dir': backupInput.trim()
+        'hosting.data_root': dataValue === (paths?.data_root ?? '') ? '' : dataValue,
+        'backup.dir': backupValue === (paths?.backup_dir ?? '') ? '' : backupValue
       });
       flash = '目录设置已保存';
       await loadPaths();
@@ -63,8 +54,8 @@
   }
 
   function resetDirs(): void {
-    dataRootInput = '';
-    backupInput = '';
+    dataRootInput = paths?.data_root ?? '';
+    backupInput = paths?.backup_dir ?? '';
     saveError = '';
     flash = '';
   }
@@ -114,8 +105,8 @@
   async function loadPaths(): Promise<void> {
     try {
       paths = await api.storagePaths();
-      dataRootInput = paths.data_root_value ?? '';
-      backupInput = paths.backup_value ?? '';
+      dataRootInput = paths.data_root_value?.trim() || paths.data_root;
+      backupInput = paths.backup_value?.trim() || paths.backup_dir;
     } catch {
       paths = null;
     }
@@ -152,7 +143,6 @@
   <div class="ad-card">
     <div class="ad-card__head">
       <h3 class="ad-card__title">目录设置</h3>
-      <span class="ad-card__hint">数据目录与备份目录都在本页统一设置，改完点保存生效</span>
     </div>
     <div class="ad-form ad-form--settings">
       <div class="ad-form__row ad-form__row--wide">
@@ -164,13 +154,9 @@
           id="storage-data-root"
           class="ad-input"
           bind:value={dataRootInput}
-          placeholder={paths?.data_root_expression ?? '${APPSHARE}'}
+          placeholder={paths?.data_root ?? ''}
           spellcheck="false"
         />
-        <span class="ad-form__hint">
-          站点解压结果与导入包都落在这里。可写变量路径，默认 <code>{'${APPSHARE}'}</code>（飞牛「我的应用数据/OneSite」），留空即用默认，换卷后自动跟随。
-          {#if paths}当前解析到 <code>{paths.data_root}</code>。{/if}
-        </span>
       </div>
       <div class="ad-form__row ad-form__row--wide">
         <label class="ad-form__label" for="storage-backup-dir">
@@ -181,28 +167,10 @@
           id="storage-backup-dir"
           class="ad-input"
           bind:value={backupInput}
-          placeholder={paths?.backup_expression ?? '${APPSHARE}/backups'}
+          placeholder={paths?.backup_dir ?? ''}
           spellcheck="false"
         />
-        <span class="ad-form__hint">
-          数据库备份快照存放处，默认 <code>{'${APPSHARE}/backups'}</code>，留空即用默认。
-          {#if paths}当前解析到 <code>{paths.backup_dir}</code>。{/if}
-        </span>
       </div>
-      {#if paths}
-        <div class="ad-form__row ad-form__row--wide">
-          <span class="ad-form__label">可用变量</span>
-          <div class="ad-form__hint">
-            {#each paths.variables as variable (variable.name)}
-              <div><code>{variable.name}</code> — {variable.desc}</div>
-            {/each}
-            <div>
-              当前自动识别卷：<code>{paths.vol ?? '未探测到'}</code>
-              {#if paths.volumes.length > 0}（可用：{paths.volumes.join('、')}）{/if}
-            </div>
-          </div>
-        </div>
-      {/if}
     </div>
     <div class="ad-toolbar">
       <button class="ad-btn ad-btn--primary ad-btn--sm" type="button" onclick={() => void saveDirs()} disabled={saving}>
@@ -220,7 +188,6 @@
   <div class="ad-card ad-card--flush">
     <div class="ad-card__head">
       <h3 class="ad-card__title">真实存放位置</h3>
-      <span class="ad-card__hint">飞牛「我的应用数据」只映射了共享目录，站点与导入包都在私有数据目录</span>
     </div>
     <div class="ad-table-wrap">
       <table class="ad-table">
@@ -228,13 +195,12 @@
           <tr>
             <th>用途</th>
             <th>绝对路径</th>
-            <th>说明</th>
           </tr>
         </thead>
         <tbody>
           {#if pathRows.length === 0}
             <tr>
-              <td colspan="3" class="ad-empty">路径信息不可用（仅托管在本机的服务可读取）。</td>
+              <td colspan="2" class="ad-empty">路径信息不可用（仅托管在本机的服务可读取）。</td>
             </tr>
           {:else}
             {#each pathRows as row (row.label)}
@@ -244,7 +210,6 @@
                   <code>{row.value}</code>
                   <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={() => void copyPath(row.value)}>复制</button>
                 </td>
-                <td class="ad-muted">{row.hint}</td>
               </tr>
             {/each}
           {/if}

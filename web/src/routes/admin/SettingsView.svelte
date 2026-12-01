@@ -4,6 +4,7 @@
   import { api } from '$lib/api';
   import { pushToast } from '$lib/stores/toast';
   import { errorText } from '$lib/format';
+  import IconPicker from '$lib/components/IconPicker.svelte';
 
   interface Props {
     onchanged?: () => void;
@@ -11,7 +12,7 @@
 
   let { onchanged }: Props = $props();
 
-  type FieldKind = 'text' | 'textarea' | 'switch' | 'select' | 'color' | 'number';
+  type FieldKind = 'text' | 'textarea' | 'switch' | 'select' | 'color' | 'number' | 'icon';
 
   interface FieldDef {
     key: string;
@@ -57,7 +58,7 @@
           ]
         },
         { key: 'appearance.accent', label: '主题主色', kind: 'color', hint: '十六进制颜色值，如 #3b82f6' },
-        { key: 'appearance.logo', label: 'Logo 地址', kind: 'text', hint: '留空则使用默认图标' }
+        { key: 'appearance.logo', label: '站点 Logo', kind: 'icon', hint: '留空则使用默认图标' }
       ]
     },
     {
@@ -283,6 +284,15 @@
                     <option value={option.value}>{option.label}</option>
                   {/each}
                 </select>
+              {:else if field.kind === 'icon'}
+                <IconPicker
+                  inputId={field.key}
+                  value={valueOf(field)}
+                  onchange={(next) => {
+                    flat = { ...flat, [field.key]: next };
+                    schedule(field.key, next);
+                  }}
+                />
               {:else if field.kind === 'textarea'}
                 <textarea
                   id={field.key}

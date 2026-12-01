@@ -229,6 +229,14 @@ export interface StoragePaths {
   notes: string[];
 }
 
+/** 图标上传结果：url 可直接写进站点或设置的图标字段。 */
+export interface IconUpload {
+  url: string;
+  name: string;
+  content_type: string;
+  size: number;
+}
+
 /** 分片上传会话：后端返回的分片大小与上限。 */
 export interface UploadTicket {
   upload_id: string;
@@ -535,6 +543,40 @@ export const api = {
       is_pinned: site.is_pinned,
       is_visible: site.is_visible
     });
+  },
+
+  /** 上传图标（multipart）：本地上传与粘贴图片共用，返回可写进 icon_url 的地址。 */
+  async uploadIcon(file: File | Blob, fileName = 'icon.png'): Promise<IconUpload> {
+    const body = new FormData();
+    body.append('file', file, fileName);
+    let response: Response;
+    try {
+      response = await fetch('/api/icons', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json', ...csrfHeaders() },
+        body
+      });
+    } catch {
+      throw new ApiError('network_error', '无法连接 onesite 服务：图标上传失败', 0);
+    }
+    const text = await response.text();
+    let payload: Envelope<IconUpload> | null = null;
+    if (text) {
+      try {
+        payload = JSON.parse(text) as Envelope<IconUpload>;
+      } catch {
+        payload = null;
+      }
+    }
+    if (!response.ok || !payload || payload.ok !== true) {
+      throw new ApiError(
+        payload?.error?.code ?? `http_${response.status}`,
+        payload?.error?.message ?? `图标上传失败（HTTP ${response.status}）`,
+        response.status
+      );
+    }
+    return payload.data as IconUpload;
   },
 
   /* ---------------------------------- 分类 ---------------------------------- */

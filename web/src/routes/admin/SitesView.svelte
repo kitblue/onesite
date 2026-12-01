@@ -5,6 +5,7 @@
   import type { Category, Site, SiteInfo } from '$lib/types';
   import { techGroups } from '$lib/tech';
   import { errorText, fmtBytes, fmtTime } from '$lib/format';
+  import IconPicker from '$lib/components/IconPicker.svelte';
 
   interface Props {
     onchanged?: () => void;
@@ -638,8 +639,12 @@
         <input id="site-sort" class="ad-input" type="number" bind:value={form.sort_order} />
       </div>
       <div class="ad-form__row">
-        <label class="ad-form__label" for="site-icon">图标地址（可选）</label>
-        <input id="site-icon" class="ad-input" bind:value={form.icon_url} />
+        <label class="ad-form__label" for="site-icon">图标（可选）</label>
+        <IconPicker
+          inputId="site-icon"
+          value={form.icon_url ?? ''}
+          onchange={(next) => (form.icon_url = next)}
+        />
       </div>
       <div class="ad-form__row">
         <span class="ad-form__label">置顶</span>

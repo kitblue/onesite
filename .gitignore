@@ -19,6 +19,8 @@
 /crates/onesite-server/assets/
 web/node_modules/
 web/dist/
+# 构建时由 scripts/copy-runtime.mjs 从 node_modules 复制，不入库
+web/public/runtime/esbuild.wasm
 
 # 构建与校验日志
 *.log

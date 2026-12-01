@@ -5,6 +5,7 @@ pub mod backups;
 pub mod categories;
 pub mod health;
 pub mod hosting;
+pub mod icons;
 pub mod logs;
 pub mod portal;
 pub mod settings;
@@ -84,6 +85,11 @@ pub fn router(state: AppState) -> Router {
             get(sites::detail).put(sites::update).delete(sites::delete),
         )
         .route("/api/sites/{id}/visibility", post(sites::set_visibility))
+        // 图标上传（粘贴 / 本地文件都走这里，落盘后回填 /icons/<name>）
+        .route(
+            "/api/icons",
+            post(icons::upload).layer(DefaultBodyLimit::max(icons::MAX_ICON_BYTES + 64 * 1024)),
+        )
         // 门户（匿名）
         .route("/api/portal/bootstrap", get(portal::bootstrap))
         .route("/api/portal/search", get(portal::search))
@@ -127,6 +133,10 @@ pub fn router(state: AppState) -> Router {
             "/s/{slug}/{*rest}",
             get(hosting::serve_path).options(hosting::preflight),
         )
+        // 站点图标（门户匿名展示，故放在登录中间件之外）
+        .route("/icons/{name}", get(icons::serve))
+        // 客户端源码运行时（浏览器端构建所需的脚本与 wasm，匿名只读）
+        .route("/runtime/{name}", get(assets::runtime))
         .route("/", get(assets::index))
         .route("/admin", get(assets::admin))
         .route("/admin/", get(assets::admin))

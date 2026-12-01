@@ -277,3 +277,56 @@ async fn upload_zip_requires_csrf_token() {
     let response = app.send(request).await;
     assert_eq!(response.status(), StatusCode::FORBIDDEN);
 }
+
+/// 上传未构建的前端源码包时，服务端只注入浏览器端运行时，不编译源码。
+#[tokio::test]
+async fn source_project_is_hosted_with_client_build_runtime() {
+    let app = TestApp::new().await;
+    let client = app.client().await;
+
+    let zip_bytes = build_zip(&[
+        (
+            "index.html",
+            r#"<html><head><script type="module" src="/src/main.ts"></script></head><body><div id="app"></div></body></html>"#,
+        ),
+        (
+            "src/main.ts",
+            "import './style.css';\ndocument.title = 'ok';",
+        ),
+        ("src/style.css", "body{color:#39d353}"),
+        (
+            "package.json",
+            r#"{"name":"demo","dependencies":{"dayjs":"^1.11.10"}}"#,
+        ),
+    ]);
+
+    let (status, body) = import_zip(&app, &client, &zip_bytes, &[("title", "源码站")]).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let slug = body["data"]["site"]["slug"]
+        .as_str()
+        .expect("应返回 slug")
+        .to_owned();
+
+    // 首页被改写成浏览器端构建入口：注入运行时配置、引导脚本与首屏占位。
+    let (status, page) = get_text(&app, &client, &format!("/s/{slug}/")).await;
+    assert_eq!(status, StatusCode::OK, "{page}");
+    assert!(page.contains("id=\"onesite-source\""), "{page}");
+    assert!(page.contains("/runtime/source-runtime.js"), "{page}");
+    assert!(page.contains("onesite-source-boot"), "{page}");
+    assert!(
+        !page.contains(&format!("type=\"module\" src=\"/s/{slug}/src/main.ts\"")),
+        "源码入口应被移除：{page}"
+    );
+
+    // 源码文件按原样托管，服务端不做任何编译。
+    let (status, source) = get_text(&app, &client, &format!("/s/{slug}/src/main.ts")).await;
+    assert_eq!(status, StatusCode::OK, "{source}");
+    assert!(source.contains("document.title = 'ok'"), "{source}");
+
+    // 运行时静态资源匿名可读，且只放行白名单文件。
+    let (status, runtime) = get_text(&app, &client, "/runtime/source-runtime.js").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(runtime.contains("onesite-source"), "{runtime}");
+    let (status, denied) = get_text(&app, &client, "/runtime/not-allowed.js").await;
+    assert_eq!(status, StatusCode::NOT_FOUND, "{denied}");
+}
