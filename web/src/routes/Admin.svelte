@@ -36,6 +36,16 @@
 
   const activeMeta = $derived<TabMeta>(ADMIN_TABS.find((item) => item.key === tab) ?? ADMIN_TABS[0]);
 
+  /** 侧栏分组：工作台 / 内容管理 / 系统维护，降低长列表的扫描成本。 */
+  const navGroups = [
+    { label: '工作台', keys: ['overview'] },
+    { label: '内容管理', keys: ['sites', 'categories', 'users'] },
+    { label: '系统维护', keys: ['storage', 'logs', 'backups', 'settings'] }
+  ].map((group) => ({
+    label: group.label,
+    items: ADMIN_TABS.filter((item) => group.keys.includes(item.key))
+  }));
+
   function readHash(): AdminTab {
     const raw = window.location.hash.replace(/^#\/?/, '').trim();
     return isAdminTab(raw) ? raw : 'overview';
@@ -148,6 +158,22 @@
   </div>
 {:else if !user}
   <div class="ad-login">
+    <section class="ad-login__scene" aria-hidden="true">
+      <div class="ad-login__scene-inner">
+        <div class="ad-login__scene-mark">OS</div>
+        <p class="ad-login__scene-kicker">ONESITE · 3.0</p>
+        <h2 class="ad-login__scene-title">你的站点，<br />尽在掌控。</h2>
+        <p class="ad-login__scene-desc">
+          上传即建站，导航即入口。把分散的站点链接、静态页面与团队入口收进一处。
+        </p>
+        <div class="ad-login__scene-pills">
+          <span>一键建站</span>
+          <span>分类导航</span>
+          <span>自托管</span>
+        </div>
+      </div>
+    </section>
+
     <form class="ad-login__card" onsubmit={handleLogin}>
       <div class="ad-brand" style="border:0;padding:0">
         <span class="ad-brand__mark">OS</span>
@@ -205,19 +231,24 @@
       </div>
 
       <nav class="ad-nav" aria-label="后台视图导航">
-        {#each ADMIN_TABS as item (item.key)}
-          <button
-            type="button"
-            class="ad-nav__item"
-            aria-current={tab === item.key ? 'page' : undefined}
-            title={item.desc}
-            onclick={() => switchTab(item.key)}
-          >
-            <svg class="ad-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <use href={`#i-${item.icon}`} />
-            </svg>
-            <span>{item.label}</span>
-          </button>
+        {#each navGroups as group (group.label)}
+          <div class="ad-nav__group">
+            <p class="ad-nav__label">{group.label}</p>
+            {#each group.items as item (item.key)}
+              <button
+                type="button"
+                class="ad-nav__item"
+                aria-current={tab === item.key ? 'page' : undefined}
+                title={item.desc}
+                onclick={() => switchTab(item.key)}
+              >
+                <svg class="ad-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <use href={`#i-${item.icon}`} />
+                </svg>
+                <span>{item.label}</span>
+              </button>
+            {/each}
+          </div>
         {/each}
       </nav>
 
@@ -243,7 +274,7 @@
         <div class="ad-top__actions">
           <button class="ad-icon-btn" type="button" aria-label="切换深浅色" title="切换深浅色" onclick={toggleTheme}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <use href={colorMode === 'dark' ? '#i-moon' : '#i-sun'} />
+              <use href={colorMode === 'dark' ? '#i-sun' : '#i-moon'} />
             </svg>
           </button>
 

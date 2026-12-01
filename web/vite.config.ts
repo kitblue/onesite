@@ -2,6 +2,9 @@
 import { svelte } from '@sveltejs/vite-plugin-svelte';
 import { fileURLToPath, URL } from 'node:url';
 
+// 开发期接口目标：默认本机 8790，也可用 ONESITE_API_TARGET 指向局域网部署实例
+const apiTarget = process.env.ONESITE_API_TARGET || 'http://127.0.0.1:8790';
+
 // 构建产物直接落到 onesite-server 的 rust-embed 目录，
 // 这样 `cargo build` 会把前端一起编进二进制，运行时零磁盘依赖。
 export default defineConfig({
@@ -27,8 +30,10 @@ export default defineConfig({
     strictPort: true,
     proxy: {
       // 开发期把 /api 与站点托管请求转发到本地 Rust 服务
-      '/api': { target: 'http://127.0.0.1:8790', changeOrigin: false },
-      '/s': { target: 'http://127.0.0.1:8790', changeOrigin: false }
+      '/api': { target: apiTarget, changeOrigin: false },
+      // 注意：必须带尾斜杠，否则 /src/* 会被误代理到后端导致开发页白屏
+      '/s/': { target: apiTarget, changeOrigin: false },
+      '/icons/': { target: apiTarget, changeOrigin: false }
     }
   }
 });

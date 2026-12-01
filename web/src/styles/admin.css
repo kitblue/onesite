@@ -27,11 +27,23 @@
 }
 
 .adm-head__title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
   margin: 0;
   font-size: var(--text-xl);
   font-weight: var(--weight-semibold);
   letter-spacing: var(--tracking-tight);
   color: var(--text);
+}
+
+.adm-head__title::before {
+  content: '';
+  width: 3px;
+  height: 20px;
+  flex: none;
+  border-radius: var(--radius-pill);
+  background: var(--accent-gradient);
 }
 
 .adm-head__desc {
@@ -364,10 +376,11 @@
 
 .adm-stat__value {
   font-size: var(--text-3xl);
-  font-weight: var(--weight-semibold);
-  letter-spacing: var(--tracking-tight);
+  font-weight: var(--weight-bold);
+  letter-spacing: -0.03em;
   color: var(--text);
   font-variant-numeric: tabular-nums;
+  font-feature-settings: var(--font-feature);
   line-height: 1.1;
 }
 
@@ -402,9 +415,16 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--space-2);
-  padding: 0.55rem 0;
+  padding: 0.6rem 0.7rem;
+  margin-inline: -0.7rem;
+  border-radius: var(--radius-sm);
   border-bottom: 1px solid var(--divider);
   font-size: var(--text-sm);
+  transition: background var(--duration-fast) var(--ease-out);
+}
+
+.adm-list__item:hover {
+  background: var(--surface-hover);
 }
 
 .adm-list__item:last-child {
@@ -641,13 +661,19 @@
   flex-direction: column;
   align-items: center;
   gap: var(--space-2);
-  padding: var(--space-5);
+  padding: var(--space-6);
   border: 1px dashed var(--border-strong);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
+  border-radius: var(--radius-lg);
+  background: var(--surface-tint);
   text-align: center;
   color: var(--text-muted);
   font-size: var(--text-sm);
+  transition: border-color var(--duration-fast) var(--ease-out), background var(--duration-fast) var(--ease-out);
+}
+
+.adm-dropzone:hover {
+  border-color: var(--accent-500);
+  background: var(--accent-soft);
 }
 
 /* ----------------------------- 提示条 ----------------------------- */
@@ -656,13 +682,14 @@
   display: flex;
   gap: var(--space-2);
   align-items: flex-start;
-  padding: 0.6rem 0.75rem;
+  padding: 0.7rem 0.85rem;
   border-radius: var(--radius-md);
   background: var(--surface-2);
   border: 1px solid var(--border);
+  border-left: 3px solid var(--accent-500);
   font-size: var(--text-sm);
   color: var(--text-secondary);
-  line-height: 1.5;
+  line-height: 1.55;
 }
 
 .adm-note--warning {

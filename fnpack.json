@@ -26,6 +26,18 @@
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.9": {
+          "updated_at": "2026-12-02T05:51:07+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.9 门户与后台界面重做。\n① 门户 Hero 增加眉标与点阵背景，统计合并为玻璃面板，站点卡片补充分类、点击数、悬浮箭头与顶部渐变条。\n② 后台侧栏按工作台、内容管理、系统维护分组，顶栏与品牌标识强化，登录页改为双栏品牌场景。\n③ 明暗主题统一设计令牌、阴影层级、焦点环与组件微交互，修复主题切换图标方向。\n④ 修复开发代理误吞 /src 导致预览白屏。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.9/onesite-0.1.9.fpk",
+              "sha256": "c84db7aafd8ed0b97c75042568668b0cbd22377217e7eec9adea53e821915d9a",
+              "size": 6179771
+            }
+          }
+        },
         "0.1.8": {
           "updated_at": "2026-12-02T05:08:13+08:00",
           "os_min_version": "1.1.8",

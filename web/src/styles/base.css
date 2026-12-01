@@ -23,6 +23,7 @@ body {
   font-size: var(--text-base);
   line-height: var(--leading-normal);
   font-weight: var(--weight-normal);
+  font-feature-settings: var(--font-feature);
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
   text-rendering: optimizeLegibility;
@@ -89,6 +90,7 @@ svg {
   outline: 2px solid var(--accent-500);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
+  box-shadow: var(--focus-ring);
 }
 
 :where(a, button, input, select, textarea, [tabindex]):focus:not(:focus-visible) {
@@ -138,7 +140,7 @@ svg {
 
 /* 选中文本 */
 ::selection {
-  background: var(--accent-soft);
+  background: color-mix(in srgb, var(--accent-500) 24%, transparent);
   color: var(--text);
 }
 
@@ -151,7 +153,13 @@ svg {
 ::-webkit-scrollbar-thumb {
   background: var(--border-strong);
   border-radius: var(--radius-pill);
-  border: 2px solid transparent;
+  border: 3px solid transparent;
+  background-clip: content-box;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--text-muted);
+  border: 3px solid transparent;
   background-clip: content-box;
 }
 

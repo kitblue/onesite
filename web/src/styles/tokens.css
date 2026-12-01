@@ -1,7 +1,8 @@
 /* ==========================================================================
    OneSite 3.0 设计令牌 (Design Tokens)
    - 明暗双主题：html[data-color-mode="light" | "dark"]
-   - 所有组件只消费变量，不写死颜色/尺寸
+   - 组件只消费变量；新增的派生色均由 --accent-500 与主题色实时计算，
+     后台自定义品牌色后无需改动组件即可整体生效。
    ========================================================================== */
 
 :root {
@@ -10,6 +11,7 @@
     'Inter', 'HarmonyOS Sans SC', 'PingFang SC', 'Microsoft YaHei', system-ui, -apple-system,
     'Segoe UI', Roboto, 'Helvetica Neue', sans-serif;
   --font-mono: 'JetBrains Mono', 'SFMono-Regular', Consolas, 'Liberation Mono', monospace;
+  --font-feature: 'cv02' 1, 'cv03' 1, 'cv04' 1, 'ss01' 1;
 
   /* 字号阶梯（1.200 Minor Third 微调） */
   --text-2xs: 0.6875rem; /* 11px 辅助标记 */
@@ -33,9 +35,9 @@
   --weight-semibold: 600;
   --weight-bold: 700;
 
-  --tracking-tight: -0.015em;
+  --tracking-tight: -0.02em;
   --tracking-normal: 0;
-  --tracking-wide: 0.02em;
+  --tracking-wide: 0.04em;
 
   /* ---------- 间距（4px 基数） ---------- */
   --space-0: 0;
@@ -49,15 +51,16 @@
   --space-8: 2rem;
   --space-10: 2.5rem;
   --space-12: 3rem;
+  --space-14: 3.5rem;
   --space-16: 4rem;
   --space-20: 5rem;
 
   /* ---------- 圆角 ---------- */
-  --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 10px;
-  --radius-lg: 14px;
-  --radius-xl: 20px;
+  --radius-xs: 5px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 22px;
   --radius-pill: 999px;
   --radius-circle: 50%;
 
@@ -69,34 +72,49 @@
   --z-toast: 700;
 
   /* ---------- 动效 ---------- */
-  --duration-fast: 120ms;
-  --duration-base: 200ms;
-  --duration-slow: 320ms;
+  --duration-fast: 140ms;
+  --duration-base: 220ms;
+  --duration-slow: 360ms;
   --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
   --ease-in-out: cubic-bezier(0.65, 0.05, 0.36, 1);
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 
   /* ---------- 布局 ---------- */
   --container-max: 1280px;
   --container-pad: var(--space-6);
-  --topbar-h: 64px;
+  --topbar-h: 68px;
+  --sidebar-w: 248px;
 
   /* ---------- 品牌强调色（可被后台设置覆盖 --accent-*） ---------- */
-  --accent-500: #3b82f6;
-  --accent-600: #2563eb;
-  --accent-700: #1d4ed8;
-  --accent-soft: rgba(59, 130, 246, 0.12);
+  --accent-500: #4f6bed;
+  --accent-600: #3554d8;
+  --accent-700: #2741ae;
+  --accent-soft: rgba(79, 107, 237, 0.12);
   --accent-contrast: #ffffff;
-  --accent-ring: rgba(59, 130, 246, 0.45);
+  --accent-ring: rgba(79, 107, 237, 0.38);
+
+  /* 派生色：随自定义主色变化，组件可以直接消费 */
+  --accent-tint: color-mix(in srgb, var(--accent-500) 7%, var(--surface));
+  --accent-wash: color-mix(in srgb, var(--accent-500) 10%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent-500) 32%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent-500) 24%, transparent);
+  --accent-gradient: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--accent-500) 92%, white),
+    var(--accent-600) 78%,
+    var(--accent-700)
+  );
 
   /* ---------- 语义色 ---------- */
-  --success-500: #16a34a;
-  --success-soft: rgba(22, 163, 74, 0.12);
+  --success-500: #12a366;
+  --success-600: #0d8a55;
+  --success-soft: rgba(18, 163, 102, 0.12);
   --warning-500: #b45309;
+  --warning-600: #92400e;
   --warning-soft: rgba(217, 119, 6, 0.14);
   --danger-500: #dc2626;
   --danger-600: #b91c1c;
-  --danger-soft: rgba(220, 38, 38, 0.12);
+  --danger-soft: rgba(220, 38, 38, 0.11);
   --info-500: #0e7490;
   --info-soft: rgba(14, 116, 144, 0.12);
 }
@@ -105,82 +123,109 @@
 html[data-color-mode='light'] {
   color-scheme: light;
 
-  --bg: #f6f7f9;
+  --bg: #f6f7fb;
+  --bg-soft: #f0f2f7;
   --bg-elevated: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f2f4f7;
-  --surface-3: #e9ecf1;
+  --surface-2: #f5f7fa;
+  --surface-3: #e9edf3;
   --surface-hover: #f8fafc;
+  --surface-glass: rgba(255, 255, 255, 0.78);
+  --surface-tint: color-mix(in srgb, var(--accent-500) 5%, var(--surface));
 
-  --border: #e2e6ec;
-  --border-strong: #cfd5de;
-  --divider: #eceff3;
+  --border: #e4e8ef;
+  --border-strong: #ccd3de;
+  --divider: #edf0f5;
+  --hairline: rgba(15, 23, 42, 0.06);
 
   --text: #101828;
   --text-secondary: #475467;
-  --text-muted: #667085;
+  --text-muted: #7a869a;
   --text-inverse: #ffffff;
 
-  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.05);
-  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.08), 0 1px 2px rgba(16, 24, 40, 0.04);
-  --shadow-md: 0 4px 12px rgba(16, 24, 40, 0.08), 0 2px 4px rgba(16, 24, 40, 0.04);
-  --shadow-lg: 0 12px 28px rgba(16, 24, 40, 0.12), 0 4px 10px rgba(16, 24, 40, 0.06);
-  --shadow-xl: 0 24px 56px rgba(16, 24, 40, 0.18);
+  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.04);
+  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.03);
+  --shadow-md: 0 6px 18px -6px rgba(16, 24, 40, 0.14), 0 2px 6px rgba(16, 24, 40, 0.05);
+  --shadow-lg: 0 18px 40px -16px rgba(16, 24, 40, 0.24), 0 4px 12px rgba(16, 24, 40, 0.06);
+  --shadow-xl: 0 30px 70px -24px rgba(16, 24, 40, 0.34);
+  --shadow-accent: 0 10px 24px -10px color-mix(in srgb, var(--accent-500) 65%, transparent);
 
-  --hero-glow: radial-gradient(1200px 420px at 50% -180px, rgba(59, 130, 246, 0.18), transparent 70%);
-  --scrim: rgba(16, 24, 40, 0.45);
-  --card-hover-border: var(--accent-500);
+  --hero-glow:
+    radial-gradient(900px 320px at 50% -180px, color-mix(in srgb, var(--accent-500) 20%, transparent), transparent 72%),
+    radial-gradient(420px 260px at 12% 20%, color-mix(in srgb, var(--accent-500) 8%, transparent), transparent 70%),
+    radial-gradient(380px 240px at 88% 30%, rgba(14, 116, 144, 0.08), transparent 70%);
+  --dot-grid: radial-gradient(rgba(15, 23, 42, 0.07) 1px, transparent 1px);
+  --skeleton-shine: rgba(255, 255, 255, 0.72);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent-500) 22%, transparent);
+  --scrim: rgba(15, 23, 42, 0.42);
+  --card-hover-border: var(--accent-line);
 
   /* 语义强调色：文字用途保证 WCAG AA（≥4.5:1） */
-  --accent-text: #1d4ed8;
-  --accent-text-strong: #1e40af;
+  --accent-text: #2649c8;
+  --accent-text-strong: #1d3ba6;
 }
 
 /* ---------- 暗黑主题 ---------- */
 html[data-color-mode='dark'] {
   color-scheme: dark;
 
-  --bg: #0b0e14;
-  --bg-elevated: #11151d;
-  --surface: #141922;
-  --surface-2: #1a202b;
-  --surface-3: #222a37;
-  --surface-hover: #1d2431;
+  --bg: #0b0e15;
+  --bg-soft: #0f131c;
+  --bg-elevated: #121722;
+  --surface: #151b26;
+  --surface-2: #1b2230;
+  --surface-3: #242d3c;
+  --surface-hover: #1e2634;
+  --surface-glass: rgba(21, 27, 38, 0.82);
+  --surface-tint: color-mix(in srgb, var(--accent-500) 9%, var(--surface));
 
-  --border: #262e3b;
-  --border-strong: #364153;
-  --divider: #1f2632;
+  --border: #283141;
+  --border-strong: #3a4556;
+  --divider: #202835;
+  --hairline: rgba(255, 255, 255, 0.05);
 
   --text: #eef2f8;
-  --text-secondary: #b6c0cf;
-  --text-muted: #8e9aab;
-  --text-inverse: #0b0e14;
+  --text-secondary: #b9c3d2;
+  --text-muted: #8b97a9;
+  --text-inverse: #0b0e15;
 
-  --accent-500: #60a5fa;
-  --accent-600: #3b82f6;
-  --accent-700: #2563eb;
-  --accent-soft: rgba(96, 165, 250, 0.16);
-  --accent-contrast: #08111f;
-  --accent-ring: rgba(96, 165, 250, 0.5);
+  --accent-500: #6b8cff;
+  --accent-600: #4f6bed;
+  --accent-700: #3554d8;
+  --accent-soft: rgba(107, 140, 255, 0.16);
+  --accent-contrast: #071022;
+  --accent-ring: rgba(107, 140, 255, 0.44);
 
   --success-500: #4ade80;
+  --success-600: #22c55e;
+  --success-soft: rgba(74, 222, 128, 0.13);
   --warning-500: #fbbf24;
+  --warning-600: #f59e0b;
+  --warning-soft: rgba(251, 191, 36, 0.13);
   --danger-500: #f87171;
   --danger-600: #ef4444;
+  --danger-soft: rgba(248, 113, 113, 0.13);
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.5);
-  --shadow-md: 0 6px 16px rgba(0, 0, 0, 0.55);
-  --shadow-lg: 0 16px 36px rgba(0, 0, 0, 0.6);
-  --shadow-xl: 0 28px 64px rgba(0, 0, 0, 0.7);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
+  --shadow-md: 0 8px 20px -6px rgba(0, 0, 0, 0.55);
+  --shadow-lg: 0 20px 44px -12px rgba(0, 0, 0, 0.65);
+  --shadow-xl: 0 32px 72px -20px rgba(0, 0, 0, 0.75);
+  --shadow-accent: 0 10px 26px -10px color-mix(in srgb, var(--accent-500) 60%, transparent);
 
-  --hero-glow: radial-gradient(1200px 420px at 50% -180px, rgba(96, 165, 250, 0.22), transparent 70%);
-  --scrim: rgba(2, 4, 8, 0.66);
-  --card-hover-border: var(--accent-500);
+  --hero-glow:
+    radial-gradient(900px 320px at 50% -180px, color-mix(in srgb, var(--accent-500) 22%, transparent), transparent 72%),
+    radial-gradient(420px 260px at 12% 20%, color-mix(in srgb, var(--accent-500) 10%, transparent), transparent 70%),
+    radial-gradient(380px 240px at 88% 30%, rgba(34, 197, 94, 0.07), transparent 70%);
+  --dot-grid: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
+  --skeleton-shine: rgba(255, 255, 255, 0.1);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent-500) 28%, transparent);
+  --scrim: rgba(2, 4, 8, 0.68);
+  --card-hover-border: var(--accent-line);
 
   /* 语义强调色：文字用途保证 WCAG AA（≥4.5:1） */
-  --accent-text: #8ab4fd;
-  --accent-text-strong: #b6c9ff;
+  --accent-text: #9ab3ff;
+  --accent-text-strong: #c2d0ff;
 }
 
 /* ---------- 无障碍：尊重减弱动效偏好 ---------- */
