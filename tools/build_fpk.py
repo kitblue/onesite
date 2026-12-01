@@ -51,6 +51,17 @@ MANIFEST_DESC = (
 
 # 对齐 fnvault 的更新说明形态：每个版本一行 `x.y.z: 说明`，应用中心与商店按行展示
 MANIFEST_CHANGELOGS = [
+    "0.1.5: 静态站托管对齐 Web 服务器语义。① 响应头补齐 CORS（ACAO/ACAM/ACAH/ACEH/"
+    "Max-Age）与 CORP，OPTIONS 预检返回 204，跨域站点与带 Range 的预检不再被浏览器拦截。"
+    "② 新增设置项 hosting.cross_origin_isolation（默认关闭），开启后输出 COOP same-origin + "
+    "COEP require-corp，满足 SharedArrayBuffer / WASM 多线程类 H5 游戏的隔离开关需求。"
+    "③ 挂载 gzip + br 压缩层，文本资源自动压缩，206 分段、图片、模型、音视频等已压缩资源跳过。"
+    "④ 缓存策略分级：html/json 等入口文件 no-cache，js/css/wasm 等指纹资源 3600s，"
+    "图片字体等 604800s。⑤ 支持 If-Range：ETag 强校验与 HTTP-date 校验均可，资源变更后"
+    "退回完整 200。⑥ 静态站目录不再外泄版本库与敏感文件，拦截 .git/.svn/.env/*.pem/*.key 等，"
+    "越权访问返回 404。⑦ 补充 wasm/glb/gltf/ktx2/pck/unityweb 等 MIME。"
+    "⑧ 修复 If-Modified-Since 协商缓存：mtime 带亚秒导致回传同一秒 Last-Modified 仍判为已更新、"
+    "永远命中不了 304，现已按 HTTP-date 秒精度对齐。",
     "0.1.4: 建站地址全自动。① 站点地址由系统按站点名称自动生成，同名站点自动追加序号，"
     "后台新建与导入表单不再提供「托管路径」输入项。② 编辑站点不再改动已生效的访问地址，"
     "避免改名后 /s/{slug}/ 链接失效。③ 应用源自检修正：fnpack.json 补齐 schema_version、"
@@ -142,6 +153,9 @@ APP_BIND="${ONESITE_BIND:-0.0.0.0}"
 # 应用设置页「授权目录」的结果经 TRIM_DATA_ACCESSIBLE_PATHS 下发（同 fnvault 口径）
 DATA_SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}"
 DATA_ACCESSIBLE_PATHS="${TRIM_DATA_ACCESSIBLE_PATHS:-}"
+# 共享目录根（形如 /vol1/@appshare/onesite）：站点与压缩包默认落在这里，
+# 这样飞牛「我的应用数据/OneSite」里能直接看到；框架未下发时留空退回私有目录。
+DATA_SHARE_ROOT="${DATA_SHARE_PATHS%%:*}"
 SVC_QUIET=""
 
 # 读取「常规设置」保存项：文件不存在或无该项时返回空串（空值表示沿用应用默认值）
@@ -153,6 +167,14 @@ settings_get() {
 # 常规设置项；环境变量优先于设置文件，便于临时覆盖
 ONESITE_SITES_DIR="${ONESITE_SITES_DIR:-$(settings_get ONESITE_SITES_DIR)}"
 ONESITE_ZIPS_DIR="${ONESITE_ZIPS_DIR:-$(settings_get ONESITE_ZIPS_DIR)}"
+# 两项都留空时，站点与原始压缩包默认留在共享目录「我的应用数据/OneSite」下，
+# 与后台「设置 - 站点托管 - 站点数据目录」保持一致
+if [ -z "${ONESITE_SITES_DIR}" ] && [ -n "${DATA_SHARE_ROOT}" ]; then
+    ONESITE_SITES_DIR="${DATA_SHARE_ROOT}/sites"
+fi
+if [ -z "${ONESITE_ZIPS_DIR}" ] && [ -n "${DATA_SHARE_ROOT}" ]; then
+    ONESITE_ZIPS_DIR="${DATA_SHARE_ROOT}/zips"
+fi
 ONESITE_SESSION_TTL_HOURS="${ONESITE_SESSION_TTL_HOURS:-$(settings_get ONESITE_SESSION_TTL_HOURS)}"
 ONESITE_TRUST_PROXY_HEADERS="${ONESITE_TRUST_PROXY_HEADERS:-$(settings_get ONESITE_TRUST_PROXY_HEADERS)}"
 ONESITE_COOKIE_SECURE="${ONESITE_COOKIE_SECURE:-$(settings_get ONESITE_COOKIE_SECURE)}"

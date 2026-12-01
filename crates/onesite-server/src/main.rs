@@ -34,8 +34,21 @@ fn init_tracing(log_file: Option<PathBuf>) {
     }
 }
 
+/// 把 panic 记进日志，而不是只留在标准输出里。
+///
+/// 打包后后台是用 nohup 起的，标准输出的 panic 信息一旦丢失，用户只能看到
+/// 前端「上传连接中断」；这里在解包钩子里补一条 error 日志，便于事后定位。
+fn install_panic_hook() {
+    let default_hook = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        error!(target: "onesite_server::panic", panic = %info, "捕获到未预期的 panic");
+        default_hook(info);
+    }));
+}
+
 #[tokio::main]
 async fn main() -> ExitCode {
+    install_panic_hook();
     let raw_args: Vec<std::ffi::OsString> = std::env::args_os().skip(1).collect();
     let args = match onesite_server::cli::parse(raw_args) {
         Ok(args) => args,

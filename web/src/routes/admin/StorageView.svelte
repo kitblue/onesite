@@ -17,10 +17,16 @@
   const pathRows = $derived.by(() => {
     if (!paths) return [] as { label: string; value: string; hint: string }[];
     return [
-      { label: '数据根目录', value: paths.data_dir, hint: '飞牛私有数据目录，站点数据全部在这里' },
+      {
+        label: '数据根目录',
+        value: paths.data_root,
+        hint:
+          paths.data_root_source === 'settings'
+            ? '取自「设置 - 站点托管 - 站点数据目录」'
+            : '未自定义，沿用打包默认目录（@appshare 下）'
+      },
       { label: '站点托管目录', value: paths.sites_dir, hint: '每个站点的解压结果，按 slug 分子目录' },
-      { label: '上传包暂存', value: paths.zips_dir, hint: '导入的 zip 原包暂存处' },
-          { label: '共享可见目录', value: paths.legacy_share_dir, hint: '飞牛「我的应用数据」能看到的目录（不含站点文件）' }
+      { label: '上传包暂存', value: paths.zips_dir, hint: '导入的 zip 原包暂存处' }
     ];
   });
 

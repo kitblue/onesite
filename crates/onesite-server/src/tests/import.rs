@@ -5,7 +5,7 @@ use std::io::Write;
 use axum::body::Body;
 use axum::http::{header, Method, Request, StatusCode};
 use http_body_util::BodyExt;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 use super::{read_json, TestApp};
 
@@ -78,6 +78,43 @@ async fn import_zip(
         )
         .body(Body::from(body))
         .expect("构造上传请求失败");
+    let response = app.send(request).await;
+    let status = response.status();
+    let body = read_json(response).await;
+    if status != StatusCode::OK {
+        return (status, body);
+    }
+    // 解压建站已转到后台作业，这里轮询到终态再还原成导入结果。
+    let job_id = body["data"]["job_id"]
+        .as_str()
+        .expect("上传受理后应返回 job_id")
+        .to_owned();
+    for _ in 0..400 {
+        let (status, payload) =
+            get_json(app, client, &format!("/api/sites/import/jobs/{job_id}")).await;
+        assert_eq!(status, StatusCode::OK, "{payload}");
+        let data = &payload["data"];
+        match data["status"].as_str().unwrap_or_default() {
+            "done" => return (StatusCode::OK, json!({ "data": data["result"].clone() })),
+            "failed" => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    json!({ "error": data["error"].clone() }),
+                )
+            }
+            _ => tokio::time::sleep(std::time::Duration::from_millis(20)).await,
+        }
+    }
+    panic!("导入作业超时未结束");
+}
+
+async fn get_json(app: &TestApp, client: &super::Client, uri: &str) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method(Method::GET)
+        .uri(uri)
+        .header(header::COOKIE, &client.cookie)
+        .body(Body::empty())
+        .expect("构造请求失败");
     let response = app.send(request).await;
     let status = response.status();
     (status, read_json(response).await)

@@ -9,7 +9,6 @@ export type ColorMode = 'light' | 'dark';
 const STORAGE_KEY = 'onesite.theme';
 const DARK_QUERY = '(prefers-color-scheme: dark)';
 
-let mediaQuery: MediaQueryList | null = null;
 const listeners = new Set<(mode: ThemeMode, color: ColorMode) => void>();
 
 function readStored(): ThemeMode {
@@ -34,16 +33,6 @@ function apply(mode: ThemeMode): ColorMode {
   root.dataset.colorMode = color;
   for (const listener of listeners) listener(mode, color);
   return color;
-}
-
-/** 启动时调用一次：落地当前主题并监听系统配色变化。 */
-export function initTheme(): void {
-  const mode = readStored();
-  apply(mode);
-  mediaQuery = window.matchMedia(DARK_QUERY);
-  mediaQuery.addEventListener('change', () => {
-    if (readStored() === 'auto') apply('auto');
-  });
 }
 
 export function getThemeMode(): ThemeMode {

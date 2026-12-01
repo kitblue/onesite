@@ -13,6 +13,25 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.5] - 2026-11-28
+### 新增
+- 静态站响应头补齐 Web 服务器语义：新增 CORS（ACAO/ACAM/ACAH/ACEH/Max-Age 与 CORP）、OPTIONS 预检 204，跨域站点与带 Range 的预检不再被浏览器拦截。
+- 新增设置项 hosting.cross_origin_isolation（默认关闭）：开启后输出 COOP same-origin + COEP require-corp，满足 SharedArrayBuffer / WASM 多线程类 H5 游戏的隔离开关需求。
+- 传输压缩：挂载 gzip + br 压缩层，文本类资源自动压缩，206 分段、图片、模型、音视频等已压缩资源跳过。
+- 缓存策略分级：html/json 等入口文件 no-cache，js/css/wasm 等指纹资源 3600s，图片字体等 604800s。
+- 支持 If-Range：ETag 强校验与 HTTP-date 校验均可，资源变更后退回完整 200，避免续传拿到新旧混杂内容。
+
+### 修复
+- If-Modified-Since 协商缓存此前永远命中不了 304：文件 mtime 带亚秒，比较前未按 HTTP-date 秒精度对齐，客户端回传同一秒的 Last-Modified 仍被判为已更新；现已对齐到秒。
+- 静态站目录不再外泄版本库与敏感文件：拦截 .git/.svn/.env/*.pem/*.key 等相对路径，越权访问返回 404。
+- 补充 wasm/glb/gltf/ktx2/pck/unityweb 等 MIME，H5 与 3D 站点不再因 MIME 缺失而加载失败。
+
+## [0.1.4] - 2026-11-28
+### 变更
+- 站点地址由系统按站点名称自动生成，同名站点自动追加序号，新建与导入表单不再提供「托管路径」输入项。
+- 编辑站点不再改动已生效的访问地址，避免改名后 /s/{slug}/ 链接失效。
+- 应用源索引修正为 V2 规范，飞牛第三方应用源可直接识别。
+
 ## [0.1.3] - 2026-11-27
 
 ### 新增

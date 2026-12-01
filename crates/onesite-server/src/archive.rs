@@ -13,8 +13,6 @@ use std::fs;
 use std::io::{Read, Seek, Write};
 use std::path::{Component, Path, PathBuf};
 
-/// 单个上传包上限（字节）。
-pub const MAX_UPLOAD_SIZE: u64 = 256 * 1024 * 1024;
 /// 压缩包内条目数上限。
 pub const MAX_ENTRIES: usize = 5_000;
 /// 单个条目解压后大小上限（字节）。
@@ -679,13 +677,14 @@ fn rewrite_tag_regions(body: &str, tag: &str, rewrite: impl Fn(&str) -> String) 
 
 /// CSS 改写：`url(...)`（可带引号）与带引号的 `@import`。
 fn rewrite_css(body: &str, prefix: &str, dir: &str, files: &HashSet<String>) -> String {
-    let lower = body.to_ascii_lowercase();
     let bytes = body.as_bytes();
     let mut out = String::with_capacity(body.len() + 64);
     let mut last = 0usize;
     let mut i = 0usize;
     while i < bytes.len() {
-        if lower[i..].starts_with("url(") {
+        // 按字节比较，绝不能用 `lower[i..]`：i 是逐字节推进的，落在多字节字符
+        // 中间时字符串切片会 panic（release 下 panic=abort 会直接让进程退出）。
+        if bytes[i..].starts_with(b"url(") {
             let start = i + 4;
             let mut end = start;
             while end < bytes.len() && bytes[end] != b')' {

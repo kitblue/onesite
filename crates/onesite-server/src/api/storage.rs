@@ -39,7 +39,7 @@ pub async fn tree(
     Query(query): Query<TreeQuery>,
 ) -> Result<Json<Value>, ApiError> {
     ensure_admin(&session)?;
-    let root = state.config.paths.sites_dir.clone();
+    let root = crate::paths::resolve(&state).await.sites_dir;
     fs::create_dir_all(&root).map_err(|err| {
         ApiError::internal(format!("托管目录不可用：{err}（{}）", root.display()))
     })?;
@@ -113,23 +113,23 @@ pub async fn tree(
 
 /// `GET /api/storage/paths`：返回各数据目录的真实绝对路径与用途。
 ///
-/// 飞牛「我的应用数据」只映射 fpk 里声明的 share 目录，onesite 的站点文件存在
-/// 应用私有数据目录（`/volX/@appdata/onesite`）下，因此在该处看不到，这里给出真实位置。
+/// 目录以后台设置 `hosting.data_root` 为准，未设置时回退到启动配置
+/// （打包场景指向 @appshare 共享目录），因此这里必须展示解析后的真实值。
 pub async fn paths(
     State(state): State<AppState>,
     session: Session,
 ) -> Result<Json<Value>, ApiError> {
     ensure_admin(&session)?;
-    let paths = &state.config.paths;
+    let dirs = crate::paths::resolve(&state).await;
     Ok(json_ok(json!({
-        "data_dir": absolute(&paths.data_dir),
-        "sites_dir": absolute(&paths.sites_dir),
-        "zips_dir": absolute(&paths.zips_dir),
-        "legacy_share_dir": "/volX/@appshare/onesite",
+        "data_root": absolute(Path::new(&dirs.data_root_display())),
+        "data_root_source": if dirs.is_custom() { "settings" } else { "default" },
+        "sites_dir": absolute(&dirs.sites_dir),
+        "zips_dir": absolute(&dirs.zips_dir),
         "notes": [
-            "站点静态文件解压在 sites_dir/<站点标识>/ 下，通过 /s/<站点标识>/ 对外提供。",
-            "导入的原始 zip 在 zips_dir/<站点标识>.zip（关闭「保留原始 zip」后不再留存）。",
-            "飞牛「我的应用数据」映射的是 @appshare 目录，站点数据在 @appdata 私有目录，故看不到。"
+            "站点静态文件解压在 <数据目录>/sites/<站点标识>/ 下，通过 /s/<站点标识>/ 对外提供。",
+            "导入的原始 zip 在 <数据目录>/zips/<站点标识>.zip（关闭「保留原始 zip」后不再留存）。",
+            "数据目录可在「后台 - 设置 - 站点托管」修改；留空表示沿用打包默认值（@appshare/OneSite）。"
         ],
     })))
 }
@@ -152,7 +152,7 @@ pub async fn summary(
     session: Session,
 ) -> Result<Json<Value>, ApiError> {
     ensure_admin(&session)?;
-    let root = state.config.paths.sites_dir.clone();
+    let root = crate::paths::resolve(&state).await.sites_dir;
     let mut dirs = 0i64;
     let mut files = 0i64;
     let mut bytes = 0i64;

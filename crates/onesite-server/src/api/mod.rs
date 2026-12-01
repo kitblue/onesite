@@ -13,10 +13,11 @@ pub mod sites_upload;
 pub mod storage;
 pub mod users;
 
+use tower_http::compression::CompressionLayer;
 use axum::extract::DefaultBodyLimit;
 use axum::http::HeaderMap;
 use axum::middleware;
-use axum::routing::{get, patch, post};
+use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
 
 use crate::assets;
@@ -25,6 +26,9 @@ use crate::auth::session::Session;
 use crate::error::ApiError;
 use crate::state::AppState;
 use crate::store::audit::AuditEntry;
+
+/// 分片上传路由的请求体上限：单块上限 + 1MB multipart/JSON 余量。
+const CHUNK_BODY_LIMIT: usize = sites_upload::CHUNK_LIMIT + 1024 * 1024;
 
 pub use crate::auth::ensure_admin;
 
@@ -59,6 +63,22 @@ pub fn router(state: AppState) -> Router {
             "/api/sites/import-path",
             post(sites_upload::import_path),
         )
+        // 分片上传：整包走一条连接容易被反代/浏览器中断，切成 4MB 分片逐块提交。
+        .route("/api/sites/import/init", post(sites_upload::chunk_init))
+        .route(
+            "/api/sites/import/{upload_id}/{index}",
+            put(sites_upload::chunk_put).layer(DefaultBodyLimit::max(CHUNK_BODY_LIMIT)),
+        )
+        .route(
+            "/api/sites/import/{upload_id}/complete",
+            post(sites_upload::chunk_complete).layer(DefaultBodyLimit::max(CHUNK_BODY_LIMIT)),
+        )
+        .route(
+            "/api/sites/import/{upload_id}",
+            delete(sites_upload::chunk_abort),
+        )
+        // 解压与建站走后台作业，这里按 job_id 取最终结果。
+        .route("/api/sites/import/jobs/{job_id}", get(sites_upload::chunk_job))
         .route(
             "/api/sites/{id}",
             get(sites::detail).put(sites::update).delete(sites::delete),
@@ -95,14 +115,69 @@ pub fn router(state: AppState) -> Router {
     Router::new()
         .merge(api)
         // 站点托管
-        .route("/s/{slug}", get(hosting::serve_root))
-        .route("/s/{slug}/", get(hosting::serve_root))
-        .route("/s/{slug}/{*rest}", get(hosting::serve_path))
+        .route(
+            "/s/{slug}",
+            get(hosting::serve_root).options(hosting::preflight),
+        )
+        .route(
+            "/s/{slug}/",
+            get(hosting::serve_root).options(hosting::preflight),
+        )
+        .route(
+            "/s/{slug}/{*rest}",
+            get(hosting::serve_path).options(hosting::preflight),
+        )
         .route("/", get(assets::index))
         .route("/admin", get(assets::admin))
         .route("/admin/", get(assets::admin))
         .fallback(assets::fallback)
+        .layer(CompressionLayer::new().compress_when(compress_predicate))
         .with_state(state)
+}
+
+/// 压缩判定：只压文本类资源。206 分段响应本身就是字节切片，再压会打乱续传语义，
+/// 直接跳过；图片/音视频/模型/字体一般已是压缩格式，二次压缩只白烧 CPU。
+fn compress_predicate(
+    status: axum::http::StatusCode,
+    _version: axum::http::Version,
+    headers: &axum::http::HeaderMap,
+    _extensions: &axum::http::Extensions,
+) -> bool {
+    if status == axum::http::StatusCode::PARTIAL_CONTENT
+        || headers.contains_key(axum::http::header::CONTENT_RANGE)
+        || headers.contains_key(axum::http::header::CONTENT_ENCODING)
+    {
+        return false;
+    }
+    let content_type = headers
+        .get(axum::http::header::CONTENT_TYPE)
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    // SVG 是文本，照压。
+    if content_type.starts_with("image/") && !content_type.starts_with("image/svg") {
+        return false;
+    }
+    if content_type.starts_with("video/")
+        || content_type.starts_with("audio/")
+        || content_type.starts_with("model/")
+        || content_type.starts_with("font/")
+        || content_type.starts_with("application/zip")
+        || content_type.starts_with("application/octet-stream")
+        || content_type.starts_with("image/ktx2")
+        || content_type.starts_with("image/astc")
+    {
+        return false;
+    }
+    // 太小的响应压了反而更大。
+    if let Some(len) = headers
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<u64>().ok())
+    {
+        return len >= 64;
+    }
+    true
 }
 
 /// 写操作统一校验 CSRF 令牌（双提交 Cookie，请求头与 Cookie 必须一致）。

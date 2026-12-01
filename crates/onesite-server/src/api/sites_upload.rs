@@ -6,9 +6,11 @@
 
 use std::path::{Path, PathBuf};
 
+use axum::body::Bytes;
+use axum::extract::Path as UrlPath;
 use axum::extract::{Multipart, State};
 use axum::http::header;
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
@@ -20,12 +22,10 @@ use crate::archive::{self, ArchiveError, ExtractReport};
 use crate::auth::json_ok;
 use crate::auth::session::Session;
 use crate::error::ApiError;
-use crate::state::AppState;
+use crate::state::{AppState, ImportJobState};
 use crate::store::settings;
 use crate::store::sites::{self, SiteInput};
 
-/// 上传包最大字节数（含 multipart 包装的少量余量），供路由层设置 body 上限。
-pub const BODY_LIMIT: usize = archive::MAX_UPLOAD_SIZE as usize + 2 * 1024 * 1024;
 
 /// 响应里最多回显多少条被跳过的条目。
 const SKIPPED_PREVIEW: usize = 50;
@@ -67,7 +67,7 @@ pub async fn import_zip(
                 .file_name()
                 .map(|value| value.to_owned())
                 .unwrap_or_else(|| "site.zip".to_owned());
-            let staging = upload_path(&state)?;
+            let staging = upload_path(&state).await?;
             let mut handle = tokio::fs::File::create(&staging)
                 .await
                 .map_err(|err| ApiError::internal(format!("创建上传临时文件失败：{err}")))?;
@@ -129,18 +129,336 @@ pub async fn import_zip(
         ));
     };
 
-    // 提交后统一清理上传包。
-    let result = prepare_and_import(
+    // 上传包已完整落盘，解压与建站转后台执行：大包解压会超过代理读超时，
+    // 同步等待会被掐断连接（前端报“上传连接中断”），这里立刻回 job_id 由前端轮询。
+    let job_id = new_job_id();
+    let bg_state = state.clone();
+    let bg_headers = headers.clone();
+    let bg_user = session.0.user.id;
+    spawn_import_job(&state, &job_id, async move {
+        let outcome = prepare_and_import(
+            &bg_state,
+            &bg_headers,
+            bg_user,
+            &zip_path,
+            &original_name,
+            &form,
+        )
+        .await;
+        // 提交后统一清理上传包。
+        let _ = tokio::fs::remove_file(&zip_path).await;
+        outcome
+    });
+
+    Ok(json_ok(json!({
+        "job_id": job_id,
+        "status": "running",
+    })))
+}
+
+/// 分片上传：单块最大字节数，超过由路由层拒绝。
+pub const CHUNK_LIMIT: usize = 8 * 1024 * 1024;
+
+/// 分片上传：推荐分片大小（前端按此切片）。
+const CHUNK_SIZE: usize = 4 * 1024 * 1024;
+
+/// 分片上传：最多允许的分片数量（8MB × 5000 ≈ 40GB，足够覆盖上限放开的情况）。
+const MAX_CHUNKS: u32 = 5_000;
+
+/// `POST /api/sites/import/init`：创建一个分片上传会话。
+///
+/// 请求体：`{ "file_name": "site.zip", "total_bytes"?: 0, "total_chunks"?: 8 }`
+pub async fn chunk_init(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    require_csrf(&headers, &state)?;
+
+    let file_name = body
+        .get("file_name")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+        .map(|value| truncate_chars(value, 200))
+        .unwrap_or_else(|| "site.zip".to_owned());
+    let total_bytes = body.get("total_bytes").and_then(Value::as_u64).unwrap_or(0);
+    if let Some(limit) = upload_limit_bytes(&state).await {
+        if total_bytes > limit {
+            return Err(ApiError::bad_request(
+                "upload_too_large",
+                format!(
+                    "压缩包 {} MB，超过当前上限 {} MB；可在「后台 - 设置 - 站点托管」调大上限或设为 0 表示不限制",
+                    bytes_to_mb(total_bytes),
+                    bytes_to_mb(limit)
+                ),
+            ));
+        }
+    }
+    let total_chunks = body.get("total_chunks").and_then(Value::as_u64).unwrap_or(0);
+    if total_chunks > u64::from(MAX_CHUNKS) {
+        return Err(ApiError::bad_request(
+            "too_many_chunks",
+            format!("分片数量不能超过 {MAX_CHUNKS}"),
+        ));
+    }
+
+    let dirs = crate::paths::resolve(&state).await;
+    dirs.ensure()
+        .map_err(|err| ApiError::internal(format!("创建数据目录失败：{err}")))?;
+    let upload_id = format!("{:016x}", rand::random::<u64>());
+    let dir = dirs.zips_dir.join("import").join(&upload_id);
+    tokio::fs::create_dir_all(&dir)
+        .await
+        .map_err(|err| ApiError::internal(format!("创建分片目录失败：{err}")))?;
+    tokio::fs::write(dir.join("name"), file_name.as_bytes())
+        .await
+        .map_err(|err| ApiError::internal(format!("写入上传信息失败：{err}")))?;
+
+    record_audit(
         &state,
+        Some(session.0.user.id),
+        "site.upload_init",
+        format!("upload:{upload_id}"),
+        format!("file={file_name};bytes={total_bytes}"),
         &headers,
-        session.0.user.id,
-        &zip_path,
-        &original_name,
-        &form,
     )
     .await;
-    let _ = tokio::fs::remove_file(&zip_path).await;
-    result
+
+    Ok(json_ok(json!({
+        "upload_id": upload_id,
+        "chunk_size": CHUNK_SIZE,
+        "max_chunks": MAX_CHUNKS,
+        "data_root": crate::paths::resolve(&state).await.data_root_display(),
+    })))
+}
+
+/// `PUT /api/sites/import/{upload_id}/{index}`：写入第 `index` 个分片（0 基）。
+pub async fn chunk_put(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    UrlPath((upload_id, index)): UrlPath<(String, u32)>,
+    body: Bytes,
+) -> Result<Json<Value>, ApiError> {
+    require_csrf(&headers, &state)?;
+    let dir = chunk_dir(&state, &upload_id).await?;
+    if index >= MAX_CHUNKS {
+        return Err(ApiError::bad_request(
+            "invalid_chunk",
+            format!("分片序号不能超过 {}", MAX_CHUNKS - 1),
+        ));
+    }
+    if body.len() > CHUNK_LIMIT {
+        return Err(ApiError::bad_request(
+            "chunk_too_large",
+            format!("单个分片不能超过 {} MB", bytes_to_mb(CHUNK_LIMIT as u64)),
+        ));
+    }
+    tokio::fs::write(dir.join(chunk_name(index)), &body)
+        .await
+        .map_err(|err| ApiError::internal(format!("写入分片失败：{err}")))?;
+    let _ = session;
+    Ok(json_ok(json!({ "index": index, "bytes": body.len() })))
+}
+
+/// `POST /api/sites/import/{upload_id}/complete`：合并分片并导入站点。
+pub async fn chunk_complete(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    UrlPath(upload_id): UrlPath<String>,
+    Json(body): Json<Value>,
+) -> Result<Json<Value>, ApiError> {
+    require_csrf(&headers, &state)?;
+    let dir = chunk_dir(&state, &upload_id).await?;
+    let original_name = tokio::fs::read_to_string(dir.join("name"))
+        .await
+        .map(|raw| raw.trim().to_owned())
+        .unwrap_or_else(|_| "site.zip".to_owned());
+
+    let merged = dir.join("merged.zip");
+    let merged_for_join = merged.clone();
+    let dir_for_join = dir.clone();
+    let joined = tokio::task::spawn_blocking(move || join_chunks(&dir_for_join, &merged_for_join))
+        .await
+        .map_err(|err| ApiError::internal(format!("合并分片任务异常：{err}")))?;
+    let bytes = match joined {
+        Ok(bytes) => bytes,
+        Err(err) => {
+            cleanup_dir(&dir).await;
+            return Err(err);
+        }
+    };
+    if bytes == 0 {
+        cleanup_dir(&dir).await;
+        return Err(ApiError::bad_request("empty_file", "上传的压缩包是空文件"));
+    }
+    if let Some(limit) = upload_limit_bytes(&state).await {
+        if bytes > limit {
+            cleanup_dir(&dir).await;
+            return Err(ApiError::bad_request(
+                "upload_too_large",
+                format!(
+                    "压缩包 {} MB，超过当前上限 {} MB；可在「后台 - 设置 - 站点托管」调大上限或设为 0 表示不限制",
+                    bytes_to_mb(bytes),
+                    bytes_to_mb(limit)
+                ),
+            ));
+        }
+    }
+
+    let form = ImportForm {
+        title: body.get("title").and_then(Value::as_str).map(str::to_owned),
+        slug: body.get("slug").and_then(Value::as_str).map(str::to_owned),
+        description: body
+            .get("description")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+        is_visible: body.get("is_visible").and_then(Value::as_bool),
+    };
+
+    // 解压 + 建站转后台执行：大包解压常常超过反向代理的读超时，
+    // 同步等待会被代理掐断连接，前端就显示“上传连接中断”。
+    // 这里只做分片合并，立即返回 job_id，前端轮询 `jobs/{job_id}` 取结果。
+    let job_id = new_job_id();
+    let bg_state = state.clone();
+    let bg_headers = headers.clone();
+    let bg_user = session.0.user.id;
+    let bg_dir = dir.clone();
+    let bg_zip = merged.clone();
+    let bg_name = original_name.clone();
+    spawn_import_job(&state, &job_id, async move {
+        let outcome = prepare_and_import(
+            &bg_state,
+            &bg_headers,
+            bg_user,
+            &bg_zip,
+            &bg_name,
+            &form,
+        )
+        .await;
+        cleanup_dir(&bg_dir).await;
+        outcome
+    });
+
+    Ok(json_ok(json!({
+        "job_id": job_id,
+        "status": "running",
+    })))
+}
+
+/// `GET /api/sites/import/jobs/{job_id}`：查询后台导入作业状态。
+pub async fn chunk_job(
+    State(state): State<AppState>,
+    _session: Session,
+    UrlPath(job_id): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    match state.imports.get(&job_id) {
+        None => Err(ApiError::new(
+            StatusCode::NOT_FOUND,
+            "job_not_found",
+            "导入作业不存在或已过期，请重新上传压缩包",
+        )),
+        Some(ImportJobState::Running) => Ok(json_ok(json!({
+            "job_id": job_id,
+            "status": "running",
+        }))),
+        Some(ImportJobState::Done(data)) => Ok(json_ok(json!({
+            "job_id": job_id,
+            "status": "done",
+            "result": data,
+        }))),
+        Some(ImportJobState::Failed { code, message }) => Ok(json_ok(json!({
+            "job_id": job_id,
+            "status": "failed",
+            "error": { "code": code, "message": message },
+        }))),
+    }
+}
+
+/// `DELETE /api/sites/import/{upload_id}`：放弃一次分片上传。
+pub async fn chunk_abort(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    UrlPath(upload_id): UrlPath<String>,
+) -> Result<Json<Value>, ApiError> {
+    require_csrf(&headers, &state)?;
+    let dir = chunk_dir(&state, &upload_id).await?;
+    cleanup_dir(&dir).await;
+    record_audit(
+        &state,
+        Some(session.0.user.id),
+        "site.upload_abort",
+        format!("upload:{upload_id}"),
+        "分片上传已取消".to_owned(),
+        &headers,
+    )
+    .await;
+    Ok(json_ok(json!({ "upload_id": upload_id, "aborted": true })))
+}
+
+/// 校验并返回某个分片上传会话的临时目录。
+async fn chunk_dir(state: &AppState, upload_id: &str) -> Result<PathBuf, ApiError> {
+    if upload_id.len() != 16 || !upload_id.chars().all(|ch| ch.is_ascii_hexdigit()) {
+        return Err(ApiError::bad_request("invalid_upload_id", "上传会话标识不合法"));
+    }
+    let dirs = crate::paths::resolve(state).await;
+    let dir = dirs.zips_dir.join("import").join(upload_id);
+    if !dir.is_dir() {
+        return Err(ApiError::new(
+            axum::http::StatusCode::NOT_FOUND,
+            "upload_not_found",
+            "上传会话不存在或已过期，请重新上传",
+        ));
+    }
+    Ok(dir)
+}
+
+fn chunk_name(index: u32) -> String {
+    format!("part-{index:06}")
+}
+
+/// 按序号拼接分片，返回总字节数。缺失分片会报错，避免拼出残缺包。
+fn join_chunks(dir: &Path, target: &Path) -> Result<u64, ApiError> {
+    let mut indexes: Vec<u32> = Vec::new();
+    let entries = std::fs::read_dir(dir)
+        .map_err(|err| ApiError::internal(format!("读取分片目录失败：{err}")))?;
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().to_string();
+        if let Some(raw) = name.strip_prefix("part-") {
+            if let Ok(index) = raw.parse::<u32>() {
+                indexes.push(index);
+            }
+        }
+    }
+    if indexes.is_empty() {
+        return Err(ApiError::bad_request("missing_chunk", "没有收到任何分片"));
+    }
+    indexes.sort_unstable();
+    for (expected, actual) in indexes.iter().enumerate() {
+        if *actual != expected as u32 {
+            return Err(ApiError::bad_request(
+                "missing_chunk",
+                format!("缺少第 {expected} 个分片，请重新上传"),
+            ));
+        }
+    }
+    let mut out = std::fs::File::create(target)
+        .map_err(|err| ApiError::internal(format!("创建合并文件失败：{err}")))?;
+    let mut total = 0u64;
+    for index in &indexes {
+        let path = dir.join(chunk_name(*index));
+        let mut part = std::fs::File::open(&path)
+            .map_err(|err| ApiError::internal(format!("打开分片失败：{err}")))?;
+        total = total.saturating_add(
+            std::io::copy(&mut part, &mut out)
+                .map_err(|err| ApiError::internal(format!("合并分片失败：{err}")))?,
+        );
+    }
+    Ok(total)
 }
 
 async fn prepare_and_import(
@@ -150,7 +468,7 @@ async fn prepare_and_import(
     zip_path: &Path,
     original_name: &str,
     form: &ImportForm,
-) -> Result<Json<Value>, ApiError> {
+) -> Result<Value, ApiError> {
     if !std::path::Path::new(original_name)
         .extension()
         .map(|ext| ext.eq_ignore_ascii_case("zip"))
@@ -187,7 +505,11 @@ async fn prepare_and_import(
         .unwrap_or_default()
         .to_owned();
 
-    let sites_dir = state.config.paths.sites_dir.clone();
+    // 目录可能刚从后台改到共享目录，落盘前先建好，避免解压时父目录不存在。
+    let dirs = crate::paths::resolve(state).await;
+    dirs.ensure()
+        .map_err(|err| ApiError::internal(format!("创建站点目录失败：{err}")))?;
+    let sites_dir = dirs.sites_dir;
     // 地址一律自动生成：目录重名时追加序号，不向用户索取托管路径。
     let slug = unique_slug(&sites_dir, &slug);
     let dest = sites_dir.join(&slug);
@@ -236,9 +558,6 @@ async fn prepare_and_import(
         }
     };
 
-    tokio::fs::create_dir_all(&sites_dir)
-        .await
-        .map_err(|err| ApiError::internal(format!("创建站点根目录失败：{err}")))?;
     if let Err(err) = tokio::fs::rename(&staging, &dest).await {
         cleanup_dir(&staging).await;
         return Err(ApiError::internal(format!("落盘站点目录失败：{err}")));
@@ -300,7 +619,51 @@ async fn prepare_and_import(
             "site_dir": absolute_path(&dest),
             "archive": archived,
         },
-    })))
+    }))
+    .0)
+}
+
+/// 生成后台导入作业 id。
+fn new_job_id() -> String {
+    format!("job-{}-{:016x}", now_unix(), rand::random::<u64>())
+}
+
+/// 起一个后台导入作业：解压/复制与建站全部在后台跑，HTTP 立刻返回 `job_id`，
+/// 前端轮询 `jobs/{job_id}` 取结果。
+///
+/// 之所以统一走后台：解压大包动辄数十秒，超过反向代理的读超时后连接会被掐断，
+/// 前端只能看到“上传连接中断”，而实际上服务端仍在解压，用户会误判为服务崩溃。
+fn spawn_import_job<F>(state: &AppState, job_id: &str, task: F)
+where
+    F: std::future::Future<Output = Result<Value, ApiError>> + Send + 'static,
+{
+    state.imports.start(job_id);
+    let bg_state = state.clone();
+    let bg_job = job_id.to_owned();
+    tokio::spawn(async move {
+        // 再包一层 spawn：任务内部 panic 时 JoinError 可被捕获，
+        // 作业会落成 failed，前端不会一直停在“正在导入”。
+        let handle = tokio::spawn(task);
+        match handle.await {
+            Ok(Ok(value)) => {
+                let data = value.get("data").cloned().unwrap_or(value);
+                bg_state.imports.finish(&bg_job, data);
+            }
+            Ok(Err(err)) => bg_state.imports.fail(&bg_job, err.code(), err.message()),
+            Err(err) => {
+                let reason = if err.is_panic() {
+                    "导入任务异常终止（服务端 panic）"
+                } else {
+                    "导入任务被取消"
+                };
+                bg_state.imports.fail(
+                    &bg_job,
+                    "import_crashed",
+                    &format!("{reason}，请查看「后台 - 日志」后重试"),
+                );
+            }
+        }
+    });
 }
 
 /// `POST /api/sites/import-path`：把服务器上已解压好的站点目录直接登记为站点。
@@ -315,7 +678,6 @@ pub async fn import_path(
 ) -> Result<Json<Value>, ApiError> {
     require_admin(&session)?;
     require_csrf(&headers, &state)?;
-    let user_id = session.0.user.id;
 
     let raw = body
         .get("path")
@@ -352,7 +714,8 @@ pub async fn import_path(
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
         .unwrap_or_else(|| slugify(&stem));
-    let slug = validate::normalize_slug(&slug_raw)
+    // 站点标识先做一次同步校验，失败立刻回报，不必等到后台作业。
+    validate::normalize_slug(&slug_raw)
         .map_err(|err| ApiError::bad_request("invalid_slug", format!("站点标识不可用：{err}")))?;
 
     let title = body
@@ -373,13 +736,59 @@ pub async fn import_path(
         .and_then(Value::as_bool)
         .unwrap_or(true);
 
-    let sites_dir = state.config.paths.sites_dir.clone();
+    // 大目录复制与建站耗时可超过代理读超时，统一转后台作业，前端轮询 job 取结果。
+    let job_id = new_job_id();
+    let bg_state = state.clone();
+    let bg_headers = headers.clone();
+    let bg_user = session.0.user.id;
+    let bg_src = src.clone();
+    let bg_raw = raw.to_owned();
+    spawn_import_job(&state, &job_id, async move {
+        run_path_import(
+            bg_state,
+            bg_headers,
+            bg_user,
+            bg_src,
+            bg_raw,
+            slug_raw,
+            title,
+            description,
+            is_visible,
+        )
+        .await
+    });
+
+    Ok(json_ok(json!({
+        "job_id": job_id,
+        "status": "running",
+    })))
+}
+
+/// 服务器目录导入的实际执行体（在后台作业内运行）。
+#[allow(clippy::too_many_arguments)]
+async fn run_path_import(
+    state: AppState,
+    headers: HeaderMap,
+    user_id: i64,
+    src: PathBuf,
+    raw: String,
+    slug_raw: String,
+    title: String,
+    description: String,
+    is_visible: bool,
+) -> Result<Value, ApiError> {
+    let slug = validate::normalize_slug(&slug_raw)
+        .map_err(|err| ApiError::bad_request("invalid_slug", format!("站点标识不可用：{err}")))?;
+    let state = &state;
+    let headers = &headers;
+    // 目录可能刚从后台改到共享目录，落盘前先建好，避免解压时父目录不存在。
+    let dirs = crate::paths::resolve(state).await;
+    dirs.ensure()
+        .map_err(|err| ApiError::internal(format!("创建站点目录失败：{err}")))?;
+    let sites_dir = dirs.sites_dir;
     // 地址一律自动生成：目录重名时追加序号，不向用户索取托管路径。
     let slug = unique_slug(&sites_dir, &slug);
     let dest = sites_dir.join(&slug);
-    tokio::fs::create_dir_all(&sites_dir)
-        .await
-        .map_err(|err| ApiError::internal(format!("创建站点根目录失败：{err}")))?;
 
     let staging = sites_dir.join(format!(
         ".import-{}-{:016x}",
@@ -408,7 +817,7 @@ pub async fn import_path(
 
     let input = SiteInput {
         title,
-        url: site_url(&headers, &state, &slug),
+        url: site_url(headers, state, &slug),
         description,
         icon_url: String::new(),
         category_id: None,
@@ -425,15 +834,15 @@ pub async fn import_path(
         }
     };
 
-    let tags = crate::tech::ensure(&state, site.id, &slug).await;
+    let tags = crate::tech::ensure(state, site.id, &slug).await;
 
     record_audit(
-        &state,
+        state,
         Some(user_id),
         "site.import_path",
         format!("site:{}", site.id),
         format!("slug={slug};from={raw};bytes={bytes}"),
-        &headers,
+        headers,
     )
     .await;
 
@@ -446,7 +855,8 @@ pub async fn import_path(
             "site_dir": absolute_path(&dest),
         },
         "bytes": bytes,
-    })))
+    }))
+    .0)
 }
 
 /// 递归复制目录（跳过符号链接与特殊文件），返回复制字节数。
@@ -497,9 +907,9 @@ async fn keep_zip_enabled(state: &AppState) -> bool {
         .unwrap_or(true)
 }
 
-/// 把导入包复制到 `zips_dir/<slug>.zip`，返回归档文件绝对路径。
+/// 把导入包复制到 `<zips>/<slug>.zip`，返回归档文件绝对路径。
 async fn archive_zip(state: &AppState, source: &Path, slug: &str) -> Option<String> {
-    let dir = state.config.paths.zips_dir.clone();
+    let dir = crate::paths::resolve(state).await.zips_dir;
     if let Err(err) = tokio::fs::create_dir_all(&dir).await {
         eprintln!("[onesite] 创建压缩包目录失败：{err}");
         return None;
@@ -541,10 +951,12 @@ fn import_summary(report: &ExtractReport) -> Value {
     })
 }
 
-/// 上传包落盘位置：`zips_dir/import/<时间戳>-<随机>.zip`。
-fn upload_path(state: &AppState) -> Result<PathBuf, ApiError> {
-    let dir = state.config.paths.zips_dir.join("import");
-    std::fs::create_dir_all(&dir)
+/// 上传包落盘位置：`<zips>/import/<时间戳>-<随机>.zip`（子目录来自设置项 `hosting.data_root`）。
+async fn upload_path(state: &AppState) -> Result<PathBuf, ApiError> {
+    let dirs = crate::paths::resolve(state).await;
+    let dir = dirs.zips_dir.join("import");
+    tokio::fs::create_dir_all(&dir)
+        .await
         .map_err(|err| ApiError::internal(format!("创建压缩包目录失败：{err}")))?;
     Ok(dir.join(format!("{}-{:016x}.zip", now_unix(), rand::random::<u64>())))
 }

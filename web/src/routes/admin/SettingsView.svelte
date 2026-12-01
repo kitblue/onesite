@@ -65,12 +65,25 @@
       title: '站点托管',
       desc: '托管静态站点时的默认行为。',
       fields: [
+        {
+          key: 'hosting.data_root',
+          label: '站点数据目录',
+          kind: 'text',
+          placeholder: '/vol1/@appshare/OneSite',
+          hint: '上传的 zip 直接解压到该目录下的 sites/，原始包落 zips/。填绝对路径；留空则沿用打包默认目录（@appshare/OneSite）'
+        },
         { key: 'hosting.index_file', label: '默认首页文件', kind: 'text', placeholder: 'index.html' },
         {
           key: 'hosting.spa_fallback',
           label: '单页应用回退',
           kind: 'switch',
           hint: '开启后找不到文件时统一回退到首页文件'
+        },
+        {
+          key: 'hosting.cross_origin_isolation',
+          label: '跨域隔离（COOP/COEP）',
+          kind: 'switch',
+          hint: '开启后输出 COOP/COEP 响应头，WASM 多线程仿真才能使用 SharedArrayBuffer；页面若引用站外资源会被同源策略拦截，按需开启'
         },
         {
           key: 'hosting.max_upload_mb',

@@ -81,6 +81,25 @@ pub fn content_type_for(path: &Path) -> &'static str {
         "webmanifest" => "application/manifest+json",
         "vtt" => "text/vtt; charset=utf-8",
         "atlas" | "fnt" | "csv" | "md" => "text/plain; charset=utf-8",
+        "hdr" => "image/vnd.radiance",
+        "exr" => "image/x-exr",
+        "tif" | "tiff" => "image/tiff",
+        "jxl" => "image/jxl",
+        "apng" => "image/apng",
+        "pvr" | "pkm" => "application/octet-stream",
+        "aac" => "audio/aac",
+        "m4a" => "audio/mp4",
+        "flac" => "audio/flac",
+        "opus" => "audio/opus",
+        "oga" => "audio/ogg",
+        "m3u8" => "application/vnd.apple.mpegurl",
+        "m2ts" => "video/mp2t",
+        "ttc" => "font/collection",
+        "yaml" | "yml" => "application/yaml; charset=utf-8",
+        "toml" => "application/toml; charset=utf-8",
+        "glsl" | "vert" | "frag" | "wgsl" => "text/plain; charset=utf-8",
+        "usdz" => "model/vnd.usdz+zip",
+        "proto" => "text/plain; charset=utf-8",
         _ => "application/octet-stream",
     }
 }
@@ -294,8 +313,8 @@ pub fn rewrite_paths(body: &str, prefix: &str) -> String {
 
         // 2) CSS 里不带引号的 url(/x)
         if (current == b'u' || current == b'U')
-            && i + 4 <= bytes.len()
-            && body[i..i + 4].eq_ignore_ascii_case("url(")
+            && bytes.len() >= i + 4
+            && bytes[i..i + 4].eq_ignore_ascii_case(b"url(")
         {
             out.push_str(&body[i..i + 4]);
             i += 4;
@@ -502,4 +521,56 @@ mod tests {
         assert!(out.contains("中文说明"));
         assert!(out.contains(r#"src="/s/demo/图/标.png""#));
     }
+}
+
+/// 按资源类型给出缓存策略：站点是可整体更新的，所以只给「不会随内容迭代频繁变化」的
+/// 二进制资源长缓存，文档与数据一律 `no-cache`（靠 ETag / Last-Modified 走协商缓存）。
+pub fn cache_control_for(content_type: &str) -> &'static str {
+    if content_type.starts_with("text/html")
+        || content_type.starts_with("application/json")
+        || content_type.starts_with("application/manifest+json")
+        || content_type.starts_with("application/xml")
+        || content_type.starts_with("application/yaml")
+        || content_type.starts_with("application/toml")
+        || content_type.starts_with("text/plain")
+        || content_type.starts_with("text/vtt")
+        || content_type.starts_with("text/xml")
+    {
+        return "no-cache";
+    }
+    if content_type.starts_with("text/javascript")
+        || content_type.starts_with("text/css")
+        || content_type == "application/wasm"
+        || content_type == "application/octet-stream"
+    {
+        return "public, max-age=3600";
+    }
+    "public, max-age=604800"
+}
+
+/// 运行时二次拦截敏感路径：即使压缩包里夹带了版本库、私钥、环境变量文件，
+/// 也不对外分发（解压阶段已经跳过，这里再兜一层）。
+pub fn is_blocked_relative(relative: &Path) -> bool {
+    relative.components().any(|component| match component {
+        Component::Normal(segment) => segment
+            .to_str()
+            .map(|segment| {
+                let lower = segment.to_ascii_lowercase();
+                lower == ".git"
+                    || lower == ".svn"
+                    || lower == ".hg"
+                    || lower == ".env"
+                    || lower.starts_with(".env.")
+                    || lower == ".htaccess"
+                    || lower == ".htpasswd"
+                    || lower == ".user.ini"
+                    || lower == "web.config"
+                    || lower == "id_rsa"
+                    || lower == "id_ed25519"
+                    || lower.ends_with(".pem")
+                    || lower.ends_with(".key")
+            })
+            .unwrap_or(false),
+        _ => false,
+    })
 }

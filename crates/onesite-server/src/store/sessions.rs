@@ -81,14 +81,6 @@ pub async fn delete(db: &Db, token: &str) -> Result<bool, CoreError> {
     .await
 }
 
-/// 删除某用户的全部会话（改密后强制重新登录）。
-pub async fn delete_by_user(db: &Db, user_id: i64) -> Result<usize, CoreError> {
-    db.run_blocking(move |conn| {
-        conn.execute("DELETE FROM sessions WHERE user_id = ?1", params![user_id])
-            .db()
-    })
-    .await
-}
 
 /// 删除某用户除 `keep_token` 之外的会话（改密后保留当前登录）。
 pub async fn delete_others(db: &Db, user_id: i64, keep_token: &str) -> Result<usize, CoreError> {

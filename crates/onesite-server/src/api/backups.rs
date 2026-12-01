@@ -31,14 +31,6 @@ const MAX_IMPORT_BYTES: usize = 64 * 1024 * 1024;
 /// SQLite 文件头，用于快速识别非法上传。
 const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
 
-/// 创建快照请求体。
-#[derive(Debug, Default, Deserialize)]
-pub struct CreateBackupRequest {
-    /// 自定义备注，仅用于审计日志。
-    #[serde(default)]
-    pub note: Option<String>,
-}
-
 /// 导入参数。
 #[derive(Debug, Default, Deserialize)]
 pub struct ImportQuery {

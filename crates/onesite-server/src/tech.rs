@@ -142,7 +142,7 @@ fn scan_dir(root: &Path) -> Scan {
                 continue;
             };
             if meta.is_dir() {
-                if depth + 1 <= MAX_DEPTH && !SKIP_DIRS.contains(&name.as_str()) {
+                if depth < MAX_DEPTH && !SKIP_DIRS.contains(&name.as_str()) {
                     queue.push((path, rel, depth + 1));
                 }
                 continue;
@@ -221,7 +221,7 @@ fn digest_of(root: &Path) -> String {
                 continue;
             };
             if meta.is_dir() {
-                if depth + 1 <= MAX_DEPTH
+                if depth < MAX_DEPTH
                     && !SKIP_DIRS.contains(&entry.file_name().to_string_lossy().as_ref())
                 {
                     queue.push((entry.path(), depth + 1));
@@ -386,8 +386,7 @@ fn detect_frameworks(scan: &Scan, tags: &mut Vec<TechTag>) {
     let hashed = scan
         .files
         .keys()
-        .find(|path| is_hashed_asset(path))
-        .map(|path| path.clone());
+        .find(|path| is_hashed_asset(path)).cloned();
     if let Some(path) = hashed {
         tags.push(TechTag::new(
             "build",
@@ -616,7 +615,7 @@ async fn ensure_inner(state: &AppState, site_id: i64, slug: &str, force: bool) -
     if slug.trim().is_empty() {
         return Vec::new();
     }
-    let dir = state.config.paths.sites_dir.join(slug);
+    let dir = crate::paths::resolve(state).await.sites_dir.join(slug);
     let db = state.db.clone();
 
     let probe_dir = dir.clone();
@@ -661,8 +660,7 @@ pub async fn cached_many(db: &Db, ids: &[i64]) -> HashMap<i64, Vec<TechTag>> {
     let ids = ids.to_vec();
     let rows: Vec<(i64, String)> = match db
         .run_blocking(move |conn| {
-            let placeholders = std::iter::repeat("?")
-                .take(ids.len())
+            let placeholders = std::iter::repeat_n("?", ids.len())
                 .collect::<Vec<_>>()
                 .join(",");
             let sql = format!("SELECT site_id, payload FROM site_tech WHERE site_id IN ({placeholders})");

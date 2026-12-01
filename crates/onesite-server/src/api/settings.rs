@@ -65,6 +65,12 @@ pub async fn put(
     })?;
 
     let patch = payload.into_map();
+    // 数据目录在落库前先验证：绝对路径 + 可创建 + 可写，避免存进去却发现站点写不了。
+    if let Some(raw) = patch.get(crate::paths::DATA_ROOT_KEY) {
+        crate::paths::validate_data_root(raw, true).map_err(|err| {
+            ApiError::bad_request("invalid_data_root", err.to_string())
+        })?;
+    }
     let changed: Vec<String> = {
         let mut keys: Vec<String> = patch.keys().cloned().collect();
         keys.sort();
@@ -72,6 +78,8 @@ pub async fn put(
     };
 
     let written = settings::put(&state.db, patch).await?;
+    // 目录类设置可能变了，让下一次请求重新解析站点 / 包目录。
+    state.invalidate_dirs();
     record_audit(
         &state,
         Some(session.0.user.id),

@@ -26,6 +26,19 @@
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.5": {
+          "updated_at": "2026-12-01T13:35:18+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.5 静态站托管对齐 Web 服务器语义。\n① 响应头补齐 CORS（ACAO/ACAM/ACAH/ACEH/Max-Age）与 CORP，OPTIONS 预检返回 204，跨域站点与带 Range 的预检不再被浏览器拦截。\n② 新增设置项 hosting.cross_origin_isolation（默认关闭），开启后输出 COOP same-origin + COEP require-corp，满足 SharedArrayBuffer / WASM 多线程类 H5 游戏需求。\n③ 挂载 gzip + br 压缩层，文本资源自动压缩，206 分段、图片、模型、音视频等已压缩资源跳过。\n④ 缓存策略分级：html/json 等入口文件 no-cache，js/css/wasm 等指纹资源 3600s，图片字体等 604800s。\n⑤ 支持 If-Range（ETag 强校验与 HTTP-date 校验），资源变更后退回完整 200。\n⑥ 拦截 .git/.svn/.env/*.pem/*.key 等敏感路径，越权访问返回 404。\n⑦ 补充 wasm/glb/gltf/ktx2/pck/unityweb 等 MIME。\n⑧ 修复 If-Modified-Since 协商缓存：mtime 带亚秒导致回传同一秒 Last-Modified 仍判为已更新，现已按 HTTP-date 秒精度对齐。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.5/onesite-0.1.5.fpk",
+              "sha256": "d2343750b508160334a380d0341ce9b1ce8084457f08a2a6fe65cfd91e180d7c",
+              "size": 2934322,
+              "updated_at": "2026-12-01T13:35:18+08:00"
+            }
+          }
+        },
         "0.1.4": {
           "updated_at": "2026-11-28T02:11:12+08:00",
           "os_min_version": "1.1.8",

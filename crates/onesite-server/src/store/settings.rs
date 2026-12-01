@@ -25,9 +25,11 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("appearance.accent", "#3b82f6"),
     ("appearance.logo", ""),
     ("hosting.index_file", "index.html"),
-    ("hosting.spa_fallback", "false"),
+    ("hosting.spa_fallback", "false"), ("hosting.cross_origin_isolation", "false"),
     ("hosting.max_upload_mb", "4096"),
     ("hosting.keep_zip", "true"),
+    // 站点与导入包的存放根目录；留空表示沿用启动配置（打包默认在 @appshare 共享目录）。
+    ("hosting.data_root", ""),
     ("portal.show_stats", "true"),
     ("portal.default_view", "grid"),
 ];

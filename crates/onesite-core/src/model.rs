@@ -53,13 +53,6 @@ pub struct User {
     pub last_login_at: Option<i64>,
 }
 
-/// 带口令哈希的凭据，仅在登录校验链路内部流转。
-#[derive(Debug, Clone)]
-pub struct Credential {
-    pub user: User,
-    pub password_hash: String,
-}
-
 /// 分类视图。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct Category {

@@ -59,6 +59,11 @@ impl ApiError {
     pub fn code(&self) -> &'static str {
         self.code
     }
+
+    /// 面向用户的错误文案（后台任务需要把错误转成结果快照时用）。
+    pub fn message(&self) -> &str {
+        &self.message
+    }
 }
 
 impl From<CoreError> for ApiError {

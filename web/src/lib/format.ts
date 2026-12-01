@@ -26,14 +26,6 @@ export function fmtTime(seconds: number | null | undefined): string {
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
 }
 
-/** Unix 秒 → 本地 `YYYY-MM-DD`。 */
-export function fmtDate(seconds: number | null | undefined): string {
-  if (!seconds) return '—';
-  const date = new Date(Number(seconds) * 1000);
-  if (Number.isNaN(date.getTime())) return '—';
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
-}
-
 export interface TextPart {
   text: string;
   hit: boolean;

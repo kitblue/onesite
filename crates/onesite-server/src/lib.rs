@@ -11,6 +11,7 @@ pub mod cli;
 pub mod error;
 pub mod hosting;
 pub mod logging;
+pub mod paths;
 pub mod state;
 pub mod store;
 pub mod tech;
@@ -135,12 +136,4 @@ pub async fn import_legacy(
 /// 构建完整路由（含静态资源与鉴权中间件）。
 pub fn build_router(state: AppState) -> axum::Router {
     api::router(state)
-}
-
-/// 便捷入口：按给定配置全量启动装配（供测试与 `main` 复用）。
-pub async fn init_from_path(
-    config_path: Option<&Path>,
-) -> Result<(AppState, InitReport), CoreError> {
-    let config = Config::load(config_path)?;
-    init(&config).await
 }

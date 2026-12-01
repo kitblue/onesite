@@ -10,6 +10,3 @@ pub mod model;
 pub mod password;
 pub mod token;
 pub mod validate;
-
-/// OneSite 语义版本号，来源于 `Cargo.toml`。
-pub const VERSION: &str = env!("CARGO_PKG_VERSION");

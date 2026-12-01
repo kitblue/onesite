@@ -3,27 +3,100 @@
 //! 只服务「可见」站点，隐藏站点与不存在的站点一律 404，避免枚举探测。
 //! 文件读取 + 路径校验放在阻塞线程池里执行，不占 async 运行时。
 
+use std::io::SeekFrom;
 use std::path::{Path as StdPath, PathBuf};
 
 use axum::body::Body;
 use axum::extract::{Path, State};
-use axum::http::{header, HeaderMap, HeaderValue, StatusCode};
+use axum::http::{header, HeaderMap, HeaderName, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
+use tokio_util::io::ReaderStream;
 
 use onesite_core::validate;
 
 use crate::hosting::{
     content_type_for, etag_matches, file_etag, needs_rewrite, parse_range, percent_decode,
-    resolve_file, rewrite_paths, HostingError,
+    cache_control_for, is_blocked_relative, resolve_file, rewrite_paths, HostingError,
 };
 use crate::state::AppState;
 use crate::store::{settings, sites};
 
+/// 只有需要改写包内引用的小文本文件才整文件读入内存，
+/// 其余文件一律走流式读取，避免大图/大视频把进程内存撑爆。
+/// 阈值与解压阶段 `archive::MAX_REWRITE_SIZE` 保持一致。
+const MAX_INLINE_REWRITE: u64 = 4 * 1024 * 1024;
+
 /// 阻塞线程里准备好的文件内容。
-struct Prepared {
-    bytes: Vec<u8>,
-    etag: String,
-    content_type: &'static str,
+enum Prepared {
+    /// 需要改写引用路径的小文本文件：已在内存里完成改写。
+    Inline {
+        bytes: Vec<u8>,
+        etag: String,
+        content_type: &'static str,
+        modified: Option<std::time::SystemTime>,
+    },
+    /// 其余文件：只记录路径与长度，响应时按 Range 流式读取。
+    Stream {
+        path: PathBuf,
+        len: u64,
+        etag: String,
+        content_type: &'static str,
+        modified: Option<std::time::SystemTime>,
+    },
+}
+
+impl Prepared {
+    fn modified(&self) -> Option<std::time::SystemTime> {
+        match self {
+            Self::Inline { modified, .. } | Self::Stream { modified, .. } => *modified,
+        }
+    }
+
+    fn len(&self) -> u64 {
+        match self {
+            Prepared::Inline { bytes, .. } => bytes.len() as u64,
+            Prepared::Stream { len, .. } => *len,
+        }
+    }
+
+    fn etag(&self) -> &str {
+        match self {
+            Prepared::Inline { etag, .. } | Prepared::Stream { etag, .. } => etag,
+        }
+    }
+
+    fn content_type(&self) -> &'static str {
+        match self {
+            Prepared::Inline { content_type, .. } | Prepared::Stream { content_type, .. } => {
+                content_type
+            }
+        }
+    }
+
+    /// 取 `[start, start + length)` 区间的内容；流式分支不会把整个文件读进内存。
+    async fn slice(&self, start: u64, length: u64) -> Result<Body, HostingError> {
+        match self {
+            Prepared::Inline { bytes, .. } => {
+                let begin = usize::try_from(start).unwrap_or(usize::MAX).min(bytes.len());
+                let want = usize::try_from(length).unwrap_or(usize::MAX);
+                let end = begin.saturating_add(want).min(bytes.len());
+                Ok(Body::from(bytes[begin..end].to_vec()))
+            }
+            Prepared::Stream { path, .. } => {
+                let mut file = tokio::fs::File::open(path)
+                    .await
+                    .map_err(|err| HostingError::Io(err.to_string()))?;
+                if start > 0 {
+                    file.seek(SeekFrom::Start(start))
+                        .await
+                        .map_err(|err| HostingError::Io(err.to_string()))?;
+                }
+                let reader = file.take(length);
+                Ok(Body::from_stream(ReaderStream::new(reader)))
+            }
+        }
+    }
 }
 
 fn prepare(root: &StdPath, relative: &StdPath, index_file: &str) -> Result<Prepared, HostingError> {
@@ -31,19 +104,28 @@ fn prepare(root: &StdPath, relative: &StdPath, index_file: &str) -> Result<Prepa
     let meta = std::fs::metadata(&path).map_err(|err| HostingError::Io(err.to_string()))?;
     let etag = file_etag(&meta);
     let content_type = content_type_for(&path);
-    let mut bytes = std::fs::read(&path).map_err(|err| HostingError::Io(err.to_string()))?;
 
-    if needs_rewrite(&path) {
+    if needs_rewrite(&path) && meta.len() <= MAX_INLINE_REWRITE {
+        let bytes = std::fs::read(&path).map_err(|err| HostingError::Io(err.to_string()))?;
         let prefix = format!("/s/{}", root_slug(root).unwrap_or_default());
-        if let Ok(text) = std::str::from_utf8(&bytes) {
-            bytes = rewrite_paths(text, &prefix).into_bytes();
-        }
+        let bytes = match std::str::from_utf8(&bytes) {
+            Ok(text) => rewrite_paths(text, &prefix).into_bytes(),
+            Err(_) => bytes,
+        };
+        return Ok(Prepared::Inline {
+            bytes,
+            etag,
+            content_type,
+            modified: meta.modified().ok(),
+        });
     }
 
-    Ok(Prepared {
-        bytes,
+    Ok(Prepared::Stream {
+        path,
+        len: meta.len(),
         etag,
         content_type,
+        modified: meta.modified().ok(),
     })
 }
 
@@ -136,12 +218,22 @@ async fn serve(state: &AppState, headers: &HeaderMap, slug: String, rest: String
         .map(|value| value == "true")
         .unwrap_or(false);
 
-    let root = state.config.paths.sites_dir.join(&slug);
+    // 跨域隔离：开启后输出 COOP/COEP，WASM 版仿真才能拿到 SharedArrayBuffer。
+    let isolation = flat
+        .get("hosting.cross_origin_isolation")
+        .map(|value| value == "true")
+        .unwrap_or(false);
+
+    let root = crate::paths::resolve(state).await.sites_dir.join(&slug);
     let decoded = percent_decode(rest.trim_start_matches('/'));
     let relative = match crate::hosting::safe_relative(&decoded) {
         Ok(relative) => relative,
         Err(err) => return error_response(err),
     };
+    if is_blocked_relative(&relative) {
+        return not_found();
+    }
+
 
     let index_file_clone = index_file.clone();
     let relative_clone = relative.clone();
@@ -177,53 +269,114 @@ async fn serve(state: &AppState, headers: &HeaderMap, slug: String, rest: String
         Err(err) => return error_response(HostingError::Io(err.to_string())),
     };
 
-    respond(headers, prepared)
+    respond(headers, prepared, isolation).await
 }
 
-fn respond(headers: &HeaderMap, prepared: Prepared) -> Response {
-    let total = prepared.bytes.len() as u64;
+async fn respond(headers: &HeaderMap, prepared: Prepared, isolation: bool) -> Response {
+    let total = prepared.len();
+    let etag = prepared.etag().to_owned();
+    let content_type = prepared.content_type();
     let mut response_headers = HeaderMap::new();
-    response_headers.insert(
-        header::CONTENT_TYPE,
-        HeaderValue::from_static(prepared.content_type),
-    );
+    response_headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     response_headers.insert(header::ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     response_headers.insert(
         header::CACHE_CONTROL,
-        if prepared.content_type.starts_with("text/html") {
-            HeaderValue::from_static("no-cache")
-        } else {
-            HeaderValue::from_static("public, max-age=300")
-        },
+        HeaderValue::from_static(cache_control_for(content_type)),
     );
     response_headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
         HeaderValue::from_static("nosniff"),
     );
-    if let Ok(etag) = HeaderValue::from_str(&prepared.etag) {
-        response_headers.insert(header::ETAG, etag);
+    // 站点资源常被别的域直接 fetch（本地调试页、预览工具、CDN 回源），统一放行跨域读取，
+    // 并把 Range / 长度相关响应头暴露出去，否则前端拿不到分段与总长信息。
+    response_headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    response_headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, HEAD, OPTIONS"),
+    );
+    response_headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("Range, If-Range, If-None-Match, If-Modified-Since, Content-Type"),
+    );
+    response_headers.insert(
+        header::ACCESS_CONTROL_EXPOSE_HEADERS,
+        HeaderValue::from_static("Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified"),
+    );
+    response_headers.insert(
+        header::ACCESS_CONTROL_MAX_AGE,
+        HeaderValue::from_static("86400"),
+    );
+    response_headers.insert(
+        HeaderName::from_static("cross-origin-resource-policy"),
+        HeaderValue::from_static("cross-origin"),
+    );
+    if isolation {
+        response_headers.insert(
+            HeaderName::from_static("cross-origin-opener-policy"),
+            HeaderValue::from_static("same-origin"),
+        );
+        response_headers.insert(
+            HeaderName::from_static("cross-origin-embedder-policy"),
+            HeaderValue::from_static("require-corp"),
+        );
+    }
+    if let Some(modified) = prepared.modified() {
+        if let Ok(value) = HeaderValue::from_str(&httpdate::fmt_http_date(modified)) {
+            response_headers.insert(header::LAST_MODIFIED, value);
+        }
+    }
+    if let Ok(value) = HeaderValue::from_str(&etag) {
+        response_headers.insert(header::ETAG, value);
     }
 
-    // 304：客户端缓存仍有效。
+    // 304：客户端缓存仍有效；ETag 优先，其次 If-Modified-Since。
     if let Some(value) = headers
         .get(header::IF_NONE_MATCH)
         .and_then(|value| value.to_str().ok())
     {
-        if etag_matches(value, &prepared.etag) {
+        if etag_matches(value, &etag) {
+            let mut response = StatusCode::NOT_MODIFIED.into_response();
+            *response.headers_mut() = response_headers;
+            return response;
+        }
+    } else if let (Some(since), Some(modified)) = (
+        headers
+            .get(header::IF_MODIFIED_SINCE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| httpdate::parse_http_date(value).ok()),
+        prepared.modified(),
+    ) {
+        // Last-Modified 只有秒精度，比较前先把修改时间截到秒，
+        // 否则客户端回传同一秒的时间戳会因亚秒部分被判为「已更新」，协商缓存永远命中不了。
+        if truncate_to_secs(modified) <= since {
             let mut response = StatusCode::NOT_MODIFIED.into_response();
             *response.headers_mut() = response_headers;
             return response;
         }
     }
 
-    // 206：单段 Range。
-    if let Some(value) = headers
-        .get(header::RANGE)
-        .and_then(|value| value.to_str().ok())
-    {
-        if let Some((start, end)) = parse_range(value, total) {
-            let slice = prepared.bytes[start as usize..=end as usize].to_vec();
-            let mut response = Response::new(Body::from(slice));
+    // 206：单段 Range。If-Range 存在时先校验资源是否变过，变过就退回完整响应。
+    let range_honored = headers
+        .get(header::IF_RANGE)
+        .map(|value| match value.to_str() {
+            Ok(value) => if_range_matches(value, &etag, prepared.modified()),
+            Err(_) => false,
+        })
+        .unwrap_or(true);
+    if range_honored {
+        if let Some((start, end)) = headers
+            .get(header::RANGE)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| parse_range(value, total))
+        {
+            let body = match prepared.slice(start, end - start + 1).await {
+                Ok(body) => body,
+                Err(err) => return error_response(err),
+            };
+            let mut response = Response::new(body);
             *response.status_mut() = StatusCode::PARTIAL_CONTENT;
             response_headers.insert(
                 header::CONTENT_RANGE,
@@ -238,16 +391,62 @@ fn respond(headers: &HeaderMap, prepared: Prepared) -> Response {
         }
     }
 
+    let body = match prepared.slice(0, total).await {
+        Ok(body) => body,
+        Err(err) => return error_response(err),
+    };
+    let mut response = Response::new(body);
     if let Ok(length) = HeaderValue::from_str(&total.to_string()) {
         response_headers.insert(header::CONTENT_LENGTH, length);
     }
-    let mut response = Response::new(Body::from(prepared.bytes));
     *response.headers_mut() = response_headers;
     response
 }
 
-/// 便于将来扩展：把站点根目录暴露给调用方（当前仅测试使用）。
-#[allow(dead_code)]
-pub fn site_root(state: &AppState, slug: &str) -> PathBuf {
-    state.config.paths.sites_dir.join(slug)
+/// `OPTIONS /s/{slug}/...`：跨域预检直接放行，避免浏览器在带 Range 头的预检上卡住。
+pub async fn preflight() -> Response {
+    let mut response = StatusCode::NO_CONTENT.into_response();
+    let headers = response.headers_mut();
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_ORIGIN,
+        HeaderValue::from_static("*"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_METHODS,
+        HeaderValue::from_static("GET, HEAD, OPTIONS"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_ALLOW_HEADERS,
+        HeaderValue::from_static("Range, If-Range, If-None-Match, If-Modified-Since, Content-Type"),
+    );
+    headers.insert(
+        header::ACCESS_CONTROL_MAX_AGE,
+        HeaderValue::from_static("86400"),
+    );
+    response
+}
+
+/// 把时间戳对齐到秒：HTTP-date 只有秒精度，比较前必须先去掉亚秒部分。
+fn truncate_to_secs(time: std::time::SystemTime) -> std::time::SystemTime {
+    time.duration_since(std::time::UNIX_EPOCH)
+        .map(|elapsed| std::time::UNIX_EPOCH + std::time::Duration::from_secs(elapsed.as_secs()))
+        .unwrap_or(time)
+}
+
+/// If-Range 校验：ETag 形式要求强匹配（弱校验器直接判否），日期形式按「资源未被改动过」判定。
+fn if_range_matches(value: &str, etag: &str, modified: Option<std::time::SystemTime>) -> bool {
+    let value = value.trim();
+    if value.starts_with("W/") {
+        return false;
+    }
+    if value.starts_with('"') {
+        return etag_matches(value, etag);
+    }
+    match (httpdate::parse_http_date(value), modified) {
+        // HTTP-date 只有秒精度，先把修改时间截到秒再比，否则同一秒内会误判为已改动。
+        (Ok(date), Some(modified)) => {
+            httpdate::fmt_http_date(modified) == value || truncate_to_secs(modified) <= date
+        }
+        _ => false,
+    }
 }

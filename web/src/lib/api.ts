@@ -140,7 +140,7 @@ function importFailure(status: number, text: string): ApiError {
   if (status === 0) {
     return new ApiError(
       'network_error',
-      '上传连接被中断：多为压缩包超过上传上限或服务在解压时退出，请核对设置并重试',
+      '与服务端的连接被中断：请先确认 onesite 服务仍在运行（后台能否正常打开）。大压缩包会自动分片上传并转为后台解压，重试时只需重新提交即可',
       status
     );
   }
@@ -187,24 +187,186 @@ export interface SiteImportReport {
 export interface SiteImportResult {
   site: Site;
   import: SiteImportReport;
+  /** 压缩包归档路径（关闭 `hosting.keep_zip` 时为 null）。 */
+  archive?: string | null;
+  /** 服务器目录导入时复制的字节数。 */
+  bytes?: number;
+  /** 实际落盘位置，用于导入后告知用户文件写到了哪。 */
+  paths?: { site_dir: string; archive?: string | null; source?: string };
 }
-
-/** 上传压缩包字节上限的兜底值；真实上限由设置项 `hosting.max_upload_mb` 决定（0 = 不限）。 */
-export const MAX_IMPORT_BYTES = 4096 * 1024 * 1024;
 
 /** 各数据目录的真实绝对路径。 */
 export interface StoragePaths {
-  data_dir: string;
+  /** 实际生效的数据根目录（站点与压缩包都落在这里）。 */
+  data_root: string;
+  /** 取值来源：settings（后台设置）/ default（打包默认）。 */
+  data_root_source: 'settings' | 'default';
   sites_dir: string;
   zips_dir: string;
-  legacy_share_dir: string;
   notes: string[];
+}
+
+/** 分片上传会话：后端返回的分片大小与上限。 */
+export interface UploadTicket {
+  upload_id: string;
+  chunk_size: number;
+  max_chunks: number;
+  data_root?: string;
 }
 
 export interface CategoryInput {
   name: string;
   icon?: string;
   sort_order?: number;
+}
+
+/* ------------------------------ 分片上传实现 ------------------------------ */
+
+/**
+ * 超过该体积的压缩包改走分片上传。
+ *
+ * 大包一次性 POST 一方面会顶到反向代理/服务端的请求体上限，另一方面单连接
+ * 传几分钟极易被中间设备掐断，前端只能看到「上传连接中断」。分片后每次只传
+ * 一块，断了也只重传那一块。
+ */
+const CHUNKED_UPLOAD_THRESHOLD = 8 * 1024 * 1024;
+
+/** 分片上传期间可用于上报的进度回调。 */
+export interface UploadOptions {
+  onProgress?: (percent: number) => void;
+  signal?: AbortSignal;
+}
+
+/** PUT 单个分片，返回本次传输的完成度（0~1）。 */
+function putChunk(
+  uploadId: string,
+  index: number,
+  chunk: Blob,
+  bytesBefore: number,
+  totalBytes: number,
+  options: UploadOptions
+): Promise<void> {
+  return new Promise<void>((resolve, reject) => {
+    const xhr = new XMLHttpRequest();
+    xhr.open('PUT', `/api/sites/import/${uploadId}/${index}`);
+    xhr.withCredentials = true;
+    xhr.setRequestHeader('Accept', 'application/json');
+    xhr.setRequestHeader('Content-Type', 'application/octet-stream');
+    for (const [name, value] of Object.entries(csrfHeaders())) {
+      xhr.setRequestHeader(name, value);
+    }
+    xhr.upload.onprogress = (event) => {
+      if (!options.onProgress || totalBytes <= 0) return;
+      const loaded = bytesBefore + (event.lengthComputable ? event.loaded : chunk.size);
+      options.onProgress(Math.min(100, Math.round((loaded / totalBytes) * 100)));
+    };
+    xhr.onabort = () => reject(new ApiError('aborted', '已取消上传', 0));
+    xhr.onerror = () =>
+      reject(
+        new ApiError(
+          'network_error',
+          `第 ${index + 1} 个分片传输中断：请确认 onesite 服务仍在运行，稍后重试即可（已上传分片会重新开始）`,
+          0
+        )
+      );
+    xhr.onload = () => {
+      if (xhr.status >= 200 && xhr.status < 300) {
+        resolve();
+        return;
+      }
+      reject(importFailure(xhr.status, xhr.responseText));
+    };
+    if (options.signal?.aborted) {
+      reject(new ApiError('aborted', '已取消上传', 0));
+      return;
+    }
+    options.signal?.addEventListener('abort', () => xhr.abort(), { once: true });
+    xhr.send(chunk);
+  });
+}
+
+interface ImportJobTicket {
+  job_id: string;
+  status: string;
+}
+
+interface ImportJobPayload {
+  job_id: string;
+  status: 'running' | 'done' | 'failed';
+  result?: SiteImportResult;
+  error?: { code: string; message: string };
+}
+
+/** 后台导入作业的轮询间隔与最长等待时间。 */
+const IMPORT_JOB_POLL_MS = 1000;
+const IMPORT_JOB_TIMEOUT_MS = 60 * 60 * 1000;
+
+/** 轮询 `/api/sites/import/jobs/{job_id}` 直到解压建站完成。 */
+async function waitImportJob(jobId: string, options: UploadOptions): Promise<SiteImportResult> {
+  const deadline = Date.now() + IMPORT_JOB_TIMEOUT_MS;
+  for (;;) {
+    if (options.signal?.aborted) throw new ApiError('aborted', '已取消上传', 0);
+    const job = await send<ImportJobPayload>(`/api/sites/import/jobs/${jobId}`, 'GET');
+    if (job.status === 'done' && job.result) return job.result;
+    if (job.status === 'failed') {
+      throw new ApiError(
+        job.error?.code ?? 'import_failed',
+        job.error?.message ?? '服务端解压失败，请重试',
+        400
+      );
+    }
+    if (Date.now() > deadline) {
+      throw new ApiError(
+        'import_timeout',
+        '服务端解压时间过长，请到「站点」页确认是否已导入，或稍后重试',
+        0
+      );
+    }
+    await new Promise((resolve) => setTimeout(resolve, IMPORT_JOB_POLL_MS));
+  }
+}
+
+/** 大压缩包：init → 逐片 PUT → complete，失败时回滚服务端临时目录。 */
+async function uploadSiteZipInChunks(
+  file: File,
+  input: SiteImportInput,
+  options: UploadOptions
+): Promise<SiteImportResult> {
+  const ticket = await send<UploadTicket>('/api/sites/import/init', 'POST', {
+    file_name: file.name,
+    total_bytes: file.size
+  });
+  const chunkSize = ticket.chunk_size > 0 ? ticket.chunk_size : CHUNKED_UPLOAD_THRESHOLD / 2;
+  const total = Math.max(1, Math.ceil(file.size / chunkSize));
+  try {
+    for (let index = 0; index < total; index += 1) {
+      if (options.signal?.aborted) throw new ApiError('aborted', '已取消上传', 0);
+      const start = index * chunkSize;
+      const chunk = file.slice(start, Math.min(file.size, start + chunkSize));
+      await putChunk(ticket.upload_id, index, chunk, start, file.size, options);
+    }
+    options.onProgress?.(100);
+    const started = await send<ImportJobTicket>(
+      `/api/sites/import/${ticket.upload_id}/complete`,
+      'POST',
+      {
+        title: input.title?.trim() ?? '',
+        slug: input.slug?.trim() ?? '',
+        description: input.description?.trim() ?? '',
+        is_visible: input.isVisible !== false
+      }
+    );
+    // 解压与建站在服务端后台执行，避免大包解压期间连接被反代掐断。
+    return await waitImportJob(started.job_id, options);
+  } catch (err) {
+    // 失败后立刻回收临时分片，避免在大包场景下把数据盘塞满。
+    void fetch(`/api/sites/import/${ticket.upload_id}`, {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: csrfHeaders()
+    }).catch(() => undefined);
+    throw err;
+  }
 }
 
 export const api = {
@@ -257,14 +419,17 @@ export const api = {
   },
 
   /**
-   * 上传 zip 包建站：multipart 提交到 `/api/sites/import`。
+   * 上传 zip 包建站：小包走 multipart 单请求，大包走分片上传。
    * 用 XHR 而非 fetch 以拿到上传进度（fetch 无法观测请求体进度）。
    */
   importSiteZip(
     file: File,
     input: SiteImportInput = {},
-    options: { onProgress?: (percent: number) => void; signal?: AbortSignal } = {}
+    options: UploadOptions = {}
   ): Promise<SiteImportResult> {
+    if (file.size > CHUNKED_UPLOAD_THRESHOLD) {
+      return uploadSiteZipInChunks(file, input, options);
+    }
     const body = new FormData();
     body.append('file', file, file.name);
     const title = input.title?.trim();
@@ -293,20 +458,31 @@ export const api = {
         reject(
           new ApiError(
             'network_error',
-            '上传连接中断：通常是压缩包超过上传上限或服务在解压时退出。请检查「设置 → 站点托管 → 上传上限（MB）」，或改用「服务器目录」方式导入',
+            '上传连接中断：请确认 onesite 服务仍在运行后重试。超过 8 MB 的压缩包会分片上传，中断只需重传失败的分片',
             0
           )
         );
       xhr.ontimeout = () => reject(new ApiError('network_error', '上传超时，请稍后重试', 0));
       xhr.onload = () => {
-        let payload: Envelope<SiteImportResult> | null = null;
+        let payload: Envelope<SiteImportResult | ImportJobTicket> | null = null;
         try {
-          payload = xhr.responseText ? (JSON.parse(xhr.responseText) as Envelope<SiteImportResult>) : null;
+          payload = xhr.responseText
+            ? (JSON.parse(xhr.responseText) as Envelope<SiteImportResult | ImportJobTicket>)
+            : null;
         } catch {
           payload = null;
         }
         if (xhr.status >= 200 && xhr.status < 300 && payload?.ok === true && payload.data) {
-          resolve(payload.data);
+          const data = payload.data;
+          // 服务端受理上传后把解压建站转到后台，这里改用轮询取结果，
+          // 避免解压耗时超过反向代理读超时导致连接被掐断。
+          if ('job_id' in data) {
+            // 请求体已全部送达，剩余进度只剩服务端解压。
+            options.onProgress?.(100);
+            waitImportJob(data.job_id, options).then(resolve).catch(reject);
+            return;
+          }
+          resolve(data);
           return;
         }
         reject(importFailure(xhr.status, xhr.responseText));
@@ -413,21 +589,16 @@ export const api = {
   },
 
   /** 从服务器上已解压好的目录直接建站（无需上传）。 */
-  importSitePath(
-    path: string,
-    input: SiteImportInput = {}
-  ): Promise<{ site: Site; bytes: number; paths: { source: string; site_dir: string } }> {
-    return send<{ site: Site; bytes: number; paths: { source: string; site_dir: string } }>(
-      '/api/sites/import-path',
-      'POST',
-      {
-        path,
-        title: input.title?.trim() || null,
-        slug: input.slug?.trim() || null,
-        description: input.description?.trim() || null,
-        is_visible: input.isVisible !== false
-      }
-    );
+  async importSitePath(path: string, input: SiteImportInput = {}): Promise<SiteImportResult> {
+    const started = await send<ImportJobTicket>('/api/sites/import-path', 'POST', {
+      path,
+      title: input.title?.trim() || null,
+      slug: input.slug?.trim() || null,
+      description: input.description?.trim() || null,
+      is_visible: input.isVisible !== false
+    });
+    // 目录复制与建站同样在服务端后台执行，轮询作业拿结果。
+    return await waitImportJob(started.job_id, {});
   },
 
   /* ---------------------------------- 日志 ---------------------------------- */

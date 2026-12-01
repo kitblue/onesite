@@ -103,16 +103,3 @@ pub async fn list(db: &Db, pagination: Pagination) -> Result<Page<AuditLog>, Cor
     .await
 }
 
-/// 按动作前缀统计条数（测试与运维核对用）。
-pub async fn count_by_action(db: &Db, action: &str) -> Result<i64, CoreError> {
-    let action = action.to_owned();
-    db.run_blocking(move |conn| {
-        conn.query_row(
-            "SELECT COUNT(*) FROM audit_logs WHERE action = ?1",
-            params![action],
-            |row| row.get(0),
-        )
-        .db()
-    })
-    .await
-}

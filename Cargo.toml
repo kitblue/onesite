@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/onesite-core", "crates/onesite-server"]
 
 [workspace.package]
-version = "0.1.4"
+version = "0.1.5"
 edition = "2021"
 rust-version = "1.88"
 license = "MIT"
@@ -12,5 +12,7 @@ license = "MIT"
 opt-level = "z"
 lto = true
 codegen-units = 1
-panic = "abort"
+# 单个请求内的 panic 只能影响它自己：用 unwind 让 tokio 捕获成 500，
+# 而不是把整个托管进程打掉（历史上一次解压 panic 会让服务直接退出）。
+panic = "unwind"
 strip = true

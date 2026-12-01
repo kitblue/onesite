@@ -508,6 +508,25 @@ async fn hosting_serves_files_with_etag_range_and_rewrite() {
         .await;
     assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
 
+    // If-Modified-Since 回传同一秒的 Last-Modified 必须命中 304：mtime 带亚秒，
+    // 不先对齐到秒就会永远判为已更新。
+    let response = app.send(get("/s/demo/style.css")).await;
+    let last_modified = response.headers()[header::LAST_MODIFIED]
+        .to_str()
+        .expect("应下发 Last-Modified")
+        .to_owned();
+    let response = app
+        .send(get_with(
+            "/s/demo/style.css",
+            &[("if-modified-since", last_modified.as_str())],
+        ))
+        .await;
+    assert_eq!(
+        response.status(),
+        StatusCode::NOT_MODIFIED,
+        "同一秒 Last-Modified 应命中协商缓存"
+    );
+
     // Range / 206。
     let response = app
         .send(get_with("/s/demo/style.css", &[("range", "bytes=0-3")]))
@@ -707,4 +726,143 @@ async fn portal_settings_only_expose_public_keys() {
     let response = app.send(get("/s/custom/")).await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(body_text(response).await, "<h1>Main</h1>");
+}
+
+
+/// 静态站响应头探针：MIME / CORS / 缓存分级 / Range / 协商缓存 / 敏感路径拦截 / 压缩。
+#[tokio::test]
+async fn hosting_response_headers_probe() {
+    let app = TestApp::new().await;
+    let client = app.client().await;
+    let response = app
+        .send(client.post(
+            "/api/sites",
+            Some(&json!({
+                "title": "probe",
+                "url": "https://example.com/probe.zip",
+                "slug": "probe",
+            })),
+        ))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let slug = "probe".to_string();
+    let root = app.config.paths.sites_dir.join(&slug);
+    std::fs::create_dir_all(&root).expect("site root");
+    let json_body = "{\"planets\":[1,2,3,4,5,6,7,8]}";
+    std::fs::write(root.join("data.json"), json_body).expect("json");
+    std::fs::write(root.join("big.html"), format!("<html><body>{}</body></html>", "star ".repeat(60))).expect("html");
+    std::fs::write(root.join("model.glb"), vec![0u8; 4096]).expect("glb");
+    std::fs::create_dir_all(root.join(".git")).expect("git dir");
+    std::fs::write(root.join(".git").join("config"), "[core]\n").expect("git config");
+
+    // 1) JSON：application/json + 协商缓存策略。
+    let response = app.send(get_with(&format!("/s/{slug}/data.json"), &[])).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "application/json; charset=utf-8"
+    );
+    assert_eq!(response.headers()[header::CACHE_CONTROL], "no-cache");
+    assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
+    assert!(response.headers().contains_key(header::ETAG));
+    assert!(response.headers().contains_key(header::LAST_MODIFIED));
+    let etag = response.headers()[header::ETAG].to_str().unwrap().to_string();
+
+    // 2) glb：模型 MIME + 长缓存。
+    let response = app.send(get_with(&format!("/s/{slug}/model.glb"), &[])).await;
+    assert_eq!(response.headers()[header::CONTENT_TYPE], "model/gltf-binary");
+    assert_eq!(
+        response.headers()[header::CACHE_CONTROL],
+        "public, max-age=604800"
+    );
+
+    // 3) Range：206 + Content-Range，且分段响应不被压缩层打乱。
+    let response = app
+        .send(get_with(
+            &format!("/s/{slug}/data.json"),
+            &[("range", "bytes=0-3")],
+        ))
+        .await;
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    assert_eq!(
+        response.headers()[header::CONTENT_RANGE],
+        format!("bytes 0-3/{}", json_body.len())
+    );
+    assert!(!response.headers().contains_key(header::CONTENT_ENCODING));
+
+    // 4) 协商缓存：ETag 命中返回 304。
+    let response = app
+        .send(get_with(
+            &format!("/s/{slug}/data.json"),
+            &[("if-none-match", &etag)],
+        ))
+        .await;
+    assert_eq!(response.status(), StatusCode::NOT_MODIFIED);
+
+    // 5) 文本资源按接受编码压缩。
+    let response = app
+        .send(get_with(
+            &format!("/s/{slug}/big.html"),
+            &[("accept-encoding", "gzip")],
+        ))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+    assert_eq!(response.headers()[header::CONTENT_ENCODING], "gzip");
+
+    // 6) 版本库文件不外发。
+    let response = app.send(get_with(&format!("/s/{slug}/.git/config"), &[])).await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+
+    // 7) If-Range：校验器一致才给 206，不一致就退回完整 200。
+    let response = app
+        .send(get_with(
+            &format!("/s/{slug}/data.json"),
+            &[("range", "bytes=0-3"), ("if-range", &etag)],
+        ))
+        .await;
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+    let last_modified = response.headers()[header::LAST_MODIFIED]
+        .to_str()
+        .unwrap()
+        .to_string();
+
+    for stale in ["\"stale-etag\"", "Mon, 01 Jan 1990 00:00:00 GMT"] {
+        let response = app
+            .send(get_with(
+                &format!("/s/{slug}/data.json"),
+                &[("range", "bytes=0-3"), ("if-range", stale)],
+            ))
+            .await;
+        assert_eq!(response.status(), StatusCode::OK, "stale if-range: {stale}");
+        assert!(!response.headers().contains_key(header::CONTENT_RANGE));
+    }
+
+    // 弱校验器不能用于 If-Range 的强比较。
+    let weak = format!("W/{etag}");
+    let response = app
+        .send(get_with(
+            &format!("/s/{slug}/data.json"),
+            &[("range", "bytes=0-3"), ("if-range", weak.as_str())],
+        ))
+        .await;
+    assert_eq!(response.status(), StatusCode::OK);
+
+    // 日期形式：与资源修改时间一致则继续分段。
+    let response = app
+        .send(get_with(
+            &format!("/s/{slug}/data.json"),
+            &[("range", "bytes=0-3"), ("if-range", last_modified.as_str())],
+        ))
+        .await;
+    assert_eq!(response.status(), StatusCode::PARTIAL_CONTENT);
+
+    // 8) 预检放行。
+    let request = Request::builder()
+        .method(Method::OPTIONS)
+        .uri(format!("/s/{slug}/data.json"))
+        .body(Body::empty())
+        .expect("request");
+    let response = app.send(request).await;
+    assert_eq!(response.status(), StatusCode::NO_CONTENT);
+    assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_METHODS], "GET, HEAD, OPTIONS");
 }

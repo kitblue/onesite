@@ -87,7 +87,7 @@
       importPathInput = '';
       lastImportUrl = result.site.url;
       flash =
-        `已从目录建站「${result.site.title}」，复制 ${fmtBytes(result.bytes)}，访问地址 ${result.site.url}`;
+        `已从目录建站「${result.site.title}」，复制 ${fmtBytes(result.bytes ?? 0)}，访问地址 ${result.site.url}`;
       onchanged?.();
       await load();
       await loadCategories();
@@ -357,6 +357,7 @@
         fmtBytes(result.import.bytes) +
         (skipped > 0 ? `，跳过 ${skipped} 个不支持的文件` : '') +
         `，访问地址 ${result.site.url}` +
+        (result.paths?.site_dir ? `，已写入 ${result.paths.site_dir}` : '') +
         categoryWarning;
       onchanged?.();
       await load();
