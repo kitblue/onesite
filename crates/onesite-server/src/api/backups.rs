@@ -1,6 +1,7 @@
 //! 备份接口：列表、手动快照、下载、导入与恢复。
 //!
-//! 快照文件名统一为 `<kind>-<unix 秒>.db`，全部保存在 `data_dir/backups`。
+//! 快照文件名统一为 `<kind>-<unix 秒>.db`，保存在设置项 `backup.dir` 指定的目录
+//! （默认 `${APPSHARE}/backups`；展开失败时回退 `data_dir/backups`）。
 //! 恢复前会先生成一份 `pre-restore-*.db` 安全快照，避免误操作造成不可逆损失。
 
 use std::fs;
@@ -24,8 +25,6 @@ use crate::error::ApiError;
 use crate::state::AppState;
 use crate::store::migrations;
 
-/// 备份目录名（相对 `data_dir`）。
-const BACKUP_DIR: &str = "backups";
 /// 导入文件大小上限。
 const MAX_IMPORT_BYTES: usize = 64 * 1024 * 1024;
 /// SQLite 文件头，用于快速识别非法上传。
@@ -44,7 +43,7 @@ pub async fn list(
     session: Session,
 ) -> Result<Json<Value>, ApiError> {
     ensure_admin(&session)?;
-    let dir = backup_dir(&state);
+    let dir = backup_dir(&state).await;
     let items = list_files(&dir)?;
     Ok(json_ok(json!({
         "dir": dir.display().to_string(),
@@ -61,7 +60,7 @@ pub async fn create(
 ) -> Result<Json<Value>, ApiError> {
     require_csrf(&headers, &state)?;
     ensure_admin(&session)?;
-    let dir = backup_dir(&state);
+    let dir = backup_dir(&state).await;
     fs::create_dir_all(&dir).map_err(|err| ApiError::internal(format!("备份目录不可用：{err}")))?;
 
     let name = unique_name(&dir, "manual");
@@ -91,7 +90,8 @@ pub async fn download(
     AxumPath(name): AxumPath<String>,
 ) -> Result<Response, ApiError> {
     ensure_admin(&session)?;
-    let path = safe_backup_path(&state, &name)?;
+    let dir = backup_dir(&state).await;
+    let path = safe_backup_path(&dir, &name)?;
     let bytes =
         fs::read(&path).map_err(|err| ApiError::internal(format!("读取备份失败：{err}")))?;
     let disposition = format!("attachment; filename=\"{name}\"");
@@ -132,7 +132,7 @@ pub async fn import(
         ));
     }
 
-    let dir = backup_dir(&state);
+    let dir = backup_dir(&state).await;
     fs::create_dir_all(&dir).map_err(|err| ApiError::internal(format!("备份目录不可用：{err}")))?;
 
     let name = match query
@@ -182,11 +182,11 @@ pub async fn restore(
 ) -> Result<Json<Value>, ApiError> {
     require_csrf(&headers, &state)?;
     ensure_admin(&session)?;
-    let source = safe_backup_path(&state, &name)?;
+    let dir = backup_dir(&state).await;
+    let source = safe_backup_path(&dir, &name)?;
     verify_integrity(&source)?;
 
     // 1) 恢复前先留一份安全快照。
-    let dir = backup_dir(&state);
     let safety_name = unique_name(&dir, "pre-restore");
     let safety = dir.join(&safety_name);
     snapshot(&state, &safety).await?;
@@ -243,8 +243,16 @@ async fn snapshot(state: &AppState, target: &Path) -> Result<(), ApiError> {
 }
 
 /// 备份目录绝对路径。
-fn backup_dir(state: &AppState) -> PathBuf {
-    state.config.paths.data_dir.join(BACKUP_DIR)
+///
+/// 以设置项 `backup.dir` 为准（支持 `${APPSHARE}` / `${VOL}` 变量，留空即
+/// `${APPSHARE}/backups`），展开失败时回退到旧行为 `data_dir/backups`。
+async fn backup_dir(state: &AppState) -> PathBuf {
+    if let Some(cached) = state.cached_backup_dir() {
+        return cached;
+    }
+    let dir = crate::paths::resolve_backup(state).await;
+    state.cache_backup_dir(dir.clone());
+    dir
 }
 
 /// 生成不冲突的文件名。
@@ -280,9 +288,9 @@ fn validate_name(name: &str) -> Result<(), ApiError> {
 }
 
 /// 解析备份路径并确保其位于备份目录内。
-fn safe_backup_path(state: &AppState, name: &str) -> Result<PathBuf, ApiError> {
+fn safe_backup_path(dir: &Path, name: &str) -> Result<PathBuf, ApiError> {
     validate_name(name)?;
-    let path = backup_dir(state).join(name);
+    let path = dir.join(name);
     if !path.is_file() {
         return Err(ApiError::new(
             StatusCode::NOT_FOUND,

@@ -728,7 +728,6 @@ async fn portal_settings_only_expose_public_keys() {
     assert_eq!(body_text(response).await, "<h1>Main</h1>");
 }
 
-
 /// 静态站响应头探针：MIME / CORS / 缓存分级 / Range / 协商缓存 / 敏感路径拦截 / 压缩。
 #[tokio::test]
 async fn hosting_response_headers_probe() {
@@ -750,13 +749,19 @@ async fn hosting_response_headers_probe() {
     std::fs::create_dir_all(&root).expect("site root");
     let json_body = "{\"planets\":[1,2,3,4,5,6,7,8]}";
     std::fs::write(root.join("data.json"), json_body).expect("json");
-    std::fs::write(root.join("big.html"), format!("<html><body>{}</body></html>", "star ".repeat(60))).expect("html");
+    std::fs::write(
+        root.join("big.html"),
+        format!("<html><body>{}</body></html>", "star ".repeat(60)),
+    )
+    .expect("html");
     std::fs::write(root.join("model.glb"), vec![0u8; 4096]).expect("glb");
     std::fs::create_dir_all(root.join(".git")).expect("git dir");
     std::fs::write(root.join(".git").join("config"), "[core]\n").expect("git config");
 
     // 1) JSON：application/json + 协商缓存策略。
-    let response = app.send(get_with(&format!("/s/{slug}/data.json"), &[])).await;
+    let response = app
+        .send(get_with(&format!("/s/{slug}/data.json"), &[]))
+        .await;
     assert_eq!(response.status(), StatusCode::OK);
     assert_eq!(
         response.headers()[header::CONTENT_TYPE],
@@ -766,11 +771,19 @@ async fn hosting_response_headers_probe() {
     assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_ORIGIN], "*");
     assert!(response.headers().contains_key(header::ETAG));
     assert!(response.headers().contains_key(header::LAST_MODIFIED));
-    let etag = response.headers()[header::ETAG].to_str().unwrap().to_string();
+    let etag = response.headers()[header::ETAG]
+        .to_str()
+        .unwrap()
+        .to_string();
 
     // 2) glb：模型 MIME + 长缓存。
-    let response = app.send(get_with(&format!("/s/{slug}/model.glb"), &[])).await;
-    assert_eq!(response.headers()[header::CONTENT_TYPE], "model/gltf-binary");
+    let response = app
+        .send(get_with(&format!("/s/{slug}/model.glb"), &[]))
+        .await;
+    assert_eq!(
+        response.headers()[header::CONTENT_TYPE],
+        "model/gltf-binary"
+    );
     assert_eq!(
         response.headers()[header::CACHE_CONTROL],
         "public, max-age=604800"
@@ -810,7 +823,9 @@ async fn hosting_response_headers_probe() {
     assert_eq!(response.headers()[header::CONTENT_ENCODING], "gzip");
 
     // 6) 版本库文件不外发。
-    let response = app.send(get_with(&format!("/s/{slug}/.git/config"), &[])).await;
+    let response = app
+        .send(get_with(&format!("/s/{slug}/.git/config"), &[]))
+        .await;
     assert_eq!(response.status(), StatusCode::NOT_FOUND);
 
     // 7) If-Range：校验器一致才给 206，不一致就退回完整 200。
@@ -864,5 +879,8 @@ async fn hosting_response_headers_probe() {
         .expect("request");
     let response = app.send(request).await;
     assert_eq!(response.status(), StatusCode::NO_CONTENT);
-    assert_eq!(response.headers()[header::ACCESS_CONTROL_ALLOW_METHODS], "GET, HEAD, OPTIONS");
+    assert_eq!(
+        response.headers()[header::ACCESS_CONTROL_ALLOW_METHODS],
+        "GET, HEAD, OPTIONS"
+    );
 }

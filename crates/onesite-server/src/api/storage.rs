@@ -113,23 +113,64 @@ pub async fn tree(
 
 /// `GET /api/storage/paths`：返回各数据目录的真实绝对路径与用途。
 ///
-/// 目录以后台设置 `hosting.data_root` 为准，未设置时回退到启动配置
-/// （打包场景指向 @appshare 共享目录），因此这里必须展示解析后的真实值。
+/// 目录以后台设置 `hosting.data_root` / `backup.dir` 为准，未设置时按默认表达式
+/// 展开（`${APPSHARE}/OneSite`、`${APPSHARE}/backups`），因此这里同时展示
+/// 「表达式」和「解析后的真实路径」，让用户在卷号不同的机器上一眼看清落点。
 pub async fn paths(
     State(state): State<AppState>,
     session: Session,
 ) -> Result<Json<Value>, ApiError> {
     ensure_admin(&session)?;
     let dirs = crate::paths::resolve(&state).await;
+    let flat = crate::store::settings::load(&state.db).await?;
+    let data_raw = flat
+        .get(crate::paths::DATA_ROOT_KEY)
+        .cloned()
+        .unwrap_or_default();
+    let backup_raw = flat
+        .get(crate::paths::BACKUP_DIR_KEY)
+        .cloned()
+        .unwrap_or_default();
+    let backup_dir = crate::paths::resolve_backup_with(&backup_raw, &state);
+    let vol = dirs.vol.clone().or_else(crate::paths::detect_vol);
+    let volumes: Vec<String> = crate::paths::list_volumes()
+        .iter()
+        .map(|path| path.display().to_string())
+        .collect();
+    let data_expression = if data_raw.trim().is_empty() {
+        crate::paths::DEFAULT_DATA_ROOT_VAR.to_owned()
+    } else {
+        data_raw.clone()
+    };
+    let backup_expression = if backup_raw.trim().is_empty() {
+        crate::paths::DEFAULT_BACKUP_VAR.to_owned()
+    } else {
+        backup_raw.clone()
+    };
     Ok(json_ok(json!({
         "data_root": absolute(Path::new(&dirs.data_root_display())),
         "data_root_source": if dirs.is_custom() { "settings" } else { "default" },
+        "data_root_expression": data_expression,
+        "data_root_value": data_raw,
+        "data_root_is_default": data_raw.trim().is_empty(),
         "sites_dir": absolute(&dirs.sites_dir),
         "zips_dir": absolute(&dirs.zips_dir),
+        "backup_dir": absolute(&backup_dir),
+        "backup_expression": backup_expression,
+        "backup_value": backup_raw,
+        "backup_is_default": backup_raw.trim().is_empty(),
+        "vol": vol.as_ref().map(|path| path.display().to_string()),
+        "vol_detected": vol.is_some(),
+        "volumes": volumes,
+        "variables": [
+            {"name": "${VOL}", "desc": "自动识别到的存储卷根，例如 /vol1、/vol2"},
+            {"name": "${APPSHARE}", "desc": "卷内共享目录，即 ${VOL}/@appshare"},
+        ],
         "notes": [
             "站点静态文件解压在 <数据目录>/sites/<站点标识>/ 下，通过 /s/<站点标识>/ 对外提供。",
             "导入的原始 zip 在 <数据目录>/zips/<站点标识>.zip（关闭「保留原始 zip」后不再留存）。",
-            "数据目录可在「后台 - 设置 - 站点托管」修改；留空表示沿用打包默认值（@appshare/OneSite）。"
+            "数据库备份快照保存在 <备份目录> 下，可在「后台 - 备份」创建、下载、恢复。",
+            "数据目录与备份目录都在本页统一修改，可直接写 ${APPSHARE}/OneSite 这类带变量的路径。"
         ],
     })))
 }

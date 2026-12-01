@@ -22,10 +22,10 @@ use crate::archive::{self, ArchiveError, ExtractReport};
 use crate::auth::json_ok;
 use crate::auth::session::Session;
 use crate::error::ApiError;
+use crate::naming;
 use crate::state::{AppState, ImportJobState};
 use crate::store::settings;
 use crate::store::sites::{self, SiteInput};
-
 
 /// 响应里最多回显多少条被跳过的条目。
 const SKIPPED_PREVIEW: usize = 50;
@@ -196,7 +196,10 @@ pub async fn chunk_init(
             ));
         }
     }
-    let total_chunks = body.get("total_chunks").and_then(Value::as_u64).unwrap_or(0);
+    let total_chunks = body
+        .get("total_chunks")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
     if total_chunks > u64::from(MAX_CHUNKS) {
         return Err(ApiError::bad_request(
             "too_many_chunks",
@@ -330,15 +333,8 @@ pub async fn chunk_complete(
     let bg_zip = merged.clone();
     let bg_name = original_name.clone();
     spawn_import_job(&state, &job_id, async move {
-        let outcome = prepare_and_import(
-            &bg_state,
-            &bg_headers,
-            bg_user,
-            &bg_zip,
-            &bg_name,
-            &form,
-        )
-        .await;
+        let outcome =
+            prepare_and_import(&bg_state, &bg_headers, bg_user, &bg_zip, &bg_name, &form).await;
         cleanup_dir(&bg_dir).await;
         outcome
     });
@@ -403,7 +399,10 @@ pub async fn chunk_abort(
 /// 校验并返回某个分片上传会话的临时目录。
 async fn chunk_dir(state: &AppState, upload_id: &str) -> Result<PathBuf, ApiError> {
     if upload_id.len() != 16 || !upload_id.chars().all(|ch| ch.is_ascii_hexdigit()) {
-        return Err(ApiError::bad_request("invalid_upload_id", "上传会话标识不合法"));
+        return Err(ApiError::bad_request(
+            "invalid_upload_id",
+            "上传会话标识不合法",
+        ));
     }
     let dirs = crate::paths::resolve(state).await;
     let dir = dirs.zips_dir.join("import").join(upload_id);
@@ -485,9 +484,20 @@ async fn prepare_and_import(
         .map(|value| value.to_string_lossy().to_string())
         .unwrap_or_default();
 
+    // 文件名往往只是产物名（`dist`、`repo-main`、`xxx-1.4.0`）：先读包内的
+    // `<title>`、manifest、README、package.json 认出站点真名。用户显式填写的
+    // slug / title 仍然最优先，探测不到就回退到文件名。
+    let identity = {
+        let probe = zip_path.to_path_buf();
+        let probe_stem = stem.clone();
+        tokio::task::spawn_blocking(move || naming::from_zip_file(&probe, &probe_stem))
+            .await
+            .unwrap_or_else(|_| naming::from_stem(&stem))
+    };
+
     let slug_raw = match form.slug.as_deref().map(str::trim) {
         Some(value) if !value.is_empty() => value.to_owned(),
-        _ => slugify(&stem),
+        _ => identity.slug.clone(),
     };
     let slug = validate::normalize_slug(&slug_raw).map_err(|err| {
         ApiError::bad_request("invalid_slug", format!("站点的站点标识不可用：{err}"))
@@ -495,7 +505,7 @@ async fn prepare_and_import(
 
     let title_raw = match form.title.as_deref().map(str::trim) {
         Some(value) if !value.is_empty() => value.to_owned(),
-        _ => prettify_title(&stem),
+        _ => identity.title.clone(),
     };
     let title = truncate_chars(&title_raw, 60);
     let description = form
@@ -613,7 +623,7 @@ async fn prepare_and_import(
         .map_err(|err| ApiError::internal(format!("序列化站点失败：{err}")))?;
     Ok(json_ok(json!({
         "site": crate::tech::attach(site_value, &tags),
-        "import": import_summary(&report),
+        "import": import_summary(&report, identity.source.as_str()),
         "archive": archived,
         "paths": {
             "site_dir": absolute_path(&dest),
@@ -685,7 +695,10 @@ pub async fn import_path(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .ok_or_else(|| ApiError::bad_request("missing_path", "请提供站点目录的绝对路径"))?;
-    let src = PathBuf::from(raw);
+    // 支持 ${VOL} / ${APPSHARE} 变量写法，避免用户在不同卷号机器上手改路径。
+    let expanded = crate::paths::expand(raw, crate::paths::detect_vol().as_deref())
+        .ok_or_else(|| ApiError::bad_request("unknown_variable", "路径中存在无法识别的变量"))?;
+    let src = PathBuf::from(expanded);
     if !src.is_absolute() {
         return Err(ApiError::bad_request(
             "invalid_path",
@@ -707,13 +720,21 @@ pub async fn import_path(
         .and_then(|value| value.to_str())
         .unwrap_or_default()
         .to_owned();
+    // 目录名同样不可靠（`dist`、`my-site-main`）：读目录里的入口页与项目元数据识别名称。
+    let identity = {
+        let probe = src.clone();
+        let probe_stem = stem.clone();
+        tokio::task::spawn_blocking(move || naming::from_dir(&probe, &probe_stem))
+            .await
+            .unwrap_or_else(|_| naming::from_stem(&stem))
+    };
     let slug_raw = body
         .get("slug")
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(str::to_owned)
-        .unwrap_or_else(|| slugify(&stem));
+        .unwrap_or_else(|| identity.slug.clone());
     // 站点标识先做一次同步校验，失败立刻回报，不必等到后台作业。
     validate::normalize_slug(&slug_raw)
         .map_err(|err| ApiError::bad_request("invalid_slug", format!("站点标识不可用：{err}")))?;
@@ -724,7 +745,7 @@ pub async fn import_path(
         .map(str::trim)
         .filter(|value| !value.is_empty())
         .map(|value| truncate_chars(value, 60))
-        .unwrap_or_else(|| prettify_title(&stem));
+        .unwrap_or_else(|| identity.title.clone());
     let description = body
         .get("description")
         .and_then(Value::as_str)
@@ -901,8 +922,12 @@ async fn keep_zip_enabled(state: &AppState) -> bool {
         .await
         .ok()
         .and_then(|flat| {
-            flat.get("hosting.keep_zip")
-                .map(|raw| matches!(raw.trim().to_ascii_lowercase().as_str(), "1" | "true" | "yes" | "on"))
+            flat.get("hosting.keep_zip").map(|raw| {
+                matches!(
+                    raw.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                )
+            })
         })
         .unwrap_or(true)
 }
@@ -941,13 +966,16 @@ fn bytes_to_mb(bytes: u64) -> u64 {
     bytes.saturating_add(1024 * 1024 - 1) / (1024 * 1024)
 }
 
-fn import_summary(report: &ExtractReport) -> Value {
+fn import_summary(report: &ExtractReport, name_source: &str) -> Value {
     json!({
         "files": report.files,
         "bytes": report.bytes,
         "rewritten": report.rewritten,
         "skipped_count": report.skipped.len(),
         "skipped": report.skipped.iter().take(SKIPPED_PREVIEW).cloned().collect::<Vec<_>>(),
+        "entry_dir": report.entry_dir,
+        "name_source": name_source,
+        "warnings": report.warnings,
     })
 }
 
@@ -1034,40 +1062,6 @@ fn unique_slug(sites_dir: &Path, base: &str) -> String {
     format!("{base}-{stamp}")
 }
 
-fn slugify(raw: &str) -> String {
-    let mut out = String::with_capacity(raw.len());
-    let mut last_dash = false;
-    for ch in raw.chars() {
-        let lower = ch.to_ascii_lowercase();
-        if lower.is_ascii_lowercase() || lower.is_ascii_digit() {
-            out.push(lower);
-            last_dash = false;
-        } else if !last_dash {
-            out.push('-');
-            last_dash = true;
-        }
-    }
-    let trimmed = out.trim_matches('-').to_owned();
-    let truncated = truncate_chars(&trimmed, 64);
-    let truncated = truncated.trim_matches('-').to_owned();
-    if truncated.is_empty() {
-        "site".to_owned()
-    } else {
-        truncated
-    }
-}
-
-/// 由包名推导展示名称。
-fn prettify_title(raw: &str) -> String {
-    let spaced = raw.replace(['-', '_'], " ");
-    let collapsed = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
-    if collapsed.is_empty() {
-        "未命名站点".to_owned()
-    } else {
-        collapsed
-    }
-}
-
 /// 按字符（而非字节）截断，避免切碎多字节字符。
 fn truncate_chars(raw: &str, limit: usize) -> String {
     if raw.chars().count() <= limit {
@@ -1086,20 +1080,6 @@ fn now_unix() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn slugify_keeps_ascii_only() {
-        assert_eq!(slugify("My Site_v2"), "my-site-v2");
-        assert_eq!(slugify("---x---"), "x");
-        assert_eq!(slugify("我的网站"), "site");
-        assert_eq!(slugify("a".repeat(80).as_str()).chars().count(), 64);
-    }
-
-    #[test]
-    fn prettify_title_reads_package_name() {
-        assert_eq!(prettify_title("my-static_site"), "my static site");
-        assert_eq!(prettify_title("   "), "未命名站点");
-    }
 
     #[test]
     fn truncate_chars_is_char_safe() {

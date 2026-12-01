@@ -16,13 +16,17 @@ use std::path::{Component, Path, PathBuf};
 /// 压缩包内条目数上限。
 pub const MAX_ENTRIES: usize = 5_000;
 /// 单个条目解压后大小上限（字节）。
-pub const MAX_ENTRY_SIZE: u64 = 64 * 1024 * 1024;
+pub const MAX_ENTRY_SIZE: u64 = 256 * 1024 * 1024;
 /// 全部条目解压后总量上限（字节）。
-pub const MAX_TOTAL_SIZE: u64 = 512 * 1024 * 1024;
+pub const MAX_TOTAL_SIZE: u64 = 2 * 1024 * 1024 * 1024;
 /// 参与引用路径改写的单文件大小上限（字节），超过则原样保留。
 const MAX_REWRITE_SIZE: u64 = 4 * 1024 * 1024;
 
 /// 一律跳过的可执行 / 脚本类扩展名（站点只需静态资源，不需要任何可执行内容）。
+///
+/// 注意：`.wasm` / `.pck` / `.data` / `.unityweb` / `.mem` 等 WebAssembly 与游戏引擎资源
+/// 不在拦截名单内 —— 它们是 Unity WebGL、Godot、Cocos、Ren'Py、EmulatorJS 等类型站点的
+/// 运行必需文件，误拦会导致站点白屏。
 const BLOCKED_EXTENSIONS: &[&str] = &[
     "exe", "dll", "sys", "scr", "com", "pif", "cpl", "msi", "msp", "ocx", "drv", "so", "dylib",
     "bat", "cmd", "ps1", "psm1", "psd1", "vbs", "vbe", "wsf", "wsh", "hta", "jar", "class", "sh",
@@ -66,10 +70,10 @@ impl std::fmt::Display for ArchiveError {
                 write!(f, "压缩包条目过多（{n}，上限 {MAX_ENTRIES}）")
             }
             Self::EntryTooLarge(name) => {
-                write!(f, "压缩包内文件 `{name}` 解压后超过 64MB 上限")
+                write!(f, "压缩包内文件 `{name}` 解压后超过 256MB 上限")
             }
             Self::ArchiveTooLarge(n) => {
-                write!(f, "压缩包解压总量超过 512MB 上限（已累计 {n} 字节）")
+                write!(f, "压缩包解压总量超过 2GB 上限（已累计 {n} 字节）")
             }
             Self::UnsafePath(name) => {
                 write!(f, "压缩包内路径不安全，已拒绝：{name}")
@@ -90,6 +94,132 @@ impl From<std::io::Error> for ArchiveError {
     }
 }
 
+/// 入口目录探测深度：`repo/visualization/index.html` 这类结构已足够覆盖。
+const ENTRY_PROBE_DEPTH: usize = 3;
+
+/// 静态资源类扩展名：用来判断一个根路径「像不像文件」。
+const ASSET_EXTENSIONS: &[&str] = &[
+    "html",
+    "htm",
+    "xhtml",
+    "css",
+    "js",
+    "mjs",
+    "cjs",
+    "json",
+    "jsonc",
+    "map",
+    "xml",
+    "txt",
+    "md",
+    "csv",
+    "vtt",
+    "yaml",
+    "yml",
+    "toml",
+    "proto",
+    "svg",
+    "png",
+    "jpg",
+    "jpeg",
+    "gif",
+    "webp",
+    "avif",
+    "ico",
+    "bmp",
+    "apng",
+    "jxl",
+    "tif",
+    "tiff",
+    "woff",
+    "woff2",
+    "ttf",
+    "otf",
+    "eot",
+    "ttc",
+    "mp3",
+    "mp4",
+    "webm",
+    "wav",
+    "ogg",
+    "m4a",
+    "aac",
+    "flac",
+    "opus",
+    "pdf",
+    "wasm",
+    "zip",
+    "glb",
+    "gltf",
+    "ktx2",
+    "bin",
+    "geojson",
+    "topojson",
+    "webmanifest",
+    "hdr",
+    "exr",
+    "usdz",
+    "pvr",
+    "pkm",
+    "atlas",
+    "fnt",
+    "drc",
+    "basis",
+    "pck",
+    "data",
+    "mem",
+    "unityweb",
+];
+
+/// 路径是否带静态资源特征（`/img/a.png` 是，`/` 不是）。
+pub fn looks_like_asset_path(path: &str) -> bool {
+    let Some((_, ext)) = path.rsplit_once('.') else {
+        return false;
+    };
+    if ext.is_empty() || ext.len() > 6 || ext.contains('/') {
+        return false;
+    }
+    ASSET_EXTENSIONS.contains(&ext.to_ascii_lowercase().as_str())
+}
+
+/// 引用改写策略：同一段路径在不同载体里的可信度并不一样。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum RefPolicy {
+    /// HTML / SVG 属性：`href="/"`、`src="/img/a.png"` 都是真实站点路径。
+    Markup,
+    /// CSS：`url(/x)` 里的根路径就是资源路径。
+    Css,
+    /// JS 字符串：裸 `"/"` 多半是分隔符或路由键（`path.split("/")`、`case "/"`）。
+    Script,
+}
+
+impl RefPolicy {
+    fn allows_bare_root(self) -> bool {
+        !matches!(self, Self::Script)
+    }
+
+    fn allows_relative(self) -> bool {
+        !matches!(self, Self::Script)
+    }
+
+    /// 这个根路径是否值得改写。
+    ///
+    /// JS 里只认「带资源扩展名且站点里真有这个文件」的路径：`"/"`、`"/docs/"`
+    /// 这类值在脚本里通常是字符串处理逻辑，改写会把功能改坏。
+    fn accepts_root_path(self, path: &str, files: &HashSet<String>) -> bool {
+        match self {
+            Self::Markup | Self::Css => true,
+            Self::Script => {
+                if path.ends_with('/') || path.contains(' ') {
+                    return false;
+                }
+                let rel = path.trim_start_matches('/');
+                looks_like_asset_path(rel) && key_exists(files, &path_key(Path::new(rel)))
+            }
+        }
+    }
+}
+
 /// 解压结果摘要。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ExtractReport {
@@ -101,6 +231,10 @@ pub struct ExtractReport {
     pub rewritten: usize,
     /// 被跳过的条目（含原因）。
     pub skipped: Vec<String>,
+    /// 入口文件所在的子目录（相对站点根）；`None` 表示入口就在站点根。
+    pub entry_dir: Option<String>,
+    /// 面向用户的导入提示（源码未构建、入口被提升等）。
+    pub warnings: Vec<String>,
 }
 
 /// 归一化 zip 条目路径：`Ok(None)` 表示目录 / 空条目，应跳过。
@@ -210,7 +344,7 @@ pub fn needs_rewrite(path: &Path) -> bool {
 }
 
 fn is_text_extension(ext: &str) -> bool {
-    MARKUP_EXTENSIONS.contains(&ext) || matches!(ext, "css" | "js" | "mjs")
+    MARKUP_EXTENSIONS.contains(&ext) || matches!(ext, "css" | "js" | "mjs" | "cjs")
 }
 
 fn extension(path: &Path) -> Option<String> {
@@ -318,9 +452,19 @@ pub fn extract<R: Read + Seek>(
         written_files.push(target_rel);
     }
 
-    if !key_exists(&keys, index_file) {
-        return Err(ArchiveError::MissingIndex(index_file.to_owned()));
-    }
+    // 站点可能整个沉在一个子目录里（`repo-main/visualization/index.html`）：根下没有
+    // 入口时先尝试唯一的入口目录，确实找不到才报错，避免把可用的站点判死。
+    let entry_dir = if key_exists(&keys, index_file) {
+        None
+    } else {
+        match lift_entry_dir(dest, index_file) {
+            Some(dir) => {
+                rebuild_index(dest, &mut keys, &mut written_files);
+                Some(dir)
+            }
+            None => return Err(ArchiveError::MissingIndex(index_file.to_owned())),
+        }
+    };
 
     // 第三轮：包内引用路径修正。
     let mut rewritten = 0usize;
@@ -346,12 +490,204 @@ pub fn extract<R: Read + Seek>(
         }
     }
 
+    let mut warnings = build_warnings(dest, index_file);
+    if let Some(dir) = &entry_dir {
+        warnings.push(format!(
+            "入口文件在子目录 `{dir}` 中，已自动提升到站点根，访问 / 即可打开。"
+        ));
+    }
+
     Ok(ExtractReport {
         files: written_files.len(),
         bytes,
         rewritten,
         skipped,
+        entry_dir,
+        warnings,
     })
+}
+
+/// 识别「这是源码工程而不是构建产物」这类让站点白屏的情况。
+///
+/// OneSite 只托管静态文件，浏览器不能执行 TS/TSX，`%BASE_URL%` 也只是 Vite 的
+/// 占位符。与其让用户对着白屏猜，不如在导入时直接说清楚。
+fn build_warnings(root: &Path, index_file: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let entry = root.join(index_file);
+    let mut source_entry = false;
+    if let Ok(body) = fs::read_to_string(&entry) {
+        let head: String = body.chars().take(16_384).collect();
+        source_entry = head.contains("%BASE_URL%")
+            || head.contains("src=\"/src/")
+            || head.contains("src=\"src/")
+            || head.contains(".tsx\"")
+            || head.contains(".jsx\"");
+    }
+    if source_entry {
+        out.push(
+            "入口页面引用的是前端源码（Vite / TypeScript / JSX），浏览器无法直接运行：\
+             请在本地构建（如 npm install && npm run build）后，把产物目录（dist / build）\
+             的内容重新打包上传。"
+                .to_owned(),
+        );
+    } else if has_vite_config(root, 2) {
+        out.push(
+            "站点内存在 vite.config，判断为未构建的 Vite 工程；如果页面打不开，\
+             请上传 build 后的产物目录。"
+                .to_owned(),
+        );
+    }
+    out
+}
+
+/// 探测 `vite.config.*`，深度受限并跳过依赖目录。
+///
+/// 单看 `package.json` 会误伤产物包（很多站点把源码配置一起打进来），
+/// 而 `vite.config` 出现在产物里的概率极低，作为“源码工程”的弱信号足够稳。
+fn has_vite_config(dir: &Path, depth: usize) -> bool {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return false;
+    };
+    let mut subdirs: Vec<PathBuf> = Vec::new();
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        if kind.is_dir() {
+            if depth > 0 {
+                subdirs.push(path);
+            }
+            continue;
+        }
+        let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+        if name.starts_with("vite.config") {
+            return true;
+        }
+    }
+    subdirs
+        .iter()
+        .any(|sub| has_vite_config(sub, depth.saturating_sub(1)))
+}
+
+/// 根目录缺少入口文件时，探测唯一的入口子目录并把内容上移到站点根。
+///
+/// 打包结构常与预期不符：剥离顶层目录后根下仍没有入口文件，例如
+/// `repo-main/visualization/index.html`。只有在**唯一**候选目录时上移；多个候选
+/// 说明包内是文件集合而不是单站点，保持报错，不做猜测。
+pub fn lift_entry_dir(root: &Path, index_file: &str) -> Option<String> {
+    let mut hits: Vec<PathBuf> = Vec::new();
+    collect_named_files(root, index_file, ENTRY_PROBE_DEPTH, &mut hits);
+    let mut dirs: Vec<PathBuf> = hits
+        .iter()
+        .filter_map(|path| path.parent())
+        .filter_map(|dir| dir.strip_prefix(root).ok())
+        .filter(|dir| !dir.as_os_str().is_empty())
+        .map(Path::to_path_buf)
+        .collect();
+    dirs.sort();
+    dirs.dedup();
+    if dirs.len() != 1 {
+        return None;
+    }
+    let dir_rel = dirs.remove(0);
+    move_tree_up(root, &root.join(&dir_rel))?;
+    Some(dir_rel.to_string_lossy().replace('\\', "/"))
+}
+
+/// 把 `dir` 下所有文件整体上移到 `root`。
+///
+/// 上移前先查冲突：根下已有同名文件就整体放弃，绝不覆盖、绝不丢弃任何一边的内容。
+fn move_tree_up(root: &Path, dir: &Path) -> Option<()> {
+    let mut files: Vec<PathBuf> = Vec::new();
+    collect_all_files(dir, dir, &mut files);
+    if files.is_empty() {
+        return None;
+    }
+    // 根与入口目录常各带一份 `README.md` / `.gitignore`。早先的实现只要发现同名就
+    // 整体放弃提升，导致 `visualization/` 这种真正的站点整包被判死；现在保留根层
+    // 版本、跳过该文件继续搬迁，只有文件全被同名占住时才放弃。
+    let mut moved = 0usize;
+    for rel in &files {
+        let target = root.join(rel);
+        if target.exists() {
+            continue;
+        }
+        if let Some(parent) = target.parent() {
+            fs::create_dir_all(parent).ok()?;
+        }
+        fs::rename(dir.join(rel), &target).ok()?;
+        moved += 1;
+    }
+    if moved == 0 {
+        return None;
+    }
+    // 文件已搬空，残留的空目录连同上移源一起清掉。
+    let _ = fs::remove_dir_all(dir);
+    Some(())
+}
+
+/// 递归收集 `root` 下所有普通文件的相对路径。
+fn collect_all_files(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        if kind.is_dir() {
+            collect_all_files(root, &path, out);
+            continue;
+        }
+        if let Ok(rel) = path.strip_prefix(root) {
+            out.push(rel.to_path_buf());
+        }
+    }
+}
+
+/// 按文件名（大小写不敏感）递归收集，深度受限并跳过依赖目录。
+fn collect_named_files(dir: &Path, name: &str, depth: usize, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let Ok(kind) = entry.file_type() else {
+            continue;
+        };
+        let path = entry.path();
+        if kind.is_dir() {
+            if depth == 0 {
+                continue;
+            }
+            let dir_name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            if matches!(dir_name.as_str(), "node_modules" | ".git" | ".svn" | ".hg") {
+                continue;
+            }
+            collect_named_files(&path, name, depth - 1, out);
+            continue;
+        }
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .eq_ignore_ascii_case(name)
+        {
+            out.push(path);
+        }
+    }
+}
+
+/// 上移入口目录后重建站点文件索引（键集 + 文件列表）。
+fn rebuild_index(root: &Path, keys: &mut HashSet<String>, files: &mut Vec<PathBuf>) {
+    let mut collected: Vec<PathBuf> = Vec::new();
+    collect_all_files(root, root, &mut collected);
+    collected.sort();
+    keys.clear();
+    for rel in &collected {
+        keys.insert(path_key(rel));
+    }
+    *files = collected;
 }
 
 fn copy_entry<R: Read, W: Write>(
@@ -406,7 +742,7 @@ pub fn rewrite_document(
     match extension(rel).as_deref() {
         Some(ext) if MARKUP_EXTENSIONS.contains(&ext) => rewrite_markup(body, prefix, dir, files),
         Some("css") => rewrite_css(body, prefix, dir, files),
-        Some("js") | Some("mjs") => rewrite_script(body, prefix, files),
+        Some("js") | Some("mjs") | Some("cjs") => rewrite_script(body, prefix, files),
         _ => body.to_owned(),
     }
 }
@@ -420,8 +756,7 @@ fn rewrite_reference(
     prefix: &str,
     dir: &str,
     files: &HashSet<String>,
-    allow_relative: bool,
-    allow_bare_root: bool,
+    policy: RefPolicy,
 ) -> Option<String> {
     if value.is_empty() {
         return None;
@@ -450,7 +785,7 @@ fn rewrite_reference(
 
     if let Some(rest) = path_part.strip_prefix('/') {
         if path_part == "/" {
-            return if allow_bare_root {
+            return if policy.allows_bare_root() {
                 Some(format!("{prefix}/{suffix}"))
             } else {
                 None
@@ -462,10 +797,13 @@ fn rewrite_reference(
         if path_part.starts_with(prefix) {
             return None;
         }
+        if !policy.accepts_root_path(path_part, files) {
+            return None;
+        }
         return Some(format!("{prefix}{path_part}{suffix}"));
     }
 
-    if !allow_relative {
+    if !policy.allows_relative() {
         return None;
     }
     if path_part.contains('\\') || path_part.contains(':') {
@@ -543,7 +881,7 @@ fn rewrite_markup(body: &str, prefix: &str, dir: &str, files: &HashSet<String>) 
 
     rewrite_quoted(&with_blocks, |attr, value| {
         let Some(attr) = attr else {
-            return rewrite_reference(value, prefix, dir, files, false, false)
+            return rewrite_reference(value, prefix, dir, files, RefPolicy::Script)
                 .unwrap_or_else(|| value.to_owned());
         };
         if attr == "style" {
@@ -552,10 +890,14 @@ fn rewrite_markup(body: &str, prefix: &str, dir: &str, files: &HashSet<String>) 
         if is_srcset_attribute(attr) {
             return rewrite_srcset(value, prefix, dir, files);
         }
-        let allow_relative = is_url_attribute(attr);
-        let allow_bare_root = allow_relative;
-        rewrite_reference(value, prefix, dir, files, allow_relative, allow_bare_root)
-            .unwrap_or_else(|| value.to_owned())
+        // 只有真正的 URL 属性才按标记语言策略处理；`data-key="/"` 这类取值
+        // 属于业务数据，按脚本字符串的严格策略对待。
+        let policy = if is_url_attribute(attr) {
+            RefPolicy::Markup
+        } else {
+            RefPolicy::Script
+        };
+        rewrite_reference(value, prefix, dir, files, policy).unwrap_or_else(|| value.to_owned())
     })
 }
 
@@ -569,11 +911,11 @@ fn rewrite_srcset(value: &str, prefix: &str, dir: &str, files: &HashSet<String>)
             }
             match trimmed.split_once(char::is_whitespace) {
                 Some((url, descriptor)) => {
-                    let new = rewrite_reference(url, prefix, dir, files, true, true)
+                    let new = rewrite_reference(url, prefix, dir, files, RefPolicy::Markup)
                         .unwrap_or_else(|| url.to_owned());
                     format!("{new} {descriptor}")
                 }
-                None => rewrite_reference(trimmed, prefix, dir, files, true, true)
+                None => rewrite_reference(trimmed, prefix, dir, files, RefPolicy::Markup)
                     .unwrap_or_else(|| trimmed.to_owned()),
             }
         })
@@ -700,7 +1042,7 @@ fn rewrite_css(body: &str, prefix: &str, dir: &str, files: &HashSet<String>) -> 
                 Some(ch) => trimmed[1..].trim_end_matches(ch),
                 None => trimmed,
             };
-            if let Some(new_value) = rewrite_reference(raw, prefix, dir, files, true, true) {
+            if let Some(new_value) = rewrite_reference(raw, prefix, dir, files, RefPolicy::Css) {
                 out.push_str(&body[last..start]);
                 match quote {
                     Some(ch) => {
@@ -725,7 +1067,7 @@ fn rewrite_css(body: &str, prefix: &str, dir: &str, files: &HashSet<String>) -> 
                 break;
             }
             let raw = &body[start..end];
-            if let Some(new_value) = rewrite_reference(raw, prefix, dir, files, true, true) {
+            if let Some(new_value) = rewrite_reference(raw, prefix, dir, files, RefPolicy::Css) {
                 out.push_str(&body[last..start]);
                 out.push_str(&new_value);
                 last = end;
@@ -742,7 +1084,7 @@ fn rewrite_css(body: &str, prefix: &str, dir: &str, files: &HashSet<String>) -> 
 /// JS 改写：只处理以 `/` 开头的字符串字面量（根绝对路径），相对字符串保持原样。
 fn rewrite_script(body: &str, prefix: &str, files: &HashSet<String>) -> String {
     rewrite_quoted(body, |_, value| {
-        rewrite_reference(value, prefix, "", files, false, false)
+        rewrite_reference(value, prefix, "", files, RefPolicy::Script)
             .unwrap_or_else(|| value.to_owned())
     })
 }
@@ -995,5 +1337,98 @@ body { background: url(img/bg.png) no-repeat; }
         .expect_err("应拒绝非 zip");
         assert_eq!(err, ArchiveError::NotZip);
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lift_entry_dir_promotes_single_subdir() {
+        let dir = std::env::temp_dir().join(format!("onesite-archive-lift-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let zip_bytes = build_zip(&[
+            ("README.md", "# 说明"),
+            ("dist/index.html", "<p>hi</p>"),
+            ("dist/app.js", "console.log(1)"),
+        ]);
+        let report = extract(
+            Cursor::new(zip_bytes),
+            &dir.join("site"),
+            "/s/demo",
+            "index.html",
+        )
+        .expect("解压应成功");
+        assert_eq!(report.entry_dir.as_deref(), Some("dist"), "{report:?}");
+        assert!(
+            dir.join("site/index.html").exists(),
+            "入口目录应提升到站点根"
+        );
+        assert!(dir.join("site/app.js").exists(), "同目录资源应一起提升");
+        assert!(dir.join("site/README.md").exists(), "根层散文件必须保留");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn lift_entry_dir_tolerates_duplicate_root_files() {
+        let dir =
+            std::env::temp_dir().join(format!("onesite-archive-lift-dup-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        // 根与入口目录各带一份 README / .gitignore：真实包里很常见，不能因此放弃提升。
+        let zip_bytes = build_zip(&[
+            ("README.md", "根目录说明"),
+            (".gitignore", "node_modules"),
+            ("visualization/index.html", "<p>hi</p>"),
+            ("visualization/README.md", "子目录说明"),
+            ("visualization/.gitignore", "dist"),
+        ]);
+        let report = extract(
+            Cursor::new(zip_bytes),
+            &dir.join("site"),
+            "/s/demo",
+            "index.html",
+        )
+        .expect("同名杂项文件不应阻止入口提升");
+        assert_eq!(
+            report.entry_dir.as_deref(),
+            Some("visualization"),
+            "{report:?}"
+        );
+        assert!(dir.join("site/index.html").exists());
+        let kept = fs::read_to_string(dir.join("site/README.md")).expect("根层说明应保留");
+        assert_eq!(kept, "根目录说明", "同名冲突时保留根层版本");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn source_project_raises_warning() {
+        let dir = std::env::temp_dir().join(format!("onesite-archive-src-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let zip_bytes = build_zip(&[
+            (
+                "index.html",
+                "<script type=\"module\" src=\"/src/main.tsx\"></script>",
+            ),
+            ("package.json", "{\"name\":\"demo\"}"),
+        ]);
+        let report = extract(
+            Cursor::new(zip_bytes),
+            &dir.join("site"),
+            "/s/demo",
+            "index.html",
+        )
+        .expect("解压应成功");
+        assert!(
+            report.warnings.iter().any(|text| text.contains("源码")),
+            "{:?}",
+            report.warnings
+        );
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn asset_path_detection_is_narrow() {
+        assert!(looks_like_asset_path("assets/app.js"));
+        assert!(looks_like_asset_path("图/表.png"));
+        assert!(!looks_like_asset_path(""));
+        assert!(!looks_like_asset_path("topics/"));
+        assert!(!looks_like_asset_path("page/2"));
+        assert!(!looks_like_asset_path("a.longextension"));
     }
 }

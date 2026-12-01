@@ -15,6 +15,7 @@ tower-http = { version = "0.6", features = ["compression-gzip", "compression-br"
 httpdate = "1"
 axum = { version = "0.8.9", features = ["multipart"] }
 onesite-core = { path = "../onesite-core" }
+pinyin = { version = "0.11", default-features = false, features = ["plain"] }
 rand = "0.8"
 rusqlite = { version = "0.40.2", features = ["bundled", "backup"] }
 rust-embed = "8.14.0"

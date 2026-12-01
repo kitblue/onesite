@@ -114,7 +114,10 @@ impl ImportJobs {
 
     /// 查询作业状态。
     pub fn get(&self, job_id: &str) -> Option<ImportJobState> {
-        self.inner.lock().ok().and_then(|map| map.get(job_id).cloned())
+        self.inner
+            .lock()
+            .ok()
+            .and_then(|map| map.get(job_id).cloned())
     }
 }
 
@@ -126,6 +129,8 @@ pub struct AppState {
     pub sessions: Arc<SessionStore>,
     /// 解析后的站点 / 导入包目录缓存（设置改动后置空重算）。
     dirs: Arc<Mutex<Option<crate::paths::SiteDirs>>>,
+    /// 解析后的备份目录缓存（设置改动后置空重算）。
+    backup_dir: Arc<Mutex<Option<std::path::PathBuf>>>,
     /// 进程启动时刻，用于 `/healthz` 暴露运行时长。
     started_at: Instant,
     /// 后台导入作业表。
@@ -139,6 +144,7 @@ impl AppState {
             config: Arc::new(config),
             sessions: Arc::new(SessionStore::new()),
             dirs: Arc::new(Mutex::new(None)),
+            backup_dir: Arc::new(Mutex::new(None)),
             started_at: Instant::now(),
             imports: ImportJobs::new(),
         }
@@ -156,9 +162,24 @@ impl AppState {
         }
     }
 
+    /// 读取缓存的备份目录。
+    pub fn cached_backup_dir(&self) -> Option<std::path::PathBuf> {
+        self.backup_dir.lock().ok().and_then(|slot| slot.clone())
+    }
+
+    /// 写入解析后的备份目录。
+    pub fn cache_backup_dir(&self, dir: std::path::PathBuf) {
+        if let Ok(mut slot) = self.backup_dir.lock() {
+            *slot = Some(dir);
+        }
+    }
+
     /// 让目录缓存失效（设置项变更后调用）。
     pub fn invalidate_dirs(&self) {
         if let Ok(mut slot) = self.dirs.lock() {
+            *slot = None;
+        }
+        if let Ok(mut slot) = self.backup_dir.lock() {
             *slot = None;
         }
     }

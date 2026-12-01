@@ -755,7 +755,7 @@ checksum = "9f7c3e4beb33f85d45ae3e3a1792185706c8e16d043238c593331cc7cd313b50"
 
 [[package]]
 name = "onesite-core"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "argon2",
  "rand",
@@ -769,12 +769,13 @@ dependencies = [
 
 [[package]]
 name = "onesite-server"
-version = "0.1.5"
+version = "0.1.6"
 dependencies = [
  "axum",
  "http-body-util",
  "httpdate",
  "onesite-core",
+ "pinyin",
  "rand",
  "rusqlite",
  "rust-embed",
@@ -814,6 +815,12 @@ name = "pin-project-lite"
 version = "0.2.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a89322df9ebe1c1578d689c92318e070967d1042b512afbe49518723f4e6d5cd"
+
+[[package]]
+name = "pinyin"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e225f595052d9c46045755be4b8d7950b6d9f3c33e0c0b74ba58f11bbfa8c64b"
 
 [[package]]
 name = "pkg-config"

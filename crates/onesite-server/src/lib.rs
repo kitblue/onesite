@@ -11,7 +11,10 @@ pub mod cli;
 pub mod error;
 pub mod hosting;
 pub mod logging;
+pub mod naming;
 pub mod paths;
+pub mod recognition;
+pub mod siteinfo;
 pub mod state;
 pub mod store;
 pub mod tech;
@@ -117,7 +120,34 @@ pub async fn init(config: &Config) -> Result<(AppState, InitReport), CoreError> 
         schema_version,
         legacy_import,
     };
-    Ok((AppState::new(db, config.clone()), report))
+    let state = AppState::new(db, config.clone());
+
+    // 升级后按新规则重扫既有站点：识别能力变强了，但站点目录没变，
+    // 旧结论（尤其是「不支持」）必须靠这次重扫才能刷新。整体放后台，不拖慢启动。
+    let refresh_state = state.clone();
+    tokio::spawn(async move {
+        match recognition::refresh(&refresh_state).await {
+            Ok(result) if result.skipped => {
+                info!(
+                    version = siteinfo::RULES_VERSION,
+                    "识别规则版本未变，跳过站点重识别"
+                );
+            }
+            Ok(result) => {
+                info!(
+                    version = siteinfo::RULES_VERSION,
+                    scanned = result.scanned,
+                    changed = result.changed.len(),
+                    upgraded = result.upgraded.len(),
+                    upgraded_sites = %result.upgraded.join(", "),
+                    "升级后已完成站点重识别"
+                );
+            }
+            Err(err) => warn!(error = %err, "升级后站点重识别失败，将在下次启动重试"),
+        }
+    });
+
+    Ok((state, report))
 }
 
 /// 一次性迁移入口（`--import-legacy`）：打开数据库、补齐 schema、导入后返回报告，不启动服务。

@@ -63,15 +63,8 @@
     {
       id: 'hosting',
       title: '站点托管',
-      desc: '托管静态站点时的默认行为。',
+      desc: '托管静态站点时的默认行为。数据目录与备份目录在「数据目录」页统一设置。',
       fields: [
-        {
-          key: 'hosting.data_root',
-          label: '站点数据目录',
-          kind: 'text',
-          placeholder: '/vol1/@appshare/OneSite',
-          hint: '上传的 zip 直接解压到该目录下的 sites/，原始包落 zips/。填绝对路径；留空则沿用打包默认目录（@appshare/OneSite）'
-        },
         { key: 'hosting.index_file', label: '默认首页文件', kind: 'text', placeholder: 'index.html' },
         {
           key: 'hosting.spa_fallback',

@@ -5,6 +5,8 @@
 
 use std::path::{Component, Path, PathBuf};
 
+use crate::archive::looks_like_asset_path;
+
 /// 单个托管文件的大小上限（32 MiB），防止误放大文件拖垮内存。
 pub const MAX_FILE_SIZE: u64 = 32 * 1024 * 1024;
 
@@ -44,10 +46,18 @@ pub fn content_type_for(path: &Path) -> &'static str {
     match ext.as_str() {
         "html" | "htm" => "text/html; charset=utf-8",
         "css" => "text/css; charset=utf-8",
-        "js" | "mjs" => "text/javascript; charset=utf-8",
+        "js" | "mjs" | "cjs" => "text/javascript; charset=utf-8",
         "json" => "application/json; charset=utf-8",
+        "jsonc" => "application/json; charset=utf-8",
+        // 地图 / 数据可视化站点的主力数据格式，给正确类型省去前端猜。
+        "geojson" => "application/geo+json",
+        "topojson" => "application/topo+json",
         "map" => "application/json; charset=utf-8",
         "txt" => "text/plain; charset=utf-8",
+        // 源码、脚本、锁文件按纯文本提供：可读但绝不被浏览器当脚本执行。
+        "ts" | "tsx" | "jsx" | "py" | "sh" | "ps1" | "bat" | "ipynb" | "lock" | "sample" => {
+            "text/plain; charset=utf-8"
+        }
         "xml" => "application/xml; charset=utf-8",
         "svg" => "image/svg+xml",
         "png" => "image/png",
@@ -71,9 +81,7 @@ pub fn content_type_for(path: &Path) -> &'static str {
         "wasm" => "application/wasm",
         "zip" => "application/zip",
         // H5 游戏 / 3D 站点常见资源：Unity WebGL、Godot、Cocos、three.js 等
-        "data" | "mem" | "pck" | "unityweb" | "bin" | "drc" | "basis" => {
-            "application/octet-stream"
-        }
+        "data" | "mem" | "pck" | "unityweb" | "bin" | "drc" | "basis" => "application/octet-stream",
         "glb" => "model/gltf-binary",
         "gltf" => "model/gltf+json",
         "ktx2" => "image/ktx2",
@@ -100,6 +108,24 @@ pub fn content_type_for(path: &Path) -> &'static str {
         "glsl" | "vert" | "frag" | "wgsl" => "text/plain; charset=utf-8",
         "usdz" => "model/vnd.usdz+zip",
         "proto" => "text/plain; charset=utf-8",
+        // 数据可视化静态站：MapLibre / deck.gl / DuckDB-WASM / 浏览器内推理模型
+        "pmtiles" => "application/octet-stream",
+        "pbf" => "application/x-protobuf",
+        "parquet" => "application/vnd.apache.parquet",
+        "arrow" | "feather" => "application/vnd.apache.arrow.file",
+        "duckdb" | "onnx" | "tflite" | "safetensors" | "gguf" => "application/octet-stream",
+        "jsonl" | "ndjson" => "application/x-ndjson",
+        // 游戏 / 3D 资源：纹理、模型、预压缩流、字幕
+        "dds" => "image/vnd-ms.dds",
+        "ktx" => "image/ktx",
+        "tga" => "image/x-tga",
+        "stl" => "model/stl",
+        "obj" => "text/plain; charset=utf-8",
+        "fbx" | "ply" => "application/octet-stream",
+        "br" | "gz" | "zst" | "lz4" => "application/octet-stream",
+        "srt" | "lrc" | "ass" | "ssa" => "text/plain; charset=utf-8",
+        "mov" => "video/quicktime",
+        "m4v" => "video/x-m4v",
         _ => "application/octet-stream",
     }
 }
@@ -285,6 +311,33 @@ pub fn parse_range(header: &str, len: u64) -> Option<(u64, u64)> {
 /// * `/api/...` 属于平台接口，保留，避免站点内部改写后打到错误位置；
 /// * 已经带前缀的引用不重复改写。
 pub fn rewrite_paths(body: &str, prefix: &str) -> String {
+    rewrite_paths_typed(body, prefix, RewriteKind::Markup)
+}
+
+/// 引用的载体类型：同一段路径在 HTML、CSS、JS 里的可信度并不相同。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RewriteKind {
+    /// HTML / SVG 属性：`href="/"`、`src="/img/a.png"` 都是真实站点路径。
+    Markup,
+    /// CSS：`url(/x)` 里的根路径就是资源路径。
+    Css,
+    /// JS 字符串：裸 `"/"` 多半是分隔符或路由键（`path.split("/")`、`case "/"`）。
+    Script,
+}
+
+impl RewriteKind {
+    /// 按文件路径推断载体类型。
+    pub fn for_path(path: &Path) -> Self {
+        match content_type_for(path) {
+            value if value.starts_with("text/css") => Self::Css,
+            value if value.starts_with("text/javascript") => Self::Script,
+            _ => Self::Markup,
+        }
+    }
+}
+
+/// 带载体类型的改写入口：托管响应按真实文件类型选择策略。
+pub fn rewrite_paths_typed(body: &str, prefix: &str, kind: RewriteKind) -> String {
     let prefix = prefix.trim_end_matches('/');
     let bytes = body.as_bytes();
     let mut out = String::with_capacity(body.len() + 32);
@@ -305,7 +358,7 @@ pub fn rewrite_paths(body: &str, prefix: &str) -> String {
                 break;
             }
             out.push(quote as char);
-            out.push_str(&rewrite_value(&body[i + 1..end], prefix));
+            out.push_str(&rewrite_value(&body[i + 1..end], prefix, kind));
             out.push(quote as char);
             i = end + 1;
             continue;
@@ -335,7 +388,7 @@ pub fn rewrite_paths(body: &str, prefix: &str) -> String {
                 {
                     value_end += 1;
                 }
-                out.push_str(&rewrite_value(&body[value_start..value_end], prefix));
+                out.push_str(&rewrite_value(&body[value_start..value_end], prefix, kind));
                 i = value_end;
             } else {
                 i = value_start;
@@ -365,7 +418,7 @@ fn utf8_width(byte: u8) -> usize {
     }
 }
 
-fn rewrite_value(value: &str, prefix: &str) -> String {
+fn rewrite_value(value: &str, prefix: &str, kind: RewriteKind) -> String {
     if !value.starts_with('/') {
         return value.to_owned();
     }
@@ -381,7 +434,69 @@ fn rewrite_value(value: &str, prefix: &str) -> String {
     if value.contains("..") {
         return value.to_owned();
     }
+    if value.contains(' ') {
+        return value.to_owned();
+    }
+    // 脚本里的 `"/"`、`"/docs/"` 是字符串处理逻辑而不是资源地址，改写会改坏功能；
+    // 只有带资源扩展名的路径才按资源引用看待。
+    if kind == RewriteKind::Script
+        && (value == "/" || value.ends_with('/') || !looks_like_asset_path(&value[1..]))
+    {
+        return value.to_owned();
+    }
     format!("{prefix}{value}")
+}
+
+/// 按资源类型给出缓存策略：站点是可整体更新的，所以只给「不会随内容迭代频繁变化」的
+/// 二进制资源长缓存，文档与数据一律 `no-cache`（靠 ETag / Last-Modified 走协商缓存）。
+pub fn cache_control_for(content_type: &str) -> &'static str {
+    if content_type.starts_with("text/html")
+        || content_type.starts_with("application/json")
+        || content_type.starts_with("application/manifest+json")
+        || content_type.starts_with("application/xml")
+        || content_type.starts_with("application/yaml")
+        || content_type.starts_with("application/toml")
+        || content_type.starts_with("text/plain")
+        || content_type.starts_with("text/vtt")
+        || content_type.starts_with("text/xml")
+    {
+        return "no-cache";
+    }
+    if content_type.starts_with("text/javascript")
+        || content_type.starts_with("text/css")
+        || content_type == "application/wasm"
+        || content_type == "application/octet-stream"
+    {
+        return "public, max-age=3600";
+    }
+    "public, max-age=604800"
+}
+
+/// 运行时二次拦截敏感路径：即使压缩包里夹带了版本库、私钥、环境变量文件，
+/// 也不对外分发（解压阶段已经跳过，这里再兜一层）。
+pub fn is_blocked_relative(relative: &Path) -> bool {
+    relative.components().any(|component| match component {
+        Component::Normal(segment) => segment
+            .to_str()
+            .map(|segment| {
+                let lower = segment.to_ascii_lowercase();
+                lower == ".git"
+                    || lower == ".svn"
+                    || lower == ".hg"
+                    || lower == ".env"
+                    || lower.starts_with(".env.")
+                    || lower == ".htaccess"
+                    || lower == ".htpasswd"
+                    || lower == ".user.ini"
+                    || lower == "web.config"
+                    || lower == "id_rsa"
+                    || lower == "id_ed25519"
+                    || lower.ends_with(".pem")
+                    || lower.ends_with(".key")
+            })
+            .unwrap_or(false),
+        _ => false,
+    })
 }
 
 #[cfg(test)]
@@ -521,56 +636,22 @@ mod tests {
         assert!(out.contains("中文说明"));
         assert!(out.contains(r#"src="/s/demo/图/标.png""#));
     }
-}
-
-/// 按资源类型给出缓存策略：站点是可整体更新的，所以只给「不会随内容迭代频繁变化」的
-/// 二进制资源长缓存，文档与数据一律 `no-cache`（靠 ETag / Last-Modified 走协商缓存）。
-pub fn cache_control_for(content_type: &str) -> &'static str {
-    if content_type.starts_with("text/html")
-        || content_type.starts_with("application/json")
-        || content_type.starts_with("application/manifest+json")
-        || content_type.starts_with("application/xml")
-        || content_type.starts_with("application/yaml")
-        || content_type.starts_with("application/toml")
-        || content_type.starts_with("text/plain")
-        || content_type.starts_with("text/vtt")
-        || content_type.starts_with("text/xml")
-    {
-        return "no-cache";
+    #[test]
+    fn script_kind_keeps_routes_and_rewrites_assets() {
+        let js = r#"const a="/assets/app.js"; const b="/"; const c="/topics/"; const d="/a b.png"; const e="/page/2";"#;
+        let out = rewrite_paths_typed(js, "/s/demo", RewriteKind::Script);
+        assert!(out.contains(r#""/s/demo/assets/app.js""#), "{out}");
+        assert!(out.contains(r#""/""#), "{out}");
+        assert!(out.contains(r#""/topics/""#), "{out}");
+        assert!(out.contains(r#""/a b.png""#), "{out}");
+        assert!(out.contains(r#""/page/2""#), "{out}");
     }
-    if content_type.starts_with("text/javascript")
-        || content_type.starts_with("text/css")
-        || content_type == "application/wasm"
-        || content_type == "application/octet-stream"
-    {
-        return "public, max-age=3600";
-    }
-    "public, max-age=604800"
-}
 
-/// 运行时二次拦截敏感路径：即使压缩包里夹带了版本库、私钥、环境变量文件，
-/// 也不对外分发（解压阶段已经跳过，这里再兜一层）。
-pub fn is_blocked_relative(relative: &Path) -> bool {
-    relative.components().any(|component| match component {
-        Component::Normal(segment) => segment
-            .to_str()
-            .map(|segment| {
-                let lower = segment.to_ascii_lowercase();
-                lower == ".git"
-                    || lower == ".svn"
-                    || lower == ".hg"
-                    || lower == ".env"
-                    || lower.starts_with(".env.")
-                    || lower == ".htaccess"
-                    || lower == ".htpasswd"
-                    || lower == ".user.ini"
-                    || lower == "web.config"
-                    || lower == "id_rsa"
-                    || lower == "id_ed25519"
-                    || lower.ends_with(".pem")
-                    || lower.ends_with(".key")
-            })
-            .unwrap_or(false),
-        _ => false,
-    })
+    #[test]
+    fn markup_kind_still_rewrites_bare_root() {
+        let html = r#"<a href="/">home</a><img src="/img/a.png">"#;
+        let out = rewrite_paths_typed(html, "/s/demo", RewriteKind::Markup);
+        assert!(out.contains(r#"href="/s/demo/""#), "{out}");
+        assert!(out.contains(r#"src="/s/demo/img/a.png""#), "{out}");
+    }
 }

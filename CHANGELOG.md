@@ -13,6 +13,24 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.6] - 2026-12-02
+### 新增
+- 数据目录与备份目录改为可设置项：均支持 `${VOL}`、`${APPSHARE}` 变量，默认 `${APPSHARE}/OneSite` 与 `${APPSHARE}/backups`；默认数据卷自动探测（不再写死 vol1），保存后即时生效，可一键恢复默认。
+- 站点列表新增「性质 / 运行 / 支持」三列：识别站点形态（静态 / 多页 / SPA / 框架）、资源包类型（前端框架产物、游戏引擎、文档站、数据可视化等），并给出支持程度（支持 / 部分支持 / 不支持）与处置提示；Streamlit、Dash、Shiny 等依赖服务端运行时的包标为部分支持。
+- 升级后自动重新识别既有站点：识别规则版本变化时，启动后台重扫全部站点，刷新支持程度、清空过期的技术指纹缓存，并把结论变化的站点写入审计日志；规则版本未变则直接跳过，重复启动不会重复扫盘。
+- zip 建站自动命名：优先取源码工程名 / manifest / 包内标题，中英混排取英文部分，纯中文转拼音，重名自动追加序号。
+- 压缩包内唯一入口目录自动提升，建站出来即根路径可访问；同名杂项冲突时保留根层文件继续搬迁。
+- 上传限制放宽到单文件 256MB、总量 2GB，并扩充 MIME（pmtiles/pbf/parquet/arrow/duckdb/onnx/tflite/gguf/jsonl/3D 模型/压缩包/字幕等）。
+- 导入未构建的源码工程（Vite 等）时给出明确提示，避免上传后只看到空白页。
+
+### 变更
+- 路径改写按资源类型分治（HTML / CSS / JS）：JS 只改写资源字符串，不再误伤 `"/"`、`split("/")` 等语言结构。
+- 前台门户精简：站点卡片只保留图标、名称与简介，去掉技术标签、域名与详情抽屉。
+- 技术指纹扩充：新增 Cocos、LayaAir、Phaser、Babylon、PlayCanvas、Godot、Unity、Ren'Py、Streamlit 等框架与 PMTiles、deck.gl、DuckDB-WASM、ONNX Runtime Web 等库的识别。
+
+### 修复
+- 后台「服务器目录」导入框的占位文案不再被当作模板表达式解析，类型检查恢复通过。
+
 ## [0.1.5] - 2026-11-28
 ### 新增
 - 静态站响应头补齐 Web 服务器语义：新增 CORS（ACAO/ACAM/ACAH/ACEH/Max-Age 与 CORP）、OPTIONS 预检 204，跨域站点与带 Range 的预检不再被浏览器拦截。

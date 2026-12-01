@@ -120,7 +120,36 @@ pub async fn list(
     .normalize()?;
 
     let page = sites::list(&state.db, filter, pagination).await?;
-    Ok(json_ok(page))
+    // 列表页要展示「性质 / 运行 / 支持情况」，这里对当前页站点做一次有界目录探测。
+    let dirs = crate::paths::resolve(&state).await;
+    let index_file = index_file(&state).await;
+    let mut value = serde_json::to_value(&page)
+        .map_err(|err| ApiError::internal(format!("序列化站点列表失败：{err}")))?;
+    if let Some(items) = value.get_mut("items").and_then(|item| item.as_array_mut()) {
+        for item in items.iter_mut() {
+            let slug = item
+                .get("slug")
+                .and_then(|slug| slug.as_str())
+                .unwrap_or_default()
+                .to_owned();
+            let info = crate::siteinfo::probe(&dirs.sites_dir, &slug, &index_file);
+            if let Some(obj) = item.as_object_mut() {
+                obj.insert("site_info".to_owned(), info.to_json());
+            }
+        }
+    }
+    Ok(json_ok(value))
+}
+
+/// 读取「默认文档」设置，探测入口文件时与托管逻辑保持一致。
+async fn index_file(state: &AppState) -> String {
+    let flat = crate::store::settings::load(&state.db)
+        .await
+        .unwrap_or_default();
+    flat.get(crate::paths::INDEX_FILE_KEY)
+        .map(|value| value.trim().to_owned())
+        .filter(|value| !value.is_empty())
+        .unwrap_or_else(|| "index.html".to_owned())
 }
 
 /// `GET /api/sites/{id}`

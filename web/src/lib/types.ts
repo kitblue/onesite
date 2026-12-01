@@ -36,6 +36,29 @@ export interface Site {
   updated_at: number;
   /** 技术指纹：导入/详情接口顺带探测，门户接口只返回缓存过的。 */
   tech?: TechTag[];
+  /** 站点性质与运行状态：后台列表接口按站点目录实时探测。 */
+  site_info?: SiteInfo;
+}
+
+/** 站点性质 / 运行方式 / 支持情况（后端 siteinfo 模块输出）。 */
+export interface SiteInfo {
+  /** external / missing / empty / no_entry / nested_entry / source / static_multi / spa / framework */
+  kind: string;
+  kind_label: string;
+  /** static / spa / framework / unsupported / none */
+  runtime: string;
+  runtime_label: string;
+  /** ok / partial / unsupported */
+  support: string;
+  support_label: string;
+  /** 一句话说明（缺失原因、构建建议等）。 */
+  detail: string;
+  /** 识别到的资源包类型标识，无则为空串。 */
+  pack: string;
+  pack_label: string;
+  entry: string | null;
+  files: number;
+  bytes: number;
 }
 
 /** 一条技术特征，由后端扫描站点目录得出。 */

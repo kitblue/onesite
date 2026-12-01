@@ -102,4 +102,3 @@ pub async fn list(db: &Db, pagination: Pagination) -> Result<Page<AuditLog>, Cor
     })
     .await
 }
-

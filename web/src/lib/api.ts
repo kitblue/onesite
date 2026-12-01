@@ -182,6 +182,12 @@ export interface SiteImportReport {
   rewritten: number;
   skipped_count: number;
   skipped: string[];
+  /** 入口文件原本所在的子目录名；已自动提升到站点根时为该子目录。 */
+  entry_dir?: string | null;
+  /** 站点名称识别来源：filename / title / manifest / readme / package。 */
+  name_source?: string;
+  /** 导入期发现的结构问题提示（源码工程未构建等），可能为空。 */
+  warnings?: string[];
 }
 
 export interface SiteImportResult {
@@ -201,8 +207,25 @@ export interface StoragePaths {
   data_root: string;
   /** 取值来源：settings（后台设置）/ default（打包默认）。 */
   data_root_source: 'settings' | 'default';
+  /** 当前生效的数据目录表达式（支持 ${VOL} / ${APPSHARE}）。 */
+  data_root_expression: string;
+  /** 用户填写的原始值，空串表示沿用默认表达式。 */
+  data_root_value: string;
+  data_root_is_default: boolean;
   sites_dir: string;
   zips_dir: string;
+  /** 实际生效的备份目录。 */
+  backup_dir: string;
+  backup_expression: string;
+  backup_value: string;
+  backup_is_default: boolean;
+  /** 自动识别到的存储卷（如 /vol1）。 */
+  vol: string | null;
+  vol_detected: boolean;
+  /** 机器上探测到的所有卷。 */
+  volumes: string[];
+  /** 可用变量说明。 */
+  variables: { name: string; desc: string }[];
   notes: string[];
 }
 

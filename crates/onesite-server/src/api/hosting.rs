@@ -16,8 +16,9 @@ use tokio_util::io::ReaderStream;
 use onesite_core::validate;
 
 use crate::hosting::{
-    content_type_for, etag_matches, file_etag, needs_rewrite, parse_range, percent_decode,
-    cache_control_for, is_blocked_relative, resolve_file, rewrite_paths, HostingError,
+    cache_control_for, content_type_for, etag_matches, file_etag, is_blocked_relative,
+    needs_rewrite, parse_range, percent_decode, resolve_file, rewrite_paths_typed, HostingError,
+    RewriteKind,
 };
 use crate::state::AppState;
 use crate::store::{settings, sites};
@@ -78,7 +79,9 @@ impl Prepared {
     async fn slice(&self, start: u64, length: u64) -> Result<Body, HostingError> {
         match self {
             Prepared::Inline { bytes, .. } => {
-                let begin = usize::try_from(start).unwrap_or(usize::MAX).min(bytes.len());
+                let begin = usize::try_from(start)
+                    .unwrap_or(usize::MAX)
+                    .min(bytes.len());
                 let want = usize::try_from(length).unwrap_or(usize::MAX);
                 let end = begin.saturating_add(want).min(bytes.len());
                 Ok(Body::from(bytes[begin..end].to_vec()))
@@ -109,7 +112,9 @@ fn prepare(root: &StdPath, relative: &StdPath, index_file: &str) -> Result<Prepa
         let bytes = std::fs::read(&path).map_err(|err| HostingError::Io(err.to_string()))?;
         let prefix = format!("/s/{}", root_slug(root).unwrap_or_default());
         let bytes = match std::str::from_utf8(&bytes) {
-            Ok(text) => rewrite_paths(text, &prefix).into_bytes(),
+            Ok(text) => {
+                rewrite_paths_typed(text, &prefix, RewriteKind::for_path(&path)).into_bytes()
+            }
             Err(_) => bytes,
         };
         return Ok(Prepared::Inline {
@@ -234,7 +239,6 @@ async fn serve(state: &AppState, headers: &HeaderMap, slug: String, rest: String
         return not_found();
     }
 
-
     let index_file_clone = index_file.clone();
     let relative_clone = relative.clone();
     let root_clone = root.clone();
@@ -303,7 +307,9 @@ async fn respond(headers: &HeaderMap, prepared: Prepared, isolation: bool) -> Re
     );
     response_headers.insert(
         header::ACCESS_CONTROL_EXPOSE_HEADERS,
-        HeaderValue::from_static("Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified"),
+        HeaderValue::from_static(
+            "Content-Length, Content-Range, Accept-Ranges, ETag, Last-Modified",
+        ),
     );
     response_headers.insert(
         header::ACCESS_CONTROL_MAX_AGE,

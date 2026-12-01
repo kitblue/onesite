@@ -13,12 +13,12 @@ pub mod sites_upload;
 pub mod storage;
 pub mod users;
 
-use tower_http::compression::CompressionLayer;
 use axum::extract::DefaultBodyLimit;
 use axum::http::HeaderMap;
 use axum::middleware;
 use axum::routing::{delete, get, patch, post, put};
 use axum::Router;
+use tower_http::compression::CompressionLayer;
 
 use crate::assets;
 use crate::auth;
@@ -59,10 +59,7 @@ pub fn router(state: AppState) -> Router {
             // 固定上限会让超大包在建站前就被框架直接断开，前端只看到“网络异常”。
             post(sites_upload::import_zip).layer(DefaultBodyLimit::disable()),
         )
-        .route(
-            "/api/sites/import-path",
-            post(sites_upload::import_path),
-        )
+        .route("/api/sites/import-path", post(sites_upload::import_path))
         // 分片上传：整包走一条连接容易被反代/浏览器中断，切成 4MB 分片逐块提交。
         .route("/api/sites/import/init", post(sites_upload::chunk_init))
         .route(
@@ -78,7 +75,10 @@ pub fn router(state: AppState) -> Router {
             delete(sites_upload::chunk_abort),
         )
         // 解压与建站走后台作业，这里按 job_id 取最终结果。
-        .route("/api/sites/import/jobs/{job_id}", get(sites_upload::chunk_job))
+        .route(
+            "/api/sites/import/jobs/{job_id}",
+            get(sites_upload::chunk_job),
+        )
         .route(
             "/api/sites/{id}",
             get(sites::detail).put(sites::update).delete(sites::delete),

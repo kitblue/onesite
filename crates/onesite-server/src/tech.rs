@@ -261,6 +261,23 @@ const FRAMEWORKS: &[(&str, &str)] = &[
     ("angular", "Angular"),
     ("lit", "Lit"),
     ("stimulus", "Stimulus"),
+    // H5 游戏引擎与浏览器内应用框架：这类包往往没有显式框架依赖，只能靠引擎特征词命中。
+    ("cocos", "Cocos Creator"),
+    ("egret", "Egret"),
+    ("laya", "LayaAir"),
+    ("phaser", "Phaser"),
+    ("pixi", "PixiJS"),
+    ("babylon", "Babylon.js"),
+    ("playcanvas", "PlayCanvas"),
+    ("godot", "Godot"),
+    ("unityloader", "Unity WebGL"),
+    ("renpy", "Ren'Py"),
+    ("rpg_core", "RPG Maker"),
+    ("emulatorjs", "EmulatorJS"),
+    ("ruffle", "Ruffle"),
+    ("streamlit", "Streamlit"),
+    ("dash_renderer", "Dash"),
+    ("pyodide", "Pyodide"),
 ];
 
 /// 页面里常见的可视化/工具库，地图站、历史图谱站基本都会用到其中之一。
@@ -287,6 +304,23 @@ const LIBRARIES: &[(&str, &str)] = &[
     ("marked", "Marked"),
     ("katex", "KaTeX"),
     ("mathjax", "MathJax"),
+    // 3D / 游戏 / 数据可视化 / 多媒体运行时：静态资源包里高频出现。
+    ("babylon", "Babylon.js"),
+    ("playcanvas", "PlayCanvas"),
+    ("pmtiles", "PMTiles"),
+    ("deck.gl", "deck.gl"),
+    ("duckdb", "DuckDB-WASM"),
+    ("onnxruntime", "ONNX Runtime Web"),
+    ("transformers", "Transformers.js"),
+    ("tensorflow", "TensorFlow.js"),
+    ("pdf.worker", "PDF.js"),
+    ("reveal.js", "reveal.js"),
+    ("hls.js", "hls.js"),
+    ("howler", "Howler.js"),
+    ("mermaid", "Mermaid"),
+    ("lodash", "Lodash"),
+    ("font-awesome", "Font Awesome"),
+    ("anime.js", "anime.js"),
 ];
 
 /// 数据库关键字：配置片段里出现即认定（顺序有讲究，mysql 先于 sql 之类不存在的重叠）。
@@ -375,7 +409,11 @@ fn detect_frameworks(scan: &Scan, tags: &mut Vec<TechTag>) {
     if deps.contains("\"vite\"") {
         tags.push(TechTag::new("build", "Vite", "package.json 依赖 vite"));
     } else if deps.contains("\"webpack\"") {
-        tags.push(TechTag::new("build", "webpack", "package.json 依赖 webpack"));
+        tags.push(TechTag::new(
+            "build",
+            "webpack",
+            "package.json 依赖 webpack",
+        ));
     } else if deps.contains("\"parcel\"") {
         tags.push(TechTag::new("build", "Parcel", "package.json 依赖 parcel"));
     } else if deps.contains("\"rollup\"") {
@@ -386,7 +424,8 @@ fn detect_frameworks(scan: &Scan, tags: &mut Vec<TechTag>) {
     let hashed = scan
         .files
         .keys()
-        .find(|path| is_hashed_asset(path)).cloned();
+        .find(|path| is_hashed_asset(path))
+        .cloned();
     if let Some(path) = hashed {
         tags.push(TechTag::new(
             "build",
@@ -500,7 +539,11 @@ fn detect_database(scan: &Scan, tags: &mut Vec<TechTag>) {
 fn detect_standard(scan: &Scan, tags: &mut Vec<TechTag>) {
     let html = scan.index_html.to_lowercase();
     if html.contains("<!doctype html") {
-        tags.push(TechTag::new("standard", "HTML5", "index.html 声明 HTML5 doctype"));
+        tags.push(TechTag::new(
+            "standard",
+            "HTML5",
+            "index.html 声明 HTML5 doctype",
+        ));
     }
     if html.contains("name=\"viewport\"") || html.contains("name='viewport'") {
         tags.push(TechTag::new(
@@ -531,7 +574,11 @@ fn detect_standard(scan: &Scan, tags: &mut Vec<TechTag>) {
     // 页面类型：单页应用 / 多页静态 / 单文件
     let html_count = scan.html_files.len();
     if html_count <= 1 && !scan.index_html.is_empty() {
-        let kind = if scan.files.len() > 1 { "单页应用（SPA）" } else { "单文件页面" };
+        let kind = if scan.files.len() > 1 {
+            "单页应用（SPA）"
+        } else {
+            "单文件页面"
+        };
         tags.push(TechTag::new(
             "kind",
             kind,
@@ -599,6 +646,19 @@ fn read_cache(db: &Db, site_id: i64) -> Option<(String, Vec<TechTag>)> {
     Some((digest, tags))
 }
 
+/// 清空全部技术指纹缓存，返回删除条数。
+///
+/// 识别规则版本变化后旧结论一律过期（见 [`crate::recognition`]），
+/// 清掉后由后台按需重扫，避免展示过时的框架 / 语言标签。
+pub async fn clear_all(db: &Db) -> usize {
+    db.run_blocking(|conn| {
+        let affected = conn.execute("DELETE FROM site_tech", []).db()?;
+        Ok(affected)
+    })
+    .await
+    .unwrap_or_default()
+}
+
 /// 取某个站点的技术标签，必要时扫描并刷新缓存。
 ///
 /// `slug` 为空（外链站点）或目录不存在时返回空列表，不产生缓存记录。
@@ -663,11 +723,10 @@ pub async fn cached_many(db: &Db, ids: &[i64]) -> HashMap<i64, Vec<TechTag>> {
             let placeholders = std::iter::repeat_n("?", ids.len())
                 .collect::<Vec<_>>()
                 .join(",");
-            let sql = format!("SELECT site_id, payload FROM site_tech WHERE site_id IN ({placeholders})");
+            let sql =
+                format!("SELECT site_id, payload FROM site_tech WHERE site_id IN ({placeholders})");
             let mut stmt = conn.prepare(&sql).db()?;
-            let mut rows = stmt
-                .query(rusqlite::params_from_iter(ids.iter()))
-                .db()?;
+            let mut rows = stmt.query(rusqlite::params_from_iter(ids.iter())).db()?;
             let mut out = Vec::new();
             while let Some(row) = rows.next().db()? {
                 out.push((row.get(0).db()?, row.get(1).db()?));

@@ -81,7 +81,6 @@ pub async fn delete(db: &Db, token: &str) -> Result<bool, CoreError> {
     .await
 }
 
-
 /// 删除某用户除 `keep_token` 之外的会话（改密后保留当前登录）。
 pub async fn delete_others(db: &Db, user_id: i64, keep_token: &str) -> Result<usize, CoreError> {
     let keep_token = keep_token.to_owned();

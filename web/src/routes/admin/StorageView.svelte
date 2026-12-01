@@ -12,6 +12,11 @@
   let summary = $state<StorageSummary | null>(null);
   let paths = $state<StoragePaths | null>(null);
   let currentPath = $state('');
+  let dataRootInput = $state('');
+  let backupInput = $state('');
+  let saving = $state(false);
+  let flash = $state('');
+  let saveError = $state('');
 
   /** 目录真实路径行：标签 + 绝对路径 + 说明。 */
   const pathRows = $derived.by(() => {
@@ -20,15 +25,49 @@
       {
         label: '数据根目录',
         value: paths.data_root,
-        hint:
-          paths.data_root_source === 'settings'
-            ? '取自「设置 - 站点托管 - 站点数据目录」'
-            : '未自定义，沿用打包默认目录（@appshare 下）'
+        hint: paths.data_root_is_default
+          ? `未自定义，按默认表达式 ${paths.data_root_expression} 展开`
+          : `按表达式 ${paths.data_root_expression} 展开`
       },
       { label: '站点托管目录', value: paths.sites_dir, hint: '每个站点的解压结果，按 slug 分子目录' },
-      { label: '上传包暂存', value: paths.zips_dir, hint: '导入的 zip 原包暂存处' }
+      { label: '上传包暂存', value: paths.zips_dir, hint: '导入的 zip 原包暂存处' },
+      {
+        label: '备份目录',
+        value: paths.backup_dir,
+        hint: paths.backup_is_default
+          ? `未自定义，按默认表达式 ${paths.backup_expression} 展开`
+          : `按表达式 ${paths.backup_expression} 展开`
+      }
     ];
   });
+
+  /** 保存数据目录与备份目录（两者统一在本页设置）。 */
+  async function saveDirs(): Promise<void> {
+    saving = true;
+    saveError = '';
+    flash = '';
+    try {
+      await api.putSettings({
+        'hosting.data_root': dataRootInput.trim(),
+        'backup.dir': backupInput.trim()
+      });
+      flash = '目录设置已保存';
+      await loadPaths();
+      await loadSummary();
+      await load('');
+    } catch (err) {
+      saveError = errorText(err, '目录设置保存失败');
+    } finally {
+      saving = false;
+    }
+  }
+
+  function resetDirs(): void {
+    dataRootInput = '';
+    backupInput = '';
+    saveError = '';
+    flash = '';
+  }
 
   async function copyPath(value: string): Promise<void> {
     try {
@@ -75,6 +114,8 @@
   async function loadPaths(): Promise<void> {
     try {
       paths = await api.storagePaths();
+      dataRootInput = paths.data_root_value ?? '';
+      backupInput = paths.backup_value ?? '';
     } catch {
       paths = null;
     }
@@ -106,6 +147,72 @@
       <span class="ad-stat__value" style="font-size: var(--text-sm);word-break:break-all">{summary?.root ?? '—'}</span>
       <span class="ad-stat__hint">{summary?.truncated ? '扫描已截断，统计为部分结果' : '统计完整'}</span>
     </div>
+  </div>
+
+  <div class="ad-card">
+    <div class="ad-card__head">
+      <h3 class="ad-card__title">目录设置</h3>
+      <span class="ad-card__hint">数据目录与备份目录都在本页统一设置，改完点保存生效</span>
+    </div>
+    <div class="ad-form ad-form--settings">
+      <div class="ad-form__row ad-form__row--wide">
+        <label class="ad-form__label" for="storage-data-root">
+          数据目录
+          {#if paths?.data_root_is_default}<span class="ad-badge ad-badge--accent">默认</span>{/if}
+        </label>
+        <input
+          id="storage-data-root"
+          class="ad-input"
+          bind:value={dataRootInput}
+          placeholder={paths?.data_root_expression ?? '${APPSHARE}/OneSite'}
+          spellcheck="false"
+        />
+        <span class="ad-form__hint">
+          站点解压结果与导入包都落在这里。可写变量路径，默认 <code>{'${APPSHARE}/OneSite'}</code>，留空即用默认。
+        </span>
+      </div>
+      <div class="ad-form__row ad-form__row--wide">
+        <label class="ad-form__label" for="storage-backup-dir">
+          备份目录
+          {#if paths?.backup_is_default}<span class="ad-badge ad-badge--accent">默认</span>{/if}
+        </label>
+        <input
+          id="storage-backup-dir"
+          class="ad-input"
+          bind:value={backupInput}
+          placeholder={paths?.backup_expression ?? '${APPSHARE}/backups'}
+          spellcheck="false"
+        />
+        <span class="ad-form__hint">
+          数据库备份快照存放处，默认 <code>{'${APPSHARE}/backups'}</code>，留空即用默认。
+        </span>
+      </div>
+      {#if paths}
+        <div class="ad-form__row ad-form__row--wide">
+          <span class="ad-form__label">可用变量</span>
+          <div class="ad-form__hint">
+            {#each paths.variables as variable (variable.name)}
+              <div><code>{variable.name}</code> — {variable.desc}</div>
+            {/each}
+            <div>
+              当前自动识别卷：<code>{paths.vol ?? '未探测到'}</code>
+              {#if paths.volumes.length > 0}（可用：{paths.volumes.join('、')}）{/if}
+            </div>
+          </div>
+        </div>
+      {/if}
+    </div>
+    <div class="ad-toolbar">
+      <button class="ad-btn ad-btn--primary ad-btn--sm" type="button" onclick={() => void saveDirs()} disabled={saving}>
+        {saving ? '保存中…' : '保存目录设置'}
+      </button>
+      <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={resetDirs} disabled={saving}>恢复默认</button>
+      <span class="ad-toolbar__spacer"></span>
+      {#if flash}<span class="ad-badge ad-badge--ok">{flash}</span>{/if}
+    </div>
+    {#if saveError}
+      <div class="ad-flash ad-flash--err" role="alert">{saveError}</div>
+    {/if}
   </div>
 
   <div class="ad-card ad-card--flush">

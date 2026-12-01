@@ -2,13 +2,22 @@
   /** 站点管理：检索、分类筛选、可见性切换、新增/编辑/删除。 */
   import { onMount } from 'svelte';
   import { api, ApiError, type SiteInput } from '$lib/api';
-  import type { Category, Site } from '$lib/types';
+  import type { Category, Site, SiteInfo } from '$lib/types';
   import { techGroups } from '$lib/tech';
   import { errorText, fmtBytes, fmtTime } from '$lib/format';
 
   interface Props {
     onchanged?: () => void;
   }
+
+  /** 站点名称识别来源的展示文案，与服务端 `naming::NameSource` 的取值一一对应。 */
+  const IMPORT_NAME_SOURCES: Record<string, string> = {
+    filename: '上传文件名',
+    title: '网页标题',
+    manifest: '应用清单',
+    readme: 'README',
+    package: 'package.json'
+  };
 
   let { onchanged }: Props = $props();
 
@@ -147,6 +156,22 @@
   function categoryName(id: number | null): string {
     if (id === null || id === undefined) return '未分类';
     return categories.find((item) => item.id === id)?.name ?? `分类 ${id}`;
+  }
+
+  /** 支持情况徽章配色：可用绿、部分可用黄、不可用红。 */
+  function supportTone(info?: SiteInfo): string {
+    if (!info) return 'accent';
+    if (info.support === 'ok') return 'ok';
+    if (info.support === 'partial') return 'warn';
+    if (info.support === 'unsupported') return 'err';
+    return 'accent';
+  }
+
+  /** 性质单元格的副标题：优先显示识别到的资源包类型，其次入口文件。 */
+  function kindSub(info?: SiteInfo): string {
+    if (!info) return '';
+    if (info.pack_label) return info.pack_label;
+    return info.entry ?? '';
   }
 
   function openCreate(): void {
@@ -352,13 +377,16 @@
       importOpen = false;
       lastImportUrl = result.site.url;
       const skipped = result.import.skipped_count;
+      const sourceLabel = IMPORT_NAME_SOURCES[result.import.name_source ?? ''] ?? '';
+      const importWarnings = result.import.warnings ?? [];
       flash =
-        `已导入站点「${result.site.title}」，${result.import.files} 个文件、` +
+        `已导入站点「${result.site.title}」${sourceLabel ? `（名称取自${sourceLabel}）` : ''}，${result.import.files} 个文件、` +
         fmtBytes(result.import.bytes) +
         (skipped > 0 ? `，跳过 ${skipped} 个不支持的文件` : '') +
         `，访问地址 ${result.site.url}` +
         (result.paths?.site_dir ? `，已写入 ${result.paths.site_dir}` : '') +
-        categoryWarning;
+        categoryWarning +
+        (importWarnings.length > 0 ? `。注意：${importWarnings.join('；')}` : '');
       onchanged?.();
       await load();
       await loadCategories();
@@ -485,6 +513,9 @@
           <thead>
             <tr>
               <th>站点</th>
+              <th>性质</th>
+              <th>运行</th>
+              <th>支持</th>
               <th>分类</th>
               <th>排序</th>
               <th>点击</th>
@@ -499,6 +530,28 @@
                 <td>
                   <div class="ad-cell-title">{site.title}</div>
                   <div class="ad-cell-sub">{site.url}</div>
+                </td>
+                <td>
+                  <div class="ad-cell-title">{site.site_info?.kind_label ?? '—'}</div>
+                  {#if kindSub(site.site_info)}
+                    <div class="ad-cell-sub">{kindSub(site.site_info)}</div>
+                  {/if}
+                </td>
+                <td>{site.site_info?.runtime_label ?? '—'}</td>
+                <td>
+                  {#if site.site_info}
+                    <span
+                      class="ad-badge ad-badge--{supportTone(site.site_info)}"
+                      title={site.site_info.detail || site.site_info.support_label}
+                    >
+                      {site.site_info.support_label}
+                    </span>
+                    {#if site.site_info.detail}
+                      <div class="ad-cell-sub ad-cell-sub--clamp">{site.site_info.detail}</div>
+                    {/if}
+                  {:else}
+                    —
+                  {/if}
                 </td>
                 <td>{categoryName(site.category_id)}</td>
                 <td class="ad-table__num">{site.sort_order}</td>
@@ -716,7 +769,7 @@
             id="import-path"
             class="ad-input"
             bind:value={importPathInput}
-            placeholder="例如 /vol1/1000/web/juqing 或 /vol1/@appdata/onesite/sites/demo"
+            placeholder={'例如 ${VOL}/1000/web/juqing 或 ${APPSHARE}/OneSite/sites/demo'}
             disabled={importPathBusy}
           />
           <span class="ad-form__hint">

@@ -1,4 +1,4 @@
-﻿//! 设置项存取（`key = 分组.名称`，值为纯文本）。
+//! 设置项存取（`key = 分组.名称`，值为纯文本）。
 //!
 //! 采用「代码内置默认值 + 数据库覆盖」的模式：首次读取时不需要任何初始化，
 //! 用户只改自己关心的键，未落库的键始终回落到默认值，便于后续版本演进。
@@ -13,7 +13,7 @@ use rusqlite::params;
 use crate::store::{Db, DbResultExt};
 
 /// 允许的设置分组白名单。
-pub const GROUPS: &[&str] = &["general", "appearance", "hosting", "portal"];
+pub const GROUPS: &[&str] = &["general", "appearance", "hosting", "backup", "portal"];
 
 /// 内置默认值（键必须落在 [`GROUPS`] 之内）。
 pub const DEFAULTS: &[(&str, &str)] = &[
@@ -25,11 +25,15 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("appearance.accent", "#3b82f6"),
     ("appearance.logo", ""),
     ("hosting.index_file", "index.html"),
-    ("hosting.spa_fallback", "false"), ("hosting.cross_origin_isolation", "false"),
+    ("hosting.spa_fallback", "false"),
+    ("hosting.cross_origin_isolation", "false"),
     ("hosting.max_upload_mb", "4096"),
     ("hosting.keep_zip", "true"),
-    // 站点与导入包的存放根目录；留空表示沿用启动配置（打包默认在 @appshare 共享目录）。
+    // 站点与导入包的存放根目录；留空表示默认表达式 `${APPSHARE}/OneSite`。
+    // 目录表达式支持 `${VOL}` / `${APPSHARE}` 变量，运行时按本机实际卷号展开。
     ("hosting.data_root", ""),
+    // 备份快照目录；留空表示默认表达式 `${APPSHARE}/backups`。
+    ("backup.dir", ""),
     ("portal.show_stats", "true"),
     ("portal.default_view", "grid"),
 ];
