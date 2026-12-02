@@ -167,12 +167,16 @@ export interface SiteInput {
   is_visible?: boolean;
 }
 
-/** 上传 zip 包建站时可选的表单字段，留空由服务端按包名推导。 */
+/** 导入建站时可选的表单字段，留空由服务端按包内元数据推导。 */
 export interface SiteImportInput {
   title?: string;
   slug?: string;
   description?: string;
   isVisible?: boolean;
+  /** 导入成功后要写入的分类（导入接口本身不收分类，由前端补写）。 */
+  categoryId?: number | null;
+  /** 覆盖目标站点：替换该站点的文件与内容，并沿用原地址。 */
+  targetSiteId?: number | null;
 }
 
 /** 服务端解压统计：文件数、总字节、被改写的引用数、被跳过的条目。 */
@@ -384,7 +388,8 @@ async function uploadSiteZipInChunks(
         title: input.title?.trim() ?? '',
         slug: input.slug?.trim() ?? '',
         description: input.description?.trim() ?? '',
-        is_visible: input.isVisible !== false
+        is_visible: input.isVisible !== false,
+        target_site_id: input.targetSiteId ?? null
       }
     );
     // 解压与建站在服务端后台执行，避免大包解压期间连接被反代掐断。
@@ -470,6 +475,9 @@ export const api = {
     const description = input.description?.trim();
     if (description) body.append('description', description);
     body.append('is_visible', input.isVisible === false ? '0' : '1');
+    if (input.targetSiteId != null) {
+      body.append('target_site_id', String(input.targetSiteId));
+    }
 
     return new Promise<SiteImportResult>((resolve, reject) => {
       const xhr = new XMLHttpRequest();
@@ -653,14 +661,15 @@ export const api = {
     return request<StoragePaths>('/api/storage/paths');
   },
 
-  /** 从服务器上已解压好的目录直接建站（无需上传）。 */
+  /** 从服务器上的目录或 zip 直读建站：目录直接复制，zip 解压入库，源文件保持原样。 */
   async importSitePath(path: string, input: SiteImportInput = {}): Promise<SiteImportResult> {
     const started = await send<ImportJobTicket>('/api/sites/import-path', 'POST', {
       path,
       title: input.title?.trim() || null,
       slug: input.slug?.trim() || null,
       description: input.description?.trim() || null,
-      is_visible: input.isVisible !== false
+      is_visible: input.isVisible !== false,
+      target_site_id: input.targetSiteId ?? null
     });
     // 目录复制与建站同样在服务端后台执行，轮询作业拿结果。
     return await waitImportJob(started.job_id, {});

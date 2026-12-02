@@ -281,11 +281,16 @@ pub fn normalize_entry(raw: &str) -> Result<Option<PathBuf>, ArchiveError> {
 
 /// 系统 / 打包工具生成的元数据，直接跳过。
 pub fn is_ignored(path: &Path) -> bool {
-    let mut comps = path.components();
-    if let Some(Component::Normal(head)) = comps.next() {
-        let head = head.to_string_lossy().to_ascii_lowercase();
-        if head == "__macosx" {
-            return true;
+    // 版本库与依赖目录对托管毫无用处，整棵跳过，避免白白解压上万个文件。
+    for comp in path.components() {
+        if let Component::Normal(part) = comp {
+            let lower = part.to_string_lossy().to_ascii_lowercase();
+            if matches!(
+                lower.as_str(),
+                "__macosx" | ".git" | ".svn" | ".hg" | "node_modules"
+            ) {
+                return true;
+            }
         }
     }
     let Some(name) = path.file_name().map(|n| n.to_string_lossy().to_string()) else {
@@ -383,8 +388,14 @@ pub fn extract<R: Read + Seek>(
                 continue;
             }
             let raw_name = file.name().to_owned();
-            let Some(rel) = normalize_entry(&raw_name)? else {
-                continue;
+            // 单个坏条目只跳过，不让整包导入失败；不安全路径绝不落盘。
+            let rel = match normalize_entry(&raw_name) {
+                Ok(Some(rel)) => rel,
+                Ok(None) => continue,
+                Err(_) => {
+                    skipped.push(format!("{raw_name}（路径不安全）"));
+                    continue;
+                }
             };
             if is_ignored(&rel) {
                 skipped.push(format!("{raw_name}（系统元数据）"));
@@ -454,6 +465,10 @@ pub fn extract<R: Read + Seek>(
 
     // 站点可能整个沉在一个子目录里（`repo-main/visualization/index.html`）：根下没有
     // 入口时先尝试唯一的入口目录，确实找不到才报错，避免把可用的站点判死。
+    // Windows 打包常见 `INDEX.HTML` / `index.htm`：先把变体改名为配置的入口名再判定。
+    if alias_entry_files(dest, index_file) {
+        rebuild_index(dest, &mut keys, &mut written_files);
+    }
     let entry_dir = if key_exists(&keys, index_file) {
         None
     } else {
@@ -690,6 +705,64 @@ fn rebuild_index(root: &Path, keys: &mut HashSet<String>, files: &mut Vec<PathBu
     *files = collected;
 }
 
+/// 入口文件命名兼容：Windows 打包常见 `INDEX.HTML`、只有 `index.htm` 等情况。
+///
+/// 在与变体相同的目录里改名为配置的入口名（大小写敏感文件系统上的纯改名），
+/// 这样入口判定、子目录提升与运行时回退都能命中；返回是否发生了改名。
+fn alias_entry_files(root: &Path, index_file: &str) -> bool {
+    let stem = index_file
+        .rsplit_once('.')
+        .map(|(stem, _)| stem)
+        .unwrap_or(index_file);
+    let htm_name = format!("{stem}.htm");
+    let mut changed = false;
+    let mut stack: Vec<(PathBuf, usize)> = vec![(root.to_path_buf(), ENTRY_PROBE_DEPTH)];
+    while let Some((dir, depth)) = stack.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else {
+            continue;
+        };
+        let mut has_exact = false;
+        let mut variant: Option<PathBuf> = None;
+        let mut subdirs: Vec<PathBuf> = Vec::new();
+        for entry in entries.flatten() {
+            let Ok(kind) = entry.file_type() else {
+                continue;
+            };
+            let name = entry.file_name().to_string_lossy().to_string();
+            if kind.is_dir() {
+                if depth > 0 {
+                    let lower = name.to_ascii_lowercase();
+                    if !matches!(
+                        lower.as_str(),
+                        "node_modules" | ".git" | ".svn" | ".hg" | "__macosx"
+                    ) {
+                        subdirs.push(entry.path());
+                    }
+                }
+                continue;
+            }
+            if name == index_file {
+                has_exact = true;
+            } else if variant.is_none()
+                && (name.eq_ignore_ascii_case(index_file) || name.eq_ignore_ascii_case(&htm_name))
+            {
+                variant = Some(entry.path());
+            }
+        }
+        if !has_exact {
+            if let Some(src) = variant {
+                if fs::rename(&src, dir.join(index_file)).is_ok() {
+                    changed = true;
+                }
+            }
+        }
+        for sub in subdirs {
+            stack.push((sub, depth.saturating_sub(1)));
+        }
+    }
+    changed
+}
+
 fn copy_entry<R: Read, W: Write>(
     src: &mut R,
     dst: &mut W,
@@ -749,6 +822,9 @@ pub fn rewrite_document(
 
 /// 解析站点根相对路径引用。
 ///
+/// 兼容 Windows 打包习惯：反斜杠按 `/` 处理，百分号编码按解码后的路径匹配文件；
+/// 路径里允许出现空格（HTML / CSS 里很常见）。
+///
 /// - 根绝对路径 `/a/b.png`：无条件加前缀（与运行时托管保持一致），已带前缀 / `/api` / 协议相对跳过。
 /// - 相对路径 `a/b.png`、`../img/a.png`：相对 `dir` 解析，**目标存在**才加前缀。
 fn rewrite_reference(
@@ -763,7 +839,7 @@ fn rewrite_reference(
     }
     if value
         .chars()
-        .any(|ch| ch.is_whitespace() || ch.is_control() || matches!(ch, '<' | '>' | '`'))
+        .any(|ch| ch.is_control() || matches!(ch, '<' | '>' | '`'))
     {
         return None;
     }
@@ -778,26 +854,41 @@ fn rewrite_reference(
         }
     }
 
+    // Windows 打包里的引用常用反斜杠，浏览器一律按 `/` 解析，先归一化。
+    let normalized = value.replace('\\', "/");
+    let value = normalized.as_str();
     let (path_part, suffix) = split_suffix(value);
     if path_part.is_empty() {
         return None;
     }
+    // 文件匹配用解码后的路径（`my%20file.png` → `my file.png`），输出保留原写法。
+    let decoded = if path_part.contains('%') {
+        percent_decode(path_part)
+    } else {
+        path_part.to_owned()
+    };
+    let decoded = decoded.as_str();
+    if decoded.starts_with("//") {
+        return None;
+    }
 
-    if let Some(rest) = path_part.strip_prefix('/') {
-        if path_part == "/" {
+    if decoded.starts_with('/') {
+        if decoded == "/" {
             return if policy.allows_bare_root() {
                 Some(format!("{prefix}/{suffix}"))
             } else {
                 None
             };
         }
-        if rest.starts_with("api") || rest.starts_with(prefix.trim_start_matches('/')) {
+        let rest = decoded.trim_start_matches('/');
+        if rest == "api" || rest.starts_with("api/") {
             return None;
         }
-        if path_part.starts_with(prefix) {
+        let prefix_key = prefix.trim_start_matches('/');
+        if rest.starts_with(prefix_key) || decoded.starts_with(prefix) {
             return None;
         }
-        if !policy.accepts_root_path(path_part, files) {
+        if !policy.accepts_root_path(decoded, files) {
             return None;
         }
         return Some(format!("{prefix}{path_part}{suffix}"));
@@ -806,16 +897,59 @@ fn rewrite_reference(
     if !policy.allows_relative() {
         return None;
     }
-    if path_part.contains('\\') || path_part.contains(':') {
+    if decoded.contains(':') || decoded.contains('\\') {
         return None;
     }
-    let key = resolve_relative(dir, path_part)?;
+    let key = resolve_relative(dir, decoded)?;
     if !key_exists(files, &key) {
         return None;
     }
+    if key.is_empty() {
+        return Some(format!("{prefix}/{suffix}"));
+    }
     // 目录型引用保留结尾斜杠（`about/` → `/s/{slug}/about/`），避免改变相对基准。
-    let tail = if path_part.ends_with('/') { "/" } else { "" };
-    Some(format!("{prefix}/{key}{tail}{suffix}"))
+    let tail = if decoded.ends_with('/') { "/" } else { "" };
+    Some(format!("{prefix}/{}{tail}{suffix}", encode_path(&key)))
+}
+
+/// 解码 `%XX`；非法转义原样保留，避免把普通文本改坏。
+fn percent_decode(value: &str) -> String {
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0usize;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            let hi = (bytes[i + 1] as char).to_digit(16);
+            let lo = (bytes[i + 2] as char).to_digit(16);
+            if let (Some(hi), Some(lo)) = (hi, lo) {
+                out.push((hi * 16 + lo) as u8);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// 把站点相对键重新编码成 URL 路径（保留 `/`，空格与中文按 UTF-8 百分号编码）。
+fn encode_path(path: &str) -> String {
+    const HEX: &[u8; 16] = b"0123456789ABCDEF";
+    let mut out = String::with_capacity(path.len());
+    for &byte in path.as_bytes() {
+        match byte {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' | b'/' => {
+                out.push(byte as char);
+            }
+            other => {
+                out.push('%');
+                out.push(HEX[(other >> 4) as usize] as char);
+                out.push(HEX[(other & 0x0f) as usize] as char);
+            }
+        }
+    }
+    out
 }
 
 /// 拆出 `?query` / `#hash` 后缀。
@@ -1154,6 +1288,11 @@ mod tests {
         assert!(!is_blocked_executable(Path::new("style.css")));
         assert!(is_ignored(Path::new("__MACOSX/._index.html")));
         assert!(is_ignored(Path::new(".DS_Store")));
+        assert!(is_ignored(Path::new(".git/config")));
+        assert!(is_ignored(Path::new("repo/.svn/entries")));
+        assert!(is_ignored(Path::new("site/node_modules/pkg/index.js")));
+        assert!(is_ignored(Path::new("NODE_MODULES/pkg/index.js")));
+        assert!(!is_ignored(Path::new("assets/.gitignore")));
         assert!(!is_ignored(Path::new("assets/app.js")));
     }
 
@@ -1293,19 +1432,83 @@ body { background: url(img/bg.png) no-repeat; }
     }
 
     #[test]
-    fn extract_rejects_zip_slip() {
+    fn extract_skips_unsafe_entries() {
         let dir = std::env::temp_dir().join(format!("onesite-archive-slip-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let zip_bytes = build_zip(&[("index.html", "<p>x</p>"), ("../escape.txt", "boom")]);
-        let err = extract(
+        let report = extract(
             Cursor::new(zip_bytes),
             &dir.join("site"),
             "/s/demo",
             "index.html",
         )
-        .expect_err("应拒绝路径穿越");
-        assert!(matches!(err, ArchiveError::UnsafePath(_)), "{err:?}");
+        .expect("坏条目只跳过，不应连累整包");
+        assert!(
+            report
+                .skipped
+                .iter()
+                .any(|item| item.contains("escape.txt")),
+            "{report:?}"
+        );
+        assert!(dir.join("site/index.html").exists());
+        assert!(!dir.join("escape.txt").exists(), "越界文件绝不能落盘");
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extract_accepts_index_case_and_htm_variants() {
+        for entries in [
+            vec![("INDEX.HTML", "<p>upper</p>"), ("app.js", "console.log(1)")],
+            vec![("index.htm", "<p>htm</p>"), ("app.js", "console.log(1)")],
+            vec![("dist/Index.HTML", "<p>nested</p>"), ("dist/app.js", "x")],
+        ] {
+            let tag = entries[0].0.replace(['/', '.'], "-");
+            let dir = std::env::temp_dir()
+                .join(format!("onesite-archive-case-{tag}-{}", std::process::id()));
+            let _ = fs::remove_dir_all(&dir);
+            let report = extract(
+                Cursor::new(build_zip(&entries)),
+                &dir.join("site"),
+                "/s/demo",
+                "index.html",
+            )
+            .unwrap_or_else(|err| panic!("`{}` 应被接受: {err:?}", entries[0].0));
+            assert!(
+                dir.join("site/index.html").exists(),
+                "`{}` 应归一化为 index.html：{report:?}",
+                entries[0].0
+            );
+            assert!(!dir.join("site/index.htm").exists());
+            let _ = fs::remove_dir_all(&dir);
+        }
+    }
+
+    #[test]
+    fn strings_with_backslashes_and_encoding_still_match_files() {
+        let files = keys(&[
+            "index.html",
+            "assets/img/logo.png",
+            "assets/img/my logo.png",
+            "中文/图.png",
+        ]);
+        let html = r#"<img src="assets\img\logo.png">
+<img src="assets/img/my%20logo.png">
+<img src="中文/%E5%9B%BE.png">
+<img src="assets/img/my logo.png">"#;
+        let out = rewrite_markup(html, "/s/demo", "", &files);
+        assert!(
+            out.contains(r#"src="/s/demo/assets/img/logo.png""#),
+            "{out}"
+        );
+        assert_eq!(
+            out.matches("/s/demo/assets/img/my%20logo.png").count(),
+            2,
+            "{out}"
+        );
+        assert!(
+            out.contains(r#"src="/s/demo/%E4%B8%AD%E6%96%87/%E5%9B%BE.png""#),
+            "{out}"
+        );
     }
 
     #[test]

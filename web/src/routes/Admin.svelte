@@ -2,19 +2,26 @@
   /**
    * 后台外壳：左侧固定导航 + 顶栏 + 内容区按标签渲染视图。
    * URL hash 与标签双向同步（#/sites），刷新后保持当前视图；960px 以下折叠为抽屉。
+   * 导航分组与搜索元数据由 ./admin/tabs 提供，桌面端可收起为图标条（rail）。
    */
   import { onMount } from 'svelte';
   import { api, ApiError } from '$lib/api';
   import type { User } from '$lib/types';
   import { navigate } from '$lib/router';
   import { getThemeMode, onThemeChange, setThemeMode, type ColorMode } from '$lib/theme';
-  import { ADMIN_TABS, isAdminTab, type AdminTab, type TabMeta } from './admin/tabs';
+  import {
+    ADMIN_TABS,
+    filteredAdminGroups,
+    isAdminTab,
+    type AdminTab,
+    type TabMeta
+  } from './admin/tabs';
   import OverviewView from './admin/OverviewView.svelte';
   import SitesView from './admin/SitesView.svelte';
   import CategoriesView from './admin/CategoriesView.svelte';
   import UsersView from './admin/UsersView.svelte';
   import StorageView from './admin/StorageView.svelte';
-    import LogsView from './admin/LogsView.svelte';
+  import LogsView from './admin/LogsView.svelte';
   import BackupsView from './admin/BackupsView.svelte';
   import SettingsView from './admin/SettingsView.svelte';
   import '$styles/admin-ui.css';
@@ -29,22 +36,20 @@
   let siteName = $state('OneSite');
   let revision = $state(0);
 
+  /** 侧栏导航筛选词。 */
+  let navQuery = $state('');
+  /** 桌面端侧栏图标条模式；移动端不生效。 */
+  let railMode = $state(false);
+  let userMenuOpen = $state(false);
+
   let username = $state('');
   let password = $state('');
   let submitting = $state(false);
   let loginError = $state('');
 
   const activeMeta = $derived<TabMeta>(ADMIN_TABS.find((item) => item.key === tab) ?? ADMIN_TABS[0]);
-
-  /** 侧栏分组：工作台 / 内容管理 / 系统维护，降低长列表的扫描成本。 */
-  const navGroups = [
-    { label: '工作台', keys: ['overview'] },
-    { label: '内容管理', keys: ['sites', 'categories', 'users'] },
-    { label: '系统维护', keys: ['storage', 'logs', 'backups', 'settings'] }
-  ].map((group) => ({
-    label: group.label,
-    items: ADMIN_TABS.filter((item) => group.keys.includes(item.key))
-  }));
+  /** 分组与排序全部由 tabs.ts 派生，并按筛选词过滤。 */
+  const navGroups = $derived(filteredAdminGroups(navQuery));
 
   function readHash(): AdminTab {
     const raw = window.location.hash.replace(/^#\/?/, '').trim();
@@ -69,6 +74,25 @@
 
   function toggleTheme(): void {
     setThemeMode(colorMode === 'dark' ? 'light' : 'dark');
+  }
+
+  function toggleRail(): void {
+    railMode = !railMode;
+    if (railMode) navQuery = '';
+  }
+
+  function viewPortal(): void {
+    userMenuOpen = false;
+    navigate('/');
+  }
+
+  function logoutFromMenu(): void {
+    userMenuOpen = false;
+    void handleLogout();
+  }
+
+  function onWindowKeydown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') userMenuOpen = false;
   }
 
   async function loadSiteName(): Promise<void> {
@@ -149,38 +173,35 @@
   });
 </script>
 
+<svelte:window onkeydown={onWindowKeydown} />
+
 {#if booting}
   <div class="ad-login">
     <div class="ad-login__card">
+      <div class="ad-login__brand">
+        <span class="ad-brand__mark">OS</span>
+        <div>
+          <div class="ad-brand__name">{siteName}</div>
+          <div class="ad-brand__hint">管理控制台</div>
+        </div>
+      </div>
       <div class="ad-login__title">正在载入控制台</div>
       <p class="ad-login__hint">正在校验登录状态，请稍候。</p>
     </div>
   </div>
 {:else if !user}
   <div class="ad-login">
-    <section class="ad-login__scene" aria-hidden="true">
-      <div class="ad-login__scene-inner">
-        <div class="ad-login__scene-mark">OS</div>
-        <p class="ad-login__scene-kicker">ONESITE · 3.0</p>
-        <h2 class="ad-login__scene-title">你的站点，<br />尽在掌控。</h2>
-        <p class="ad-login__scene-desc">
-          上传即建站，导航即入口。把分散的站点链接、静态页面与团队入口收进一处。
-        </p>
-        <div class="ad-login__scene-pills">
-          <span>一键建站</span>
-          <span>分类导航</span>
-          <span>自托管</span>
-        </div>
-      </div>
-    </section>
-
     <form class="ad-login__card" onsubmit={handleLogin}>
-      <div class="ad-brand" style="border:0;padding:0">
+      <div class="ad-login__brand">
         <span class="ad-brand__mark">OS</span>
         <div>
           <div class="ad-brand__name">{siteName}</div>
           <div class="ad-brand__hint">管理控制台</div>
         </div>
+      </div>
+      <div class="ad-login__head">
+        <h1 class="ad-login__title">登录控制台</h1>
+        <p class="ad-login__hint">请输入管理员账号与口令以继续。</p>
       </div>
       <div class="ad-form__row">
         <label class="ad-form__label" for="login-username">用户名</label>
@@ -207,7 +228,7 @@
     </form>
   </div>
 {:else}
-  <div class="ad-shell">
+  <div class="ad-shell" class:is-rail={railMode}>
     <button
       class="ad-drawer-scrim"
       class:is-open={drawerOpen}
@@ -224,14 +245,27 @@
     >
       <div class="ad-brand">
         <span class="ad-brand__mark">OS</span>
-        <div>
+        <div class="ad-brand__text">
           <div class="ad-brand__name">{siteName}</div>
           <div class="ad-brand__hint">管理控制台</div>
         </div>
       </div>
 
+      <div class="ad-nav__search-wrap">
+        <svg class="ad-nav__search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <use href="#i-search" />
+        </svg>
+        <input
+          class="ad-nav__search"
+          type="search"
+          placeholder="筛选导航…"
+          aria-label="筛选导航项"
+          bind:value={navQuery}
+        />
+      </div>
+
       <nav class="ad-nav" aria-label="后台视图导航">
-        {#each navGroups as group (group.label)}
+        {#each navGroups as group (group.group)}
           <div class="ad-nav__group">
             <p class="ad-nav__label">{group.label}</p>
             {#each group.items as item (item.key)}
@@ -239,17 +273,21 @@
                 type="button"
                 class="ad-nav__item"
                 aria-current={tab === item.key ? 'page' : undefined}
+                aria-label={item.label}
                 title={item.desc}
                 onclick={() => switchTab(item.key)}
               >
                 <svg class="ad-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                   <use href={`#i-${item.icon}`} />
                 </svg>
-                <span>{item.label}</span>
+                <span class="ad-nav__text">{item.label}</span>
               </button>
             {/each}
           </div>
         {/each}
+        {#if navGroups.length === 0}
+          <p class="ad-nav__empty">没有匹配的导航项</p>
+        {/if}
       </nav>
 
       <div class="ad-side__foot">
@@ -266,9 +304,26 @@
           </svg>
         </button>
 
+        <button
+          class="ad-icon-btn ad-rail-btn"
+          type="button"
+          aria-label={railMode ? '展开侧栏' : '收起侧栏'}
+          aria-pressed={railMode}
+          title={railMode ? '展开侧栏' : '收起侧栏'}
+          onclick={toggleRail}
+        >
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <use href={railMode ? '#i-chevronRight' : '#i-chevronLeft'} />
+          </svg>
+        </button>
+
         <div class="ad-top__titles">
-          <h1 class="ad-top__title">{activeMeta.label}</h1>
-          <p class="ad-top__sub">{activeMeta.desc}</p>
+          <nav class="ad-breadcrumb" aria-label="当前位置">
+            <span class="ad-breadcrumb__group">{activeMeta.groupLabel}</span>
+            <span class="ad-breadcrumb__sep" aria-hidden="true">/</span>
+            <span class="ad-breadcrumb__current" aria-current="page">{activeMeta.label}</span>
+          </nav>
+          <p class="ad-top__sub" title={activeMeta.desc}>{activeMeta.desc}</p>
         </div>
 
         <div class="ad-top__actions">
@@ -278,17 +333,50 @@
             </svg>
           </button>
 
-          <div class="ad-user">
-            <span class="ad-user__avatar">{user.username.slice(0, 1).toUpperCase()}</span>
-            <span class="ad-user__name">{user.username}</span>
-            <span class="ad-user__role">{user.role === 'admin' ? '管理员' : '普通用户'}</span>
-          </div>
+          <div class="ad-user-menu">
+            <button
+              class="ad-user-menu__trigger"
+              type="button"
+              aria-haspopup="menu"
+              aria-expanded={userMenuOpen}
+              onclick={() => (userMenuOpen = !userMenuOpen)}
+            >
+              <span class="ad-user__avatar">{user.username.slice(0, 1).toUpperCase()}</span>
+              <span class="ad-user-menu__meta">
+                <span class="ad-user__name">{user.username}</span>
+                <span class="ad-user__role">{user.role === 'admin' ? '管理员' : '普通用户'}</span>
+              </span>
+              <svg class="ad-user-menu__caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <use href="#i-chevronDown" />
+              </svg>
+            </button>
 
-          <button class="ad-icon-btn" type="button" aria-label="退出登录" title="退出登录" onclick={handleLogout}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <use href="#i-logout" />
-            </svg>
-          </button>
+            {#if userMenuOpen}
+              <button class="ad-user-menu__backdrop" type="button" aria-label="关闭用户菜单" onclick={() => (userMenuOpen = false)}></button>
+              <div class="ad-user-menu__panel" role="menu">
+                <div class="ad-user-menu__header">
+                  <span class="ad-user__avatar">{user.username.slice(0, 1).toUpperCase()}</span>
+                  <div>
+                    <div class="ad-user__name">{user.username}</div>
+                    <div class="ad-user__role">{user.role === 'admin' ? '管理员' : '普通用户'}</div>
+                  </div>
+                </div>
+                <div class="ad-user-menu__divider"></div>
+                <button class="ad-user-menu__item" type="button" role="menuitem" onclick={viewPortal}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <use href="#i-external" />
+                  </svg>
+                  查看门户
+                </button>
+                <button class="ad-user-menu__item" type="button" role="menuitem" onclick={logoutFromMenu}>
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <use href="#i-logout" />
+                  </svg>
+                  退出登录
+                </button>
+              </div>
+            {/if}
+          </div>
         </div>
       </header>
 
@@ -301,7 +389,7 @@
           {:else if tab === 'categories'}
             <CategoriesView onchanged={bump} />
           {:else if tab === 'users'}
-            <UsersView currentUserId={user.id} />
+            <UsersView currentUserId={user.id} onchanged={bump} />
           {:else if tab === 'storage'}
             <StorageView />
           {:else if tab === 'logs'}
@@ -323,8 +411,16 @@
 {/if}
 
 <style>
-  .ad-menu-btn {
+  .ad-menu-btn,
+  .ad-rail-btn {
     display: none;
+  }
+
+  /* 折叠按钮与 rail 样式仅在 >960px 生效；移动端仍只保留抽屉按钮 */
+  @media (min-width: 961px) {
+    .ad-rail-btn {
+      display: grid;
+    }
   }
 
   @media (max-width: 960px) {

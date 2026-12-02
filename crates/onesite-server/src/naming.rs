@@ -1,4 +1,4 @@
-//! Web 项目名称自动识别。
+//! Web 项目元数据自动识别：名称、描述与图标。
 //!
 //! 上传 zip / 导入目录时，文件名往往只是没有信息量的产物名：`dist`、`xxx-main`、
 //! `vue-project`、`site`。真正的项目名通常写在包内：
@@ -8,12 +8,17 @@
 //! 3. `README.md` 一级标题（开源项目的自称）；
 //! 4. `package.json` 的 `name`（仓库名）。
 //!
+//! 描述优先取 `meta[name=description]` / `og:description`，其次 `package.json` 的
+//! `description`；图标优先取 manifest `icons`、页面 `<link rel="icon">`，再回退到
+//! `favicon.ico`、`apple-touch-icon.png` 等常见文件。
+//!
 //! 本模块按上述可信度依次探测，跳过 `Vite + React + TS`、`Document`、`React App`
 //! 这类脚手架样板标题，并把结果清洗成可直接上屏的名称。站点标识（slug）保持
 //! 优先沿用文件名：文件名能给出可用 ASCII 标识时不动它，避免升级后既有站点地址漂移。
 //!
 //! 探测只读包内少量头部内容（`PROBE_LIMIT`），不解压、不落盘。
 
+use std::collections::HashSet;
 use std::fs;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
@@ -28,6 +33,10 @@ const TITLE_LIMIT: usize = 60;
 const SLUG_LIMIT: usize = 64;
 /// 目录探测的最大子目录层级。
 const DIR_PROBE_DEPTH: usize = 1;
+/// 图标候选文件大小上限，与手动上传图标一致（512 KiB）。
+const ICON_LIMIT: u64 = 512 * 1024;
+/// 自动提取的描述长度上限，与站点描述的存储上限一致。
+const DESCRIPTION_LIMIT: usize = 512;
 
 /// 名称来源，用于审计与前端提示。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +74,8 @@ pub struct WebIdentity {
     pub slug: String,
     /// 展示名称的来源。
     pub source: NameSource,
+    /// 包内描述（`meta[name=description]` 或 `package.json`），可能为空。
+    pub description: Option<String>,
     /// 探测到入口文件的子目录（相对站点根，`Some` 表示入口不在根）。
     pub entry_dir: Option<String>,
 }
@@ -76,6 +87,7 @@ struct Candidates {
     manifest_name: Option<String>,
     readme_heading: Option<String>,
     package_name: Option<String>,
+    description: Option<String>,
     entry_dir: Option<String>,
 }
 
@@ -117,11 +129,13 @@ pub fn from_zip<R: Read + Seek>(reader: R, stem: &str) -> WebIdentity {
     let base = root.as_deref().unwrap_or("");
 
     let index_entry = find_entry(&entries, base, &["index.html", "index.htm"]);
+    let index_html = index_entry
+        .as_ref()
+        .and_then(|(index, _)| read_zip_text(&mut zip, *index));
+    let package_json = find_entry(&entries, base, &["package.json"])
+        .and_then(|(index, _)| read_zip_text(&mut zip, index));
     let candidates = Candidates {
-        title_tag: index_entry
-            .as_ref()
-            .and_then(|(index, _)| read_zip_text(&mut zip, *index))
-            .and_then(|html| extract_title(&html)),
+        title_tag: index_html.as_deref().and_then(extract_title),
         manifest_name: find_entry(
             &entries,
             base,
@@ -134,9 +148,18 @@ pub fn from_zip<R: Read + Seek>(reader: R, stem: &str) -> WebIdentity {
         readme_heading: find_entry(&entries, base, &["readme.md"])
             .and_then(|(index, _)| read_zip_text(&mut zip, index))
             .and_then(|md| extract_readme_heading(&md)),
-        package_name: find_entry(&entries, base, &["package.json"])
-            .and_then(|(index, _)| read_zip_text(&mut zip, index))
-            .and_then(|json| json_string_field(&json, "name")),
+        package_name: package_json
+            .as_deref()
+            .and_then(|json| json_string_field(json, "name")),
+        description: index_html
+            .as_deref()
+            .and_then(extract_meta_description)
+            .or_else(|| {
+                package_json
+                    .as_deref()
+                    .and_then(|json| json_string_field(json, "description"))
+            })
+            .and_then(|raw| sanitize_description(&raw)),
         entry_dir: index_entry.and_then(|(_, name)| entry_dir_of(&name, base)),
     };
     resolve(stem, candidates)
@@ -159,10 +182,12 @@ pub fn from_stem(stem: &str) -> WebIdentity {
 pub fn from_dir(root: &Path, stem: &str) -> WebIdentity {
     // 目录导入时站点根一般就是该目录；但用户常指向仓库根，真正的站点在唯一的子目录里。
     let base = dir_entry_root(root);
+    let index_html =
+        find_dir_file(&base, &["index.html", "index.htm"]).and_then(|path| read_text_file(&path));
+    let package_json =
+        find_dir_file(&base, &["package.json"]).and_then(|path| read_text_file(&path));
     let candidates = Candidates {
-        title_tag: find_dir_file(&base, &["index.html", "index.htm"])
-            .and_then(|path| read_text_file(&path))
-            .and_then(|html| extract_title(&html)),
+        title_tag: index_html.as_deref().and_then(extract_title),
         manifest_name: find_dir_file(
             &base,
             &["manifest.webmanifest", "site.webmanifest", "manifest.json"],
@@ -174,9 +199,18 @@ pub fn from_dir(root: &Path, stem: &str) -> WebIdentity {
         readme_heading: find_dir_file(&base, &["readme.md"])
             .and_then(|path| read_text_file(&path))
             .and_then(|md| extract_readme_heading(&md)),
-        package_name: find_dir_file(&base, &["package.json"])
-            .and_then(|path| read_text_file(&path))
-            .and_then(|json| json_string_field(&json, "name")),
+        package_name: package_json
+            .as_deref()
+            .and_then(|json| json_string_field(json, "name")),
+        description: index_html
+            .as_deref()
+            .and_then(extract_meta_description)
+            .or_else(|| {
+                package_json
+                    .as_deref()
+                    .and_then(|json| json_string_field(json, "description"))
+            })
+            .and_then(|raw| sanitize_description(&raw)),
         entry_dir: (base != root).then(|| {
             base.strip_prefix(root)
                 .ok()
@@ -226,6 +260,7 @@ fn resolve(stem: &str, candidates: Candidates) -> WebIdentity {
         title,
         slug,
         source,
+        description: candidates.description,
         entry_dir: candidates.entry_dir,
     }
 }
@@ -503,6 +538,264 @@ fn extract_title(html: &str) -> Option<String> {
             .map(str::to_owned);
     }
     Some(raw.to_owned())
+}
+
+/// 提取 `<meta name="description">` / `og:description` 的 content。
+fn extract_meta_description(html: &str) -> Option<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut cursor = 0;
+    while let Some(rel) = lower[cursor..].find("<meta") {
+        let start = cursor + rel;
+        let Some(end_rel) = lower[start..].find('>') else {
+            break;
+        };
+        let end = start + end_rel;
+        let tag_lower = &lower[start..end];
+        let wanted = tag_lower.contains("name=\"description\"")
+            || tag_lower.contains("name='description'")
+            || tag_lower.contains("name=description")
+            || tag_lower.contains("property=\"og:description\"")
+            || tag_lower.contains("property='og:description'");
+        if wanted {
+            if let Some(value) = attr_value(&html[start..end], "content") {
+                return Some(value);
+            }
+        }
+        cursor = end + 1;
+    }
+    None
+}
+
+/// 读取标签内某个属性的值（支持单/双引号）。
+fn attr_value(tag: &str, name: &str) -> Option<String> {
+    let lower = tag.to_ascii_lowercase();
+    let mut cursor = 0;
+    while let Some(rel) = lower[cursor..].find(name) {
+        let start = cursor + rel;
+        let boundary_ok = start == 0
+            || tag[..start]
+                .chars()
+                .next_back()
+                .map(char::is_whitespace)
+                .unwrap_or(false);
+        let after = lower[start + name.len()..].trim_start();
+        if boundary_ok && after.starts_with('=') {
+            let rest = after[1..].trim_start();
+            if let Some(quote) = rest.chars().next().filter(|ch| *ch == '"' || *ch == '\'') {
+                let tail = &rest[1..];
+                if let Some(end) = tail.find(quote) {
+                    let value = html_unescape(&tail[..end]).trim().to_owned();
+                    if !value.is_empty() {
+                        return Some(value);
+                    }
+                }
+            }
+        }
+        cursor = start + name.len();
+    }
+    None
+}
+
+/// 清洗描述文本：解实体、折叠空白、截断到站点描述上限。
+fn sanitize_description(raw: &str) -> Option<String> {
+    let unescaped = html_unescape(raw);
+    let collapsed = unescaped.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = collapsed.trim();
+    if trimmed.is_empty() {
+        None
+    } else {
+        Some(truncate_chars(trimmed, DESCRIPTION_LIMIT))
+    }
+}
+
+/// 从已解压站点目录收集图标候选（按可信度排序），返回 `(来源路径, 字节)`。
+///
+/// 顺序：web manifest 的 `icons` → 页面 `<link rel="icon">` → 根目录常见图标文件
+/// → `icons/`、`assets/` 等目录里的 icon/logo 文件。结果最多 8 个，由调用方逐个
+/// 校验格式并落库。
+pub fn icon_candidates(root: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut ordered: Vec<String> = Vec::new();
+    if let Some(manifest) = find_dir_file(
+        root,
+        &["manifest.webmanifest", "site.webmanifest", "manifest.json"],
+    ) {
+        if let Some(json) = read_text_file(&manifest) {
+            ordered.extend(manifest_icon_hrefs(&json));
+        }
+    }
+    if let Some(index) = find_dir_file(root, &["index.html", "index.htm"]) {
+        if let Some(html) = read_text_file(&index) {
+            ordered.extend(html_icon_hrefs(&html));
+        }
+    }
+    for name in [
+        "favicon.ico",
+        "favicon.png",
+        "favicon.svg",
+        "apple-touch-icon.png",
+        "apple-touch-icon-precomposed.png",
+        "icon.png",
+        "icon.svg",
+        "logo.png",
+        "logo.svg",
+    ] {
+        ordered.push(name.to_owned());
+    }
+    for dir in ["icons", "assets", "img", "images", "static", "assets/icons"] {
+        let Ok(entries) = fs::read_dir(root.join(dir)) else {
+            continue;
+        };
+        let mut names: Vec<String> = entries
+            .flatten()
+            .filter_map(|entry| {
+                if !entry.file_type().ok()?.is_file() {
+                    return None;
+                }
+                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                let stem_ok = name.starts_with("icon")
+                    || name.starts_with("logo")
+                    || name.starts_with("favicon");
+                let ext_ok = ["png", "svg", "ico", "jpg", "jpeg", "webp", "gif"]
+                    .iter()
+                    .any(|ext| name.ends_with(&format!(".{ext}")));
+                (stem_ok && ext_ok).then_some(name)
+            })
+            .collect();
+        names.sort();
+        ordered.extend(names.into_iter().map(|name| format!("{dir}/{name}")));
+    }
+
+    let mut seen: HashSet<PathBuf> = HashSet::new();
+    let mut out: Vec<(String, Vec<u8>)> = Vec::new();
+    for reference in ordered {
+        let Some(path) = resolve_href(root, &reference) else {
+            continue;
+        };
+        if !seen.insert(path.clone()) {
+            continue;
+        }
+        let Ok(meta) = fs::metadata(&path) else {
+            continue;
+        };
+        if !meta.is_file() || meta.len() == 0 || meta.len() > ICON_LIMIT {
+            continue;
+        }
+        let Ok(bytes) = fs::read(&path) else {
+            continue;
+        };
+        let label = path
+            .strip_prefix(root)
+            .unwrap_or(&path)
+            .to_string_lossy()
+            .replace('\\', "/");
+        out.push((label, bytes));
+        if out.len() >= 8 {
+            break;
+        }
+    }
+    out
+}
+
+/// 解析页面图标引用：兼容解压时被改写成 `/s/<slug>/...` 的站内路径。
+fn resolve_href(root: &Path, href: &str) -> Option<PathBuf> {
+    let cleaned = href.split(['?', '#']).next().unwrap_or(href).trim();
+    let lower = cleaned.to_ascii_lowercase();
+    if cleaned.is_empty()
+        || lower.starts_with("data:")
+        || lower.starts_with("blob:")
+        || lower.starts_with("http://")
+        || lower.starts_with("https://")
+        || lower.starts_with("//")
+    {
+        return None;
+    }
+    let rel = cleaned.trim_start_matches("./").trim_start_matches('/');
+    if rel.is_empty() {
+        return None;
+    }
+    let direct = root.join(rel);
+    if direct.is_file() {
+        return Some(direct);
+    }
+    // `/s/<slug>/icons/x.png`：逐段去掉前缀，用尾部路径回找。
+    let parts: Vec<&str> = rel.split('/').collect();
+    for take in 1..=parts.len().min(4) {
+        let tail = parts[parts.len() - take..].join("/");
+        let candidate = root.join(&tail);
+        if candidate.is_file() {
+            return Some(candidate);
+        }
+    }
+    None
+}
+
+/// 读取 manifest 的 `icons[].src`（数组范围内逐个提取）。
+fn manifest_icon_hrefs(json: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let lower = json.to_ascii_lowercase();
+    let Some(icons_pos) = lower.find("\"icons\"") else {
+        return out;
+    };
+    let Some(array_rel) = lower[icons_pos..].find('[') else {
+        return out;
+    };
+    let array_start = icons_pos + array_rel + 1;
+    let array_end = lower[array_start..]
+        .find(']')
+        .map(|end| array_start + end)
+        .unwrap_or(lower.len());
+    let mut cursor = array_start;
+    while let Some(rel) = lower[cursor..array_end].find("\"src\"") {
+        let pos = cursor + rel;
+        let rest = &json[pos + 5..];
+        if let Some(value) = json_string_after_colon(rest) {
+            out.push(value);
+        }
+        cursor = pos + 5;
+    }
+    out
+}
+
+/// 页面 `<link>` 里的图标引用（apple-touch-icon 优先，其余按出现顺序）。
+fn html_icon_hrefs(html: &str) -> Vec<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut preferred: Vec<String> = Vec::new();
+    let mut others: Vec<String> = Vec::new();
+    let mut cursor = 0;
+    while let Some(rel) = lower[cursor..].find("<link") {
+        let start = cursor + rel;
+        let Some(end_rel) = lower[start..].find('>') else {
+            break;
+        };
+        let end = start + end_rel;
+        let tag_lower = &lower[start..end];
+        if tag_lower.contains("rel=") && tag_lower.contains("icon") {
+            if let Some(href) = attr_value(&html[start..end], "href") {
+                if tag_lower.contains("apple-touch-icon") {
+                    preferred.push(href);
+                } else {
+                    others.push(href);
+                }
+            }
+        }
+        cursor = end + 1;
+    }
+    preferred.extend(others);
+    preferred
+}
+
+/// 取 JSON 片段里 `: "..."` 的字符串值（片段从键之后开始）。
+fn json_string_after_colon(rest: &str) -> Option<String> {
+    let colon = rest.find(':')?;
+    let rest = rest[colon + 1..].trim_start();
+    let rest = rest.strip_prefix('"')?;
+    let end = rest.find('"')?;
+    let value = rest[..end].trim();
+    if value.is_empty() {
+        None
+    } else {
+        Some(value.to_owned())
+    }
 }
 
 /// 取 JSON 对象里某个字符串字段（只做浅层键值匹配，够读 `name` / `short_name`）。

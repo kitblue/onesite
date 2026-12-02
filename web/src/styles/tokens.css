@@ -56,11 +56,11 @@
   --space-20: 5rem;
 
   /* ---------- 圆角 ---------- */
-  --radius-xs: 5px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-xl: 22px;
+  --radius-xs: 4px;
+  --radius-sm: 6px;
+  --radius-md: 9px;
+  --radius-lg: 12px;
+  --radius-xl: 16px;
   --radius-pill: 999px;
   --radius-circle: 50%;
 
@@ -80,10 +80,10 @@
   --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 
   /* ---------- 布局 ---------- */
-  --container-max: 1280px;
+  --container-max: 1440px;
   --container-pad: var(--space-6);
-  --topbar-h: 68px;
-  --sidebar-w: 248px;
+  --topbar-h: 56px;
+  --sidebar-w: 232px;
 
   /* ---------- 品牌强调色（可被后台设置覆盖 --accent-*） ---------- */
   --accent-500: #4f6bed;

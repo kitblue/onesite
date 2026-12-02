@@ -179,6 +179,21 @@ pub async fn upload(
     })))
 }
 
+/// 导入建站时从资源包里识别出的图标：走同一存储与校验，返回 `/icons/<name>`。
+///
+/// 识别失败（空文件、超限、格式不支持）返回 `None`，由调用方退回默认卡片样式。
+pub(crate) async fn store_bytes(state: &AppState, bytes: &[u8]) -> Option<String> {
+    if bytes.is_empty() || bytes.len() > MAX_ICON_BYTES {
+        return None;
+    }
+    let (ext, _) = sniff(bytes)?;
+    let dir = icon_dir(state).await;
+    tokio::fs::create_dir_all(&dir).await.ok()?;
+    let file_name = random_name(ext);
+    tokio::fs::write(dir.join(&file_name), bytes).await.ok()?;
+    Some(format!("/icons/{file_name}"))
+}
+
 /// `GET /icons/{name}`（匿名可访问）
 ///
 /// 图标内容不可变，直接长缓存；SVG 额外加 CSP，避免被当作脚本页面执行。

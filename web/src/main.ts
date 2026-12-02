@@ -3,7 +3,6 @@ import App from './App.svelte';
 import '$styles/tokens.css';
 import '$styles/base.css';
 import '$styles/components.css';
-import '$styles/admin.css';
 
 const target = document.getElementById('app');
 if (!target) {

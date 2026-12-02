@@ -196,7 +196,7 @@ impl Scan {
                     continue;
                 };
                 if meta.is_dir() {
-                    if depth + 1 <= MAX_SCAN_DEPTH {
+                    if depth < MAX_SCAN_DEPTH {
                         queue.push((path, depth + 1));
                     }
                     continue;

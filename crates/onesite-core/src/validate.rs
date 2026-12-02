@@ -153,7 +153,10 @@ pub fn normalize_site_title(raw: &str) -> Result<String, CoreError> {
     Ok(title.to_owned())
 }
 
-/// 校验站点跳转地址：仅允许 `http` / `https`，且不含空白与控制字符。
+/// 校验站点跳转地址：
+///
+/// - 外链站点：仅允许 `http` / `https`；
+/// - 托管站点：允许站内绝对路径（如 `/s/demo/`），换域名或走反代后依然有效。
 pub fn normalize_site_url(raw: &str) -> Result<String, CoreError> {
     let url = raw.trim();
     if url.is_empty() {
@@ -168,6 +171,15 @@ pub fn normalize_site_url(raw: &str) -> Result<String, CoreError> {
         return Err(CoreError::Validation(
             "站点地址不能包含空白或控制字符".to_owned(),
         ));
+    }
+    if url.starts_with('/') {
+        // `//host/path` 是协议相对地址，会指向站外，不予接受。
+        if url.starts_with("//") {
+            return Err(CoreError::Validation(
+                "站点地址不能使用协议相对地址，请填写 http(s) 或站内路径".to_owned(),
+            ));
+        }
+        return Ok(url.to_owned());
     }
     let lower = url.to_ascii_lowercase();
     if !(lower.starts_with("http://") || lower.starts_with("https://")) {
@@ -391,11 +403,12 @@ mod tests {
     }
 
     #[test]
-    fn site_url_requires_http_scheme() {
+    fn site_url_accepts_http_and_internal_paths() {
         assert_eq!(
             normalize_site_url(" https://example.com/a?b=1 ").unwrap(),
             "https://example.com/a?b=1"
         );
+        assert_eq!(normalize_site_url("/s/demo/").unwrap(), "/s/demo/");
         for bad in [
             "",
             "javascript:alert(1)",
@@ -404,6 +417,7 @@ mod tests {
             "https://",
             "https:///path",
             "https://exa mple.com",
+            "//evil.example.com/x",
         ] {
             assert!(normalize_site_url(bad).is_err(), "`{bad}` 应被拒绝");
         }

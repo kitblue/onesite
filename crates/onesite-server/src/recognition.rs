@@ -167,8 +167,8 @@ pub async fn refresh(state: &AppState) -> Result<RefreshReport, CoreError> {
     let report = RefreshReport {
         skipped: false,
         scanned,
-        changed: changed.drain(..).collect(),
-        upgraded: upgraded.drain(..).collect(),
+        changed: std::mem::take(&mut changed),
+        upgraded: std::mem::take(&mut upgraded),
     };
 
     if !report.changed.is_empty() || !report.upgraded.is_empty() {

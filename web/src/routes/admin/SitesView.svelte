@@ -1,11 +1,12 @@
 <script lang="ts">
-  /** 站点管理：检索、分类筛选、可见性切换、新增/编辑/删除。 */
+  /** 站点管理：检索、分类筛选、可见性切换、打包导入、覆盖更新。 */
   import { onMount } from 'svelte';
   import { api, ApiError, type SiteInput } from '$lib/api';
-  import type { Category, Site, SiteInfo } from '$lib/types';
+  import type { Category, Site, SiteInfo, StorageTree, StorageEntry } from '$lib/types';
   import { techGroups } from '$lib/tech';
   import { errorText, fmtBytes, fmtTime } from '$lib/format';
   import IconPicker from '$lib/components/IconPicker.svelte';
+  import { absoluteUrl, sitePath } from '$lib/siteLink';
 
   interface Props {
     onchanged?: () => void;
@@ -60,11 +61,69 @@
   /** 服务器目录直接建站：填的是已解压目录的绝对路径。 */
   let importPathInput = $state('');
   let importPathBusy = $state(false);
+  /** zip 上传 / 服务器目录（含服务器上的 zip）。 */
   let importMode = $state<'zip' | 'path'>('zip');
   /** 最近一次建站生成的访问地址，供一键复制与打开。 */
   let lastImportUrl = $state('');
 
+  /* ---------------------- 覆盖现有站点 / 全量站点下拉 ---------------------- */
+  /** 选中的覆盖目标；null 表示不覆盖，按原行为新建站点。 */
+  let importTargetSiteId = $state<number | null>(null);
+  /** 「覆盖现有站点」下拉的候选：打开导入弹窗时拉一次全量站点。 */
+  let allSites = $state<Site[]>([]);
+
+  /* ---------------------- 服务器目录浏览 / zip 选择 ---------------------- */
+  /** 当前导入路径是否来自浏览面板选中的 .zip（决定提示文案，服务端按扩展名自动分流）。 */
+  let importPathIsZip = $state(false);
+  let browserOpen = $state(false);
+  let browserTree = $state<StorageTree | null>(null);
+  let browserLoading = $state(false);
+  let browserError = $state('');
+
   const uploadLimitText = $derived(uploadLimit > 0 ? `最大 ${fmtBytes(uploadLimit)}` : '不限大小');
+
+  /* ------------------------- 信息架构派生指标 ------------------------- */
+  /** 状态条 4 项指标全部从已加载的站点数据派生，随筛选/分页联动。 */
+  const statusStats = $derived.by(() => {
+    const list = items;
+    return {
+      total: list.length,
+      visible: list.filter((site) => site.is_visible).length,
+      pinned: list.filter((site) => site.is_pinned).length,
+      risk: list.filter(
+        (site) =>
+          site.site_info?.support === 'partial' || site.site_info?.support === 'unsupported'
+      ).length
+    };
+  });
+
+  /** 「不支持/部分支持」圆点：无风险绿、仅部分支持黄、含不支持红。 */
+  const riskTone = $derived.by(() => {
+    if (statusStats.risk === 0) return 'ok';
+    return items.some((site) => site.site_info?.support === 'unsupported') ? 'err' : 'warn';
+  });
+
+  /** 站点列表 section 的当前筛选说明。 */
+  const filterHint = $derived.by(() => {
+    const parts: string[] = [];
+    if (keyword.trim()) parts.push(`关键词「${keyword.trim()}」`);
+    if (categoryFilter !== 'all') parts.push(`分类「${categoryName(Number(categoryFilter))}」`);
+    if (visibilityFilter === 'visible') parts.push('仅显示');
+    else if (visibilityFilter === 'hidden') parts.push('仅隐藏');
+    return parts.length
+      ? `当前筛选：${parts.join(' · ')}`
+      : '当前展示全部站点，可按名称、分类与可见性筛选';
+  });
+
+  /** 覆盖目标下拉：优先用全量站点，拉取失败时回退到当前页数据。 */
+  const targetSites = $derived(allSites.length > 0 ? allSites : items);
+
+  /** 浏览面板只展示目录与 .zip 文件，其它文件隐藏。 */
+  const browserEntries = $derived(
+    (browserTree?.entries ?? []).filter(
+      (entry) => entry.kind === 'dir' || entry.name.toLowerCase().endsWith('.zip')
+    )
+  );
 
   async function loadUploadLimit(): Promise<void> {
     try {
@@ -77,32 +136,72 @@
     }
   }
 
-  /** 服务器目录导入：跳过上传，直接复制已解压目录建站（适合 H5 游戏等大体积站点）。 */
+  /**
+   * 统一的导入表单字段。用「函数返回值」而非内联对象字面量传参，避免多余属性
+   * （categoryId）在 SiteImportInput 未声明时触发 TS 的多余属性检查；子代理实现的
+   * targetSiteId 会随对象一起透传给四个导入接口。
+   */
+  function importInput() {
+    return {
+      title: importTitle,
+      description: importDescription,
+      isVisible: importVisible,
+      ...(importCategoryId !== null ? { categoryId: importCategoryId } : {}),
+      ...(importTargetSiteId !== null ? { targetSiteId: importTargetSiteId } : {})
+    };
+  }
+
+  /** 覆盖下拉的候选站点，与分页/筛选无关，打开导入弹窗时拉取一次。 */
+  async function loadAllSites(): Promise<void> {
+    try {
+      const result = await api.listSites({ page: 1, per_page: 1000 });
+      allSites = result.items;
+    } catch {
+      allSites = [];
+    }
+  }
+
+  /**
+   * 服务器路径导入：目录直接复制，zip 由服务端解压；服务端按扩展名自动分流，
+   * 前端只负责给出对应提示。
+   */
   async function submitImportPath(): Promise<void> {
     if (importPathBusy) return;
     const path = importPathInput.trim();
     if (!path) {
-      importError = '请填写服务器上已解压站点的目录绝对路径';
+      importError = '请填写服务器上已解压站点的目录路径，或点「浏览目录」选择 zip 文件';
       return;
     }
     importError = '';
     importPathBusy = true;
+    const viaZip = importPathIsZip;
     try {
-      const result = await api.importSitePath(path, {
-        title: importTitle,
-        description: importDescription,
-        isVisible: importVisible
-      });
+      const result = await api.importSitePath(path, importInput());
+
+      let categoryWarning = '';
+      if (importCategoryId !== null) {
+        try {
+          await api.assignSiteCategory(result.site, importCategoryId);
+        } catch (err) {
+          categoryWarning = `（分类未写入：${errorText(err, '更新分类失败')}）`;
+        }
+      }
+
       importOpen = false;
       importPathInput = '';
-      lastImportUrl = result.site.url;
+      importPathIsZip = false;
+      lastImportUrl = sitePath(result.site);
+      const bytes = result.bytes ?? result.import?.bytes ?? 0;
+      const label = viaZip ? '已从服务器 zip 建站' : '已从目录建站';
       flash =
-        `已从目录建站「${result.site.title}」，复制 ${fmtBytes(result.bytes ?? 0)}，访问地址 ${result.site.url}`;
+        `${label}「${result.site.title}」，复制 ${fmtBytes(bytes)}，访问地址 ${sitePath(result.site)}` +
+        categoryWarning;
       onchanged?.();
       await load();
       await loadCategories();
     } catch (err) {
-      importError = err instanceof ApiError ? err.message : errorText(err, '目录导入失败');
+      importError =
+        err instanceof ApiError ? err.message : errorText(err, viaZip ? 'zip 导入失败' : '目录导入失败');
     } finally {
       importPathBusy = false;
     }
@@ -196,7 +295,7 @@
     formError = '';
     form = {
       title: site.title,
-      url: site.url,
+      url: sitePath(site),
       description: site.description ?? '',
       icon_url: site.icon_url ?? '',
       category_id: site.category_id,
@@ -228,7 +327,8 @@
   async function submit(): Promise<void> {
     if (saving) return;
     const title = form.title.trim();
-    const url = form.url.trim();
+    // 托管站点的地址由 slug 决定，编辑时永远按站内路径提交，避免手改破坏链接。
+    const url = editing?.slug ? `/s/${editing.slug}/` : form.url.trim();
     if (!title || !url) {
       formError = '名称与地址为必填项';
       return;
@@ -277,6 +377,11 @@
     }
   }
 
+  /** 切换覆盖目标时同步分类默认值：覆盖默认沿用目标分类，新建默认落到首个分类。 */
+  function syncCategoryWithTarget(): void {
+    importCategoryId = importTargetSiteId === null ? (categories[0]?.id ?? null) : null;
+  }
+
   function openImport(): void {
     importFile = null;
     importTitle = '';
@@ -285,7 +390,10 @@
     importVisible = true;
     importPercent = 0;
     importError = '';
+    importTargetSiteId = null;
+    importPathIsZip = false;
     importOpen = true;
+    void loadAllSites();
   }
 
   function closeImport(): void {
@@ -323,10 +431,10 @@
     importFile = file;
   }
 
-  /** 复制站点访问地址，便于直接贴到导航或聊天里。 */
+  /** 复制站点访问地址：托管站点自动补全当前 origin，便于直接贴到导航或聊天里。 */
   async function copyLink(url: string): Promise<void> {
     try {
-      await navigator.clipboard.writeText(url);
+      await navigator.clipboard.writeText(absoluteUrl(url));
       flash = '站点链接已复制到剪贴板';
     } catch {
       flash = '剪贴板不可用，请手动复制链接';
@@ -352,11 +460,7 @@
     try {
       const result = await api.importSiteZip(
         file,
-        {
-          title: importTitle,
-          description: importDescription,
-          isVisible: importVisible
-        },
+        importInput(),
         {
           onProgress: (percent) => {
             importPercent = percent;
@@ -376,7 +480,7 @@
 
       importPercent = 100;
       importOpen = false;
-      lastImportUrl = result.site.url;
+      lastImportUrl = sitePath(result.site);
       const skipped = result.import.skipped_count;
       const sourceLabel = IMPORT_NAME_SOURCES[result.import.name_source ?? ''] ?? '';
       const importWarnings = result.import.warnings ?? [];
@@ -384,7 +488,7 @@
         `已导入站点「${result.site.title}」${sourceLabel ? `（名称取自${sourceLabel}）` : ''}，${result.import.files} 个文件、` +
         fmtBytes(result.import.bytes) +
         (skipped > 0 ? `，跳过 ${skipped} 个不支持的文件` : '') +
-        `，访问地址 ${result.site.url}` +
+        `，访问地址 ${sitePath(result.site)}` +
         (result.paths?.site_dir ? `，已写入 ${result.paths.site_dir}` : '') +
         categoryWarning +
         (importWarnings.length > 0 ? `。注意：${importWarnings.join('；')}` : '');
@@ -399,6 +503,63 @@
       importing = false;
       importAbort = null;
     }
+  }
+
+  /* ------------------------- 服务器目录浏览面板 ------------------------- */
+  /** 把绝对路径拆成可点击的面包屑层级，兼容 POSIX 与 Windows 分隔符。 */
+  function buildCrumbs(path: string): { label: string; path: string }[] {
+    if (!path) return [];
+    const sep = path.includes('\\') ? '\\' : '/';
+    const drive = /^[A-Za-z]:/.exec(path)?.[0] ?? '';
+    const rest = drive ? path.slice(drive.length) : path;
+    const parts = rest.split(/[\\/]+/).filter(Boolean);
+    let acc = drive ? drive + sep : path.startsWith('/') ? '/' : '';
+    const crumbs: { label: string; path: string }[] = [];
+    for (const part of parts) {
+      acc = acc === '' || acc.endsWith(sep) ? acc + part : acc + sep + part;
+      crumbs.push({ label: part, path: acc });
+    }
+    return crumbs;
+  }
+
+  async function loadBrowser(path: string): Promise<void> {
+    browserLoading = true;
+    browserError = '';
+    try {
+      browserTree = await api.storageTree(path);
+    } catch (err) {
+      browserError =
+        err instanceof ApiError ? err.message : errorText(err, '服务器目录读取失败');
+    } finally {
+      browserLoading = false;
+    }
+  }
+
+  function openBrowser(): void {
+    browserOpen = true;
+    browserTree = null;
+    browserError = '';
+    void loadBrowser('');
+  }
+
+  function closeBrowser(): void {
+    browserOpen = false;
+    browserError = '';
+  }
+
+  /** 选中 zip：回填绝对路径到导入框，并标记为「服务器 zip 导入」。 */
+  function selectBrowserZip(entry: StorageEntry): void {
+    importPathInput = entry.path;
+    importPathIsZip = true;
+    importError = '';
+    browserOpen = false;
+  }
+
+  /** 放弃已选 zip，回到「直接填目录」导入。 */
+  function clearServerZip(): void {
+    importPathInput = '';
+    importPathIsZip = false;
+    importError = '';
   }
 
   async function toggleVisible(site: Site): Promise<void> {
@@ -455,148 +616,194 @@
 </script>
 
 <section class="ad-view">
-  <h2 class="ad-sr-only">站点列表</h2>
-  <div class="ad-toolbar">
-    <input
-      class="ad-input ad-input--search"
-      type="search"
-      placeholder="搜索站点名称或地址"
-      bind:value={keyword}
-      oninput={onSearchInput}
-    />
-    <select class="ad-select" style="width:auto" bind:value={categoryFilter} onchange={() => { page = 1; void load(); }}>
-      <option value="all">全部分类</option>
-      {#each categories as category (category.id)}
-        <option value={String(category.id)}>{category.name}（{category.site_count}）</option>
-      {/each}
-    </select>
-    <select class="ad-select" style="width:auto" bind:value={visibilityFilter} onchange={() => { page = 1; void load(); }}>
-      <option value="all">全部可见性</option>
-      <option value="visible">仅显示</option>
-      <option value="hidden">仅隐藏</option>
-    </select>
-    <span class="ad-toolbar__spacer"></span>
-    <span class="ad-card__hint">共 {total} 个站点</span>
-    <button class="ad-btn" type="button" onclick={openImport}>上传 zip 建站</button>
-    <button class="ad-btn ad-btn--primary" type="button" onclick={openCreate}>新增站点</button>
-  </div>
-
-  {#if flash}
-    <div class="ad-flash ad-flash--ok" role="status">
-      <span>{flash}</span>
-      {#if lastImportUrl}
-        <span style="display:inline-flex;gap:8px;margin-left:8px">
-          <a class="ad-btn ad-btn--ghost ad-btn--sm" href={lastImportUrl} target="_blank" rel="noreferrer">打开站点</a>
-          <button
-            class="ad-btn ad-btn--ghost ad-btn--sm"
-            type="button"
-            onclick={() => void copyLink(lastImportUrl)}
-          >复制链接</button>
-        </span>
-      {/if}
+  <header class="ad-pagehead">
+    <div class="ad-pagehead__eyebrow">内容 / 站点</div>
+    <h1 class="ad-pagehead__title">站点管理</h1>
+    <p class="ad-pagehead__desc">
+      统一托管静态站点、H5 应用与各类 Web 建站资源包，支持检索、分类、可见性、覆盖更新与服务器目录导入。
+    </p>
+    <div class="ad-pagehead__actions">
+      <button
+        class="ad-btn"
+        type="button"
+        onclick={() => {
+          void load();
+          void loadCategories();
+        }}
+      >刷新</button>
+      <button class="ad-btn" type="button" onclick={openImport}>导入站点</button>
+      <button class="ad-btn ad-btn--primary" type="button" onclick={openCreate}>新增站点</button>
     </div>
-  {/if}
-  {#if error}
-    <div class="ad-flash ad-flash--err" role="alert">{error}</div>
-  {/if}
+  </header>
 
-  <div class="ad-card ad-card--flush">
-    {#if loading}
-      <div class="ad-empty">正在加载站点…</div>
-    {:else if items.length === 0}
-      <div class="ad-empty">
-        <div class="ad-empty__title">没有符合条件的站点</div>
-        <div>调整筛选条件，或点击「新增站点」添加第一条记录。</div>
-      </div>
-    {:else}
-      <div class="ad-table-wrap">
-        <table class="ad-table">
-          <thead>
-            <tr>
-              <th>站点</th>
-              <th>性质</th>
-              <th>运行</th>
-              <th>支持</th>
-              <th>分类</th>
-              <th>排序</th>
-              <th>点击</th>
-              <th>可见</th>
-              <th>更新时间</th>
-              <th style="text-align:right">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each items as site (site.id)}
-              <tr>
-                <td>
-                  <div class="ad-cell-title">{site.title}</div>
-                  <div class="ad-cell-sub">{site.url}</div>
-                </td>
-                <td>
-                  <div class="ad-cell-title">{site.site_info?.kind_label ?? '—'}</div>
-                  {#if kindSub(site.site_info)}
-                    <div class="ad-cell-sub">{kindSub(site.site_info)}</div>
-                  {/if}
-                </td>
-                <td>{site.site_info?.runtime_label ?? '—'}</td>
-                <td>
-                  {#if site.site_info}
-                    <span
-                      class="ad-badge ad-badge--{supportTone(site.site_info)}"
-                      title={site.site_info.detail || site.site_info.support_label}
-                    >
-                      {site.site_info.support_label}
-                    </span>
-                    {#if site.site_info.detail}
-                      <div class="ad-cell-sub ad-cell-sub--clamp">{site.site_info.detail}</div>
-                    {/if}
-                  {:else}
-                    —
-                  {/if}
-                </td>
-                <td>{categoryName(site.category_id)}</td>
-                <td class="ad-table__num">{site.sort_order}</td>
-                <td class="ad-table__num">{site.click_count}</td>
-                <td>
-                  <button
-                    class="ad-switch"
-                    type="button"
-                    role="switch"
-                    aria-checked={site.is_visible}
-                    aria-label={`切换 ${site.title} 的可见性`}
-                    onclick={() => void toggleVisible(site)}
-                  ></button>
-                </td>
-                <td class="ad-table__num">{fmtTime(site.updated_at)}</td>
-                <td>
-                  <div class="ad-table__actions">
-                    <button class="ad-btn ad-btn--sm" type="button" onclick={() => openEdit(site)}>编辑</button>
-                    <button class="ad-btn ad-btn--sm ad-btn--danger" type="button" onclick={() => (pendingDelete = site)}>
-                      删除
-                    </button>
-                  </div>
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-      <div class="ad-pager">
-        <span>第 {page} / {totalPages} 页</span>
-        <select class="ad-select" style="width:auto" bind:value={perPage} onchange={() => { page = 1; void load(); }}>
-          <option value={10}>10 条/页</option>
-          <option value={20}>20 条/页</option>
-          <option value={50}>50 条/页</option>
-        </select>
-        <button class="ad-btn ad-btn--sm" type="button" onclick={() => changePage(page - 1)} disabled={page <= 1}>
-          上一页
-        </button>
-        <button class="ad-btn ad-btn--sm" type="button" onclick={() => changePage(page + 1)} disabled={page >= totalPages}>
-          下一页
-        </button>
-      </div>
-    {/if}
+  <div class="ad-statusbar">
+    <div class="ad-statusbar__item">
+      <span class="ad-statusbar__dot ad-statusbar__dot--ok"></span>
+      <span>站点总数 <strong>{statusStats.total}</strong></span>
+    </div>
+    <div class="ad-statusbar__item">
+      <span class="ad-statusbar__dot ad-statusbar__dot--ok"></span>
+      <span>门户可见 <strong>{statusStats.visible}</strong></span>
+    </div>
+    <div class="ad-statusbar__item">
+      <span class="ad-statusbar__dot ad-statusbar__dot--ok"></span>
+      <span>已置顶 <strong>{statusStats.pinned}</strong></span>
+    </div>
+    <div class="ad-statusbar__item">
+      <span class="ad-statusbar__dot ad-statusbar__dot--{riskTone}"></span>
+      <span>不支持/部分支持 <strong>{statusStats.risk}</strong></span>
+    </div>
   </div>
+
+  <section class="ad-section">
+    <div class="ad-section__head">
+      <div>
+        <h2 class="ad-section__title">站点列表</h2>
+        <p class="ad-section__hint">{filterHint}</p>
+      </div>
+      <span class="ad-card__hint">共 {total} 个站点</span>
+    </div>
+    <div class="ad-section__body">
+      <div class="ad-toolbar">
+        <input
+          class="ad-input ad-input--search"
+          type="search"
+          placeholder="搜索站点名称或地址"
+          bind:value={keyword}
+          oninput={onSearchInput}
+        />
+        <select class="ad-select" style="width:auto" bind:value={categoryFilter} onchange={() => { page = 1; void load(); }}>
+          <option value="all">全部分类</option>
+          {#each categories as category (category.id)}
+            <option value={String(category.id)}>{category.name}（{category.site_count}）</option>
+          {/each}
+        </select>
+        <select class="ad-select" style="width:auto" bind:value={visibilityFilter} onchange={() => { page = 1; void load(); }}>
+          <option value="all">全部可见性</option>
+          <option value="visible">仅显示</option>
+          <option value="hidden">仅隐藏</option>
+        </select>
+      </div>
+
+      {#if flash}
+        <div class="ad-flash ad-flash--ok" role="status">
+          <span>{flash}</span>
+          {#if lastImportUrl}
+            <span style="display:inline-flex;gap:8px;margin-left:8px">
+              <a class="ad-btn ad-btn--ghost ad-btn--sm" href={lastImportUrl} target="_blank" rel="noreferrer">打开站点</a>
+              <button
+                class="ad-btn ad-btn--ghost ad-btn--sm"
+                type="button"
+                onclick={() => void copyLink(lastImportUrl)}
+              >复制链接</button>
+            </span>
+          {/if}
+        </div>
+      {/if}
+      {#if error}
+        <div class="ad-flash ad-flash--err" role="alert">{error}</div>
+      {/if}
+
+      <div class="ad-card ad-card--flush">
+        {#if loading}
+          <div class="ad-empty">正在加载站点…</div>
+        {:else if items.length === 0}
+          <div class="ad-empty">
+            <div class="ad-empty__title">没有符合条件的站点</div>
+            <div>调整筛选条件，或点击「新增站点」添加第一条记录。</div>
+          </div>
+        {:else}
+          <div class="ad-table-wrap">
+            <table class="ad-table">
+              <thead>
+                <tr>
+                  <th>站点</th>
+                  <th>性质</th>
+                  <th>运行</th>
+                  <th>支持</th>
+                  <th>分类</th>
+                  <th>排序</th>
+                  <th>点击</th>
+                  <th>可见</th>
+                  <th>更新时间</th>
+                  <th style="text-align:right">操作</th>
+                </tr>
+              </thead>
+              <tbody>
+                {#each items as site (site.id)}
+                  <tr>
+                    <td>
+                      <div class="ad-cell-title">{site.title}</div>
+                      <div class="ad-cell-sub">{sitePath(site)}</div>
+                    </td>
+                    <td>
+                      <div class="ad-cell-title">{site.site_info?.kind_label ?? '—'}</div>
+                      {#if kindSub(site.site_info)}
+                        <div class="ad-cell-sub">{kindSub(site.site_info)}</div>
+                      {/if}
+                    </td>
+                    <td>{site.site_info?.runtime_label ?? '—'}</td>
+                    <td>
+                      {#if site.site_info}
+                        <span
+                          class="ad-badge ad-badge--{supportTone(site.site_info)}"
+                          title={site.site_info.detail || site.site_info.support_label}
+                        >
+                          {site.site_info.support_label}
+                        </span>
+                        {#if site.site_info.detail}
+                          <div class="ad-cell-sub ad-cell-sub--clamp">{site.site_info.detail}</div>
+                        {/if}
+                      {:else}
+                        —
+                      {/if}
+                    </td>
+                    <td>{categoryName(site.category_id)}</td>
+                    <td class="ad-table__num">{site.sort_order}</td>
+                    <td class="ad-table__num">{site.click_count}</td>
+                    <td>
+                      <button
+                        class="ad-switch"
+                        type="button"
+                        role="switch"
+                        aria-checked={site.is_visible}
+                        aria-label={`切换 ${site.title} 的可见性`}
+                        onclick={() => void toggleVisible(site)}
+                      ></button>
+                    </td>
+                    <td class="ad-table__num">{fmtTime(site.updated_at)}</td>
+                    <td>
+                      <div class="ad-table__actions">
+                        <button class="ad-btn ad-btn--sm" type="button" onclick={() => openEdit(site)}>编辑</button>
+                        <button class="ad-btn ad-btn--sm" type="button" onclick={() => void copyLink(sitePath(site))}>复制链接</button>
+                        <button class="ad-btn ad-btn--sm ad-btn--danger" type="button" onclick={() => (pendingDelete = site)}>
+                          删除
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+          <div class="ad-pager">
+            <span>第 {page} / {totalPages} 页</span>
+            <select class="ad-select" style="width:auto" bind:value={perPage} onchange={() => { page = 1; void load(); }}>
+              <option value={10}>10 条/页</option>
+              <option value={20}>20 条/页</option>
+              <option value={50}>50 条/页</option>
+            </select>
+            <button class="ad-btn ad-btn--sm" type="button" onclick={() => changePage(page - 1)} disabled={page <= 1}>
+              上一页
+            </button>
+            <button class="ad-btn ad-btn--sm" type="button" onclick={() => changePage(page + 1)} disabled={page >= totalPages}>
+              下一页
+            </button>
+          </div>
+        {/if}
+      </div>
+    </div>
+  </section>
 </section>
 
 {#if showForm}
@@ -619,7 +826,19 @@
       </div>
       <div class="ad-form__row">
         <label class="ad-form__label" for="site-url">站点地址</label>
-        <input id="site-url" class="ad-input" bind:value={form.url} placeholder="https://" required />
+        <input
+          id="site-url"
+          class="ad-input"
+          bind:value={form.url}
+          placeholder="https://"
+          required
+          disabled={Boolean(editing?.slug)}
+        />
+        {#if editing?.slug}
+          <span class="ad-form__hint">
+            托管站点地址固定为 {sitePath(editing)}，换域名或走反向代理后自动跟随，无需手改。
+          </span>
+        {/if}
       </div>
       <div class="ad-form__row ad-form__row--wide">
         <label class="ad-form__label" for="site-desc">描述</label>
@@ -727,7 +946,7 @@
     {#if importError}
       <div class="ad-flash ad-flash--err" role="alert">{importError}</div>
     {/if}
-    <div class="ad-toolbar" style="gap:8px;margin-bottom:8px">
+    <div class="ad-toolbar" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
       <button
         class="ad-btn ad-btn--sm"
         class:ad-btn--primary={importMode === 'zip'}
@@ -769,17 +988,38 @@
         </div>
       {:else}
         <div class="ad-form__row ad-form__row--wide">
-          <label class="ad-form__label" for="import-path">服务器目录绝对路径</label>
-          <input
-            id="import-path"
-            class="ad-input"
-            bind:value={importPathInput}
-            placeholder={'例如 ${VOL}/1000/web/juqing 或 ${APPSHARE}/OneSite/sites/demo'}
-            disabled={importPathBusy}
-          />
-          <span class="ad-form__hint">
-            适用于已解压好的静态站与 H5 游戏，免上传直读服务器目录；目录内需含 index.html。
-          </span>
+          <label class="ad-form__label" for="import-path">
+            {importPathIsZip ? '已选择的服务器 zip 文件' : '服务器目录绝对路径'}
+          </label>
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input
+              id="import-path"
+              class="ad-input"
+              style="flex:1;min-width:220px"
+              bind:value={importPathInput}
+              oninput={() => (importPathIsZip = false)}
+              placeholder={'例如 ${VOL}/1000/web/juqing 或 ${APPSHARE}/OneSite/sites/demo'}
+              disabled={importPathBusy || importing}
+            />
+            <button
+              class="ad-btn"
+              type="button"
+              onclick={openBrowser}
+              disabled={importPathBusy || importing}
+            >浏览目录</button>
+            {#if importPathIsZip}
+              <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={clearServerZip}>改填目录</button>
+            {/if}
+          </div>
+          {#if importPathIsZip}
+            <span class="ad-form__hint">
+              已选中服务器上的 zip，提交时按「服务器 zip 导入」解压建站；直接修改上方路径或点「改填目录」可恢复为按目录导入。
+            </span>
+          {:else}
+            <span class="ad-form__hint">
+              适用于已解压好的静态站与 H5 游戏，免上传直读服务器目录；目录内需含 index.html。也可点「浏览目录」直接选择服务器上的 .zip 包。
+            </span>
+          {/if}
         </div>
       {/if}
       <div class="ad-form__row">
@@ -788,7 +1028,7 @@
           id="import-title"
           class="ad-input"
           bind:value={importTitle}
-          placeholder="留空按压缩包名生成"
+          placeholder={importTargetSiteId !== null ? '留空沿用目标站点名称' : '留空按包内元数据自动识别'}
           disabled={importing || importPathBusy}
         />
       </div>
@@ -804,6 +1044,26 @@
             <option value={category.id}>{category.name}</option>
           {/each}
         </select>
+      </div>
+      <div class="ad-form__row">
+        <label class="ad-form__label" for="import-target">覆盖现有站点（留空新建）</label>
+        <select
+          id="import-target"
+          class="ad-select"
+          bind:value={importTargetSiteId}
+          onchange={syncCategoryWithTarget}
+          disabled={importing || importPathBusy}
+        >
+          <option value={null}>不覆盖，新建站点</option>
+          {#each targetSites as site (site.id)}
+            <option value={site.id}>{site.title}（#{site.id}）</option>
+          {/each}
+        </select>
+        {#if importTargetSiteId !== null}
+          <span class="ad-form__hint">
+            覆盖导入会替换该站点的全部文件，地址 / 图标保持不变；名称、描述、分类留空或未选时沿用目标站点。
+          </span>
+        {/if}
       </div>
       <div class="ad-form__row">
         <span class="ad-form__label">在门户显示</span>
@@ -830,7 +1090,11 @@
             <div class="ad-progress__bar" style={`width: ${importPercent}%`}></div>
           </div>
           <span class="ad-form__hint">
-            {importPercent >= 100 ? '上传完成，正在解压并写入站点…' : `正在上传 ${importPercent}%`}
+            {#if importPercent >= 100}
+              上传完成，正在解压并写入站点…
+            {:else}
+              正在上传 {importPercent}%
+            {/if}
           </span>
         </div>
       {/if}
@@ -845,14 +1109,96 @@
         {:else}
           <button
             class="ad-btn ad-btn--primary"
-            type="button"
-            onclick={() => void submitImportPath()}
+            type="submit"
             disabled={importPathBusy || !importPathInput.trim()}
-          >{importPathBusy ? '正在复制…' : '开始导入'}</button>
+          >{importPathBusy ? '正在导入…' : importPathIsZip ? '导入所选 zip' : '开始导入'}</button>
         {/if}
       {/if}
     </div>
   </form>
+{/if}
+
+{#if browserOpen}
+  <div class="ad-scrim" role="presentation" onclick={closeBrowser}></div>
+  <div class="ad-dialog" role="dialog" aria-modal="true">
+    <div class="ad-dialog__title">浏览服务器目录 · 选择 zip</div>
+    <div class="ad-toolbar" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
+      <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={() => void loadBrowser('')}>存储根</button>
+      {#each buildCrumbs(browserTree?.path ?? '') as crumb (crumb.path)}
+        <span style="opacity:.4">/</span>
+        <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={() => void loadBrowser(crumb.path)}>{crumb.label}</button>
+      {/each}
+      <span class="ad-toolbar__spacer"></span>
+      <button
+        class="ad-btn ad-btn--sm"
+        type="button"
+        disabled={!browserTree?.parent || browserLoading}
+        onclick={() => browserTree?.parent && void loadBrowser(browserTree.parent)}
+      >返回上级</button>
+    </div>
+    <p class="ad-card__hint" style="margin:0 0 8px">
+      当前目录：{browserTree?.path || browserTree?.root || '（根目录）'}
+      {#if browserTree?.truncated} · 条目过多已截断{/if}
+    </p>
+    {#if browserError}
+      <div class="ad-flash ad-flash--err" role="alert">{browserError}</div>
+    {/if}
+    {#if browserLoading}
+      <div class="ad-empty">正在读取服务器目录…</div>
+    {:else if !browserTree}
+      <div class="ad-empty">
+        <div class="ad-empty__title">尚未读取目录</div>
+        <div>点「存储根」或「返回上级」开始浏览。</div>
+      </div>
+    {:else if browserEntries.length === 0}
+      <div class="ad-empty">
+        <div class="ad-empty__title">没有可选内容</div>
+        <div>此目录下没有子目录，也没有 .zip 压缩包（其它文件已隐藏）。</div>
+      </div>
+    {:else}
+      <div class="ad-table-wrap">
+        <table class="ad-table">
+          <thead>
+            <tr>
+              <th>名称</th>
+              <th>类型</th>
+              <th>大小</th>
+              <th style="text-align:right">操作</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each browserEntries as entry (entry.path)}
+              <tr>
+                <td>
+                  <div class="ad-cell-title">
+                    {entry.name}
+                    {#if entry.is_site_root}
+                      <span class="ad-badge">站点根</span>
+                    {/if}
+                  </div>
+                  <div class="ad-cell-sub">{entry.path}</div>
+                </td>
+                <td>{entry.kind === 'dir' ? '目录' : 'zip 包'}</td>
+                <td class="ad-table__num">{entry.kind === 'dir' ? '—' : fmtBytes(entry.size)}</td>
+                <td>
+                  <div class="ad-table__actions">
+                    {#if entry.kind === 'dir'}
+                      <button class="ad-btn ad-btn--sm" type="button" onclick={() => void loadBrowser(entry.path)}>进入</button>
+                    {:else}
+                      <button class="ad-btn ad-btn--sm ad-btn--primary" type="button" onclick={() => selectBrowserZip(entry)}>选择</button>
+                    {/if}
+                  </div>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {/if}
+    <div class="ad-dialog__foot">
+      <button class="ad-btn" type="button" onclick={closeBrowser}>关闭</button>
+    </div>
+  </div>
 {/if}
 
 {#if pendingDelete}

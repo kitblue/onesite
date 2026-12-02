@@ -77,10 +77,7 @@ fn find_source_script(html: &str) -> Option<(usize, usize, String)> {
     let mut cursor = 0usize;
     while let Some(rel) = lower[cursor..].find("<script") {
         let start = cursor + rel;
-        let open_end = match lower[start..].find('>') {
-            Some(pos) => start + pos,
-            None => return None,
-        };
+        let open_end = start + lower[start..].find('>')?;
         let attrs = &html[start + "<script".len()..open_end];
         let self_closing = attrs.trim_end().ends_with('/');
         let mut end = open_end + 1;

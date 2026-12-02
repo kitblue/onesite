@@ -9,12 +9,12 @@ use std::path::{Path, PathBuf};
 use axum::body::Bytes;
 use axum::extract::Path as UrlPath;
 use axum::extract::{Multipart, State};
-use axum::http::header;
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use serde_json::{json, Value};
 use tokio::io::AsyncWriteExt;
 
+use onesite_core::model::Site;
 use onesite_core::validate;
 
 use crate::api::{record_audit, require_admin, require_csrf};
@@ -37,6 +37,90 @@ struct ImportForm {
     slug: Option<String>,
     description: Option<String>,
     is_visible: Option<bool>,
+    /// 覆盖现有站点：文件替换目标目录，保留 slug/分类/排序等元数据。
+    target_site_id: Option<i64>,
+}
+
+impl ImportForm {
+    /// 从 JSON 请求体里读取导入字段（服务器目录 / 服务器 zip 导入共用）。
+    fn from_json(body: &Value) -> Self {
+        let text = |key: &str| {
+            body.get(key)
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+                .filter(|value| !value.trim().is_empty())
+        };
+        Self {
+            title: text("title"),
+            slug: text("slug"),
+            description: text("description"),
+            is_visible: body.get("is_visible").and_then(Value::as_bool),
+            target_site_id: body.get("target_site_id").and_then(Value::as_i64),
+        }
+    }
+}
+
+/// 解析后的导入元数据：覆盖目标、地址、标题、描述、可见性。
+struct ImportMeta {
+    target: Option<Site>,
+    slug: String,
+    title: String,
+    description: String,
+    is_visible: bool,
+}
+
+/// 覆盖导入沿用目标站点已生效的元数据，新建则回退到名称探测结果。
+async fn resolve_import_meta(
+    state: &AppState,
+    identity: &naming::WebIdentity,
+    form: &ImportForm,
+) -> Result<ImportMeta, ApiError> {
+    let target = match form.target_site_id {
+        Some(id) => Some(find_target(state, id).await?),
+        None => None,
+    };
+
+    let slug_raw = match &target {
+        Some(existing) => existing.slug.clone().ok_or_else(|| {
+            ApiError::bad_request("not_hosted", "目标站点不是托管站点，无法覆盖其目录")
+        })?,
+        None => match form.slug.as_deref().map(str::trim) {
+            Some(value) if !value.is_empty() => value.to_owned(),
+            _ => identity.slug.clone(),
+        },
+    };
+    let slug = validate::normalize_slug(&slug_raw).map_err(|err| {
+        ApiError::bad_request("invalid_slug", format!("站点的站点标识不可用：{err}"))
+    })?;
+
+    let title_raw = match form.title.as_deref().map(str::trim) {
+        Some(value) if !value.is_empty() => value.to_owned(),
+        _ => target
+            .as_ref()
+            .map(|site| site.title.clone())
+            .unwrap_or_else(|| identity.title.clone()),
+    };
+    let title = truncate_chars(&title_raw, 60);
+    let description = match form.description.as_deref().map(str::trim) {
+        Some(value) if !value.is_empty() => value.to_owned(),
+        _ => target
+            .as_ref()
+            .map(|site| site.description.clone())
+            .filter(|value| !value.is_empty())
+            .or_else(|| identity.description.clone())
+            .unwrap_or_default(),
+    };
+    let is_visible = form
+        .is_visible
+        .unwrap_or_else(|| target.as_ref().map(|site| site.is_visible).unwrap_or(true));
+
+    Ok(ImportMeta {
+        target,
+        slug,
+        title,
+        description,
+        is_visible,
+    })
 }
 
 /// `POST /api/sites/import`：上传 zip 包，解压为可访问的静态站点。
@@ -44,12 +128,45 @@ pub async fn import_zip(
     State(state): State<AppState>,
     session: Session,
     headers: HeaderMap,
-    mut multipart: Multipart,
+    multipart: Multipart,
 ) -> Result<Json<Value>, ApiError> {
     require_csrf(&headers, &state)?;
+    let (zip_path, original_name, form) = read_zip_upload(&state, multipart).await?;
 
+    // 上传包已完整落盘，解压与建站转后台执行：大包解压会超过代理读超时，
+    // 同步等待会被掐断连接（前端报“上传连接中断”），这里立刻回 job_id 由前端轮询。
+    let job_id = new_job_id();
+    let bg_state = state.clone();
+    let bg_headers = headers.clone();
+    let bg_user = session.0.user.id;
+    spawn_import_job(&state, &job_id, async move {
+        let outcome = prepare_and_import(
+            &bg_state,
+            &bg_headers,
+            bg_user,
+            &zip_path,
+            &original_name,
+            &form,
+        )
+        .await;
+        // 提交后统一清理上传包。
+        let _ = tokio::fs::remove_file(&zip_path).await;
+        outcome
+    });
+
+    Ok(json_ok(json!({
+        "job_id": job_id,
+        "status": "running",
+    })))
+}
+
+/// 读取 multipart 表单：文件落盘 + 站点字段，体积上限按设置项动态判断。
+async fn read_zip_upload(
+    state: &AppState,
+    mut multipart: Multipart,
+) -> Result<(PathBuf, String, ImportForm), ApiError> {
     let mut form = ImportForm::default();
-    let limit = upload_limit_bytes(&state).await;
+    let limit = upload_limit_bytes(state).await;
     let mut upload: Option<(PathBuf, String)> = None;
 
     while let Some(field) = multipart.next_field().await.map_err(|err| {
@@ -67,7 +184,7 @@ pub async fn import_zip(
                 .file_name()
                 .map(|value| value.to_owned())
                 .unwrap_or_else(|| "site.zip".to_owned());
-            let staging = upload_path(&state).await?;
+            let staging = upload_path(state).await?;
             let mut handle = tokio::fs::File::create(&staging)
                 .await
                 .map_err(|err| ApiError::internal(format!("创建上传临时文件失败：{err}")))?;
@@ -118,6 +235,7 @@ pub async fn import_zip(
                     "1" | "true" | "yes" | "on"
                 ))
             }
+            "target_site_id" => form.target_site_id = text.trim().parse::<i64>().ok(),
             _ => {}
         }
     }
@@ -128,32 +246,7 @@ pub async fn import_zip(
             "请选择要上传的 zip 压缩包（表单字段名 file）",
         ));
     };
-
-    // 上传包已完整落盘，解压与建站转后台执行：大包解压会超过代理读超时，
-    // 同步等待会被掐断连接（前端报“上传连接中断”），这里立刻回 job_id 由前端轮询。
-    let job_id = new_job_id();
-    let bg_state = state.clone();
-    let bg_headers = headers.clone();
-    let bg_user = session.0.user.id;
-    spawn_import_job(&state, &job_id, async move {
-        let outcome = prepare_and_import(
-            &bg_state,
-            &bg_headers,
-            bg_user,
-            &zip_path,
-            &original_name,
-            &form,
-        )
-        .await;
-        // 提交后统一清理上传包。
-        let _ = tokio::fs::remove_file(&zip_path).await;
-        outcome
-    });
-
-    Ok(json_ok(json!({
-        "job_id": job_id,
-        "status": "running",
-    })))
+    Ok((zip_path, original_name, form))
 }
 
 /// 分片上传：单块最大字节数，超过由路由层拒绝。
@@ -320,6 +413,7 @@ pub async fn chunk_complete(
             .and_then(Value::as_str)
             .map(str::to_owned),
         is_visible: body.get("is_visible").and_then(Value::as_bool),
+        target_site_id: body.get("target_site_id").and_then(Value::as_i64),
     };
 
     // 解压 + 建站转后台执行：大包解压常常超过反向代理的读超时，
@@ -495,44 +589,22 @@ async fn prepare_and_import(
             .unwrap_or_else(|_| naming::from_stem(&stem))
     };
 
-    let slug_raw = match form.slug.as_deref().map(str::trim) {
-        Some(value) if !value.is_empty() => value.to_owned(),
-        _ => identity.slug.clone(),
-    };
-    let slug = validate::normalize_slug(&slug_raw).map_err(|err| {
-        ApiError::bad_request("invalid_slug", format!("站点的站点标识不可用：{err}"))
-    })?;
-
-    let title_raw = match form.title.as_deref().map(str::trim) {
-        Some(value) if !value.is_empty() => value.to_owned(),
-        _ => identity.title.clone(),
-    };
-    let title = truncate_chars(&title_raw, 60);
-    let description = form
-        .description
-        .as_deref()
-        .map(str::trim)
-        .unwrap_or_default()
-        .to_owned();
+    let meta = resolve_import_meta(state, &identity, form).await?;
 
     // 目录可能刚从后台改到共享目录，落盘前先建好，避免解压时父目录不存在。
     let dirs = crate::paths::resolve(state).await;
     dirs.ensure()
         .map_err(|err| ApiError::internal(format!("创建站点目录失败：{err}")))?;
     let sites_dir = dirs.sites_dir;
-    // 地址一律自动生成：目录重名时追加序号，不向用户索取托管路径。
-    let slug = unique_slug(&sites_dir, &slug);
-    let dest = sites_dir.join(&slug);
+    // 新建时地址一律自动生成：目录重名时追加序号，不向用户索取托管路径；
+    // 覆盖时沿用目标站点已生效的地址。
+    let slug = if meta.target.is_some() {
+        meta.slug.clone()
+    } else {
+        unique_slug(&sites_dir, &meta.slug)
+    };
 
-    let index_file = settings::load(&state.db)
-        .await
-        .map(|flat| {
-            flat.get("hosting.index_file")
-                .map(|value| value.trim().to_owned())
-                .filter(|value| !value.is_empty())
-                .unwrap_or_else(|| "index.html".to_owned())
-        })
-        .unwrap_or_else(|_| "index.html".to_owned());
+    let index_file = index_file_setting(state).await;
 
     let staging = sites_dir.join(format!(
         ".import-{}-{:016x}",
@@ -568,30 +640,30 @@ async fn prepare_and_import(
         }
     };
 
-    if let Err(err) = tokio::fs::rename(&staging, &dest).await {
-        cleanup_dir(&staging).await;
-        return Err(ApiError::internal(format!("落盘站点目录失败：{err}")));
-    }
-
-    let input = SiteInput {
-        title,
-        url: site_url(headers, state, &slug),
-        description,
-        icon_url: String::new(),
-        category_id: None,
-        slug: Some(slug.clone()),
-        sort_order: None,
-        is_pinned: false,
-        is_visible: form.is_visible.unwrap_or(true),
+    // 资源包里带图标（manifest icons / link rel=icon / favicon）时自动用作卡片图标；
+    // 覆盖导入且原站点已有图标时不打扰用户的手动设置。
+    let icon_url = if meta
+        .target
+        .as_ref()
+        .map(|site| site.icon_url.is_empty())
+        .unwrap_or(true)
+    {
+        detect_icon(state, &staging).await
+    } else {
+        None
     };
 
-    let site = match sites::create(&state.db, input).await {
-        Ok(site) => site,
-        Err(err) => {
-            cleanup_dir(&dest).await;
-            return Err(ApiError::from(err));
-        }
-    };
+    let finalized = finalize_site(
+        state,
+        &staging,
+        &slug,
+        meta.target.as_ref(),
+        meta.title,
+        meta.description,
+        meta.is_visible,
+        icon_url,
+    )
+    .await?;
 
     // 归档原始 zip（设置项 `hosting.keep_zip` 可关闭），便于回溯与重建站点。
     let archived = if keep_zip_enabled(state).await {
@@ -600,16 +672,14 @@ async fn prepare_and_import(
         None
     };
 
-    // 建站随即探测一次技术指纹：门户详情页只读缓存，提前算好首屏就能看到。
-    let tags = crate::tech::ensure(state, site.id, &slug).await;
-
     record_audit(
         state,
         Some(user_id),
         "site.import",
-        format!("site:{}", site.id),
+        format!("site:{}", finalized.site.id),
         format!(
-            "slug={slug};files={};bytes={};rewritten={};skipped={}",
+            "slug={slug};replaced={};files={};bytes={};rewritten={};skipped={}",
+            finalized.replaced,
             report.files,
             report.bytes,
             report.rewritten,
@@ -619,18 +689,160 @@ async fn prepare_and_import(
     )
     .await;
 
-    let site_value = serde_json::to_value(&site)
+    let site_value = serde_json::to_value(&finalized.site)
         .map_err(|err| ApiError::internal(format!("序列化站点失败：{err}")))?;
     Ok(json_ok(json!({
-        "site": crate::tech::attach(site_value, &tags),
+        "site": crate::tech::attach(site_value, &finalized.tags),
         "import": import_summary(&report, identity.source.as_str()),
+        "replaced": finalized.replaced,
         "archive": archived,
         "paths": {
-            "site_dir": absolute_path(&dest),
+            "site_dir": absolute_path(&sites_dir.join(&slug)),
             "archive": archived,
         },
     }))
     .0)
+}
+
+/// 落库结果：站点记录、技术标签、是否覆盖了旧站点。
+struct Finalized {
+    site: Site,
+    tags: Vec<crate::tech::TechTag>,
+    replaced: bool,
+}
+
+/// 从暂存目录识别资源包里的图标并落库，返回 `/icons/<name>`。
+async fn detect_icon(state: &AppState, dir: &Path) -> Option<String> {
+    let probe = dir.to_path_buf();
+    let candidates = tokio::task::spawn_blocking(move || naming::icon_candidates(&probe))
+        .await
+        .ok()?;
+    for (_, bytes) in candidates {
+        if let Some(url) = crate::api::icons::store_bytes(state, &bytes).await {
+            return Some(url);
+        }
+    }
+    None
+}
+
+/// 把暂存目录正式落盘并写入站点记录。
+///
+/// - `target = Some(existing)`：覆盖旧站点目录（旧目录先挪开，新目录就位后清理），
+///   保留 slug / 分类 / 排序 / 置顶等元数据，并重扫技术指纹；
+/// - `target = None`：新建站点记录并探测技术指纹。
+#[allow(clippy::too_many_arguments)]
+async fn finalize_site(
+    state: &AppState,
+    staging: &Path,
+    slug: &str,
+    target: Option<&Site>,
+    title: String,
+    description: String,
+    is_visible: bool,
+    icon_url: Option<String>,
+) -> Result<Finalized, ApiError> {
+    let dirs = crate::paths::resolve(state).await;
+    let dest = dirs.sites_dir.join(slug);
+    if let Some(existing) = target {
+        let backup = dirs
+            .sites_dir
+            .join(format!(".replace-{slug}-{:016x}", rand::random::<u64>()));
+        if dest.exists() {
+            if let Err(err) = tokio::fs::rename(&dest, &backup).await {
+                cleanup_dir(staging).await;
+                return Err(ApiError::internal(format!("备份旧站点目录失败：{err}")));
+            }
+        }
+        if let Err(err) = tokio::fs::rename(staging, &dest).await {
+            // 回滚旧目录，避免覆盖失败后站点直接消失。
+            let _ = tokio::fs::rename(&backup, &dest).await;
+            cleanup_dir(staging).await;
+            return Err(ApiError::internal(format!("落盘站点目录失败：{err}")));
+        }
+        cleanup_dir(&backup).await;
+        let input = SiteInput {
+            title,
+            url: existing.url.clone(),
+            description,
+            icon_url: if existing.icon_url.is_empty() {
+                icon_url.unwrap_or_default()
+            } else {
+                existing.icon_url.clone()
+            },
+            category_id: existing.category_id,
+            slug: Some(slug.to_owned()),
+            sort_order: Some(existing.sort_order),
+            is_pinned: existing.is_pinned,
+            is_visible,
+        };
+        let site = sites::update(&state.db, existing.id, input)
+            .await
+            .map_err(ApiError::from)?;
+        let tags = crate::tech::rescan(state, site.id, slug).await;
+        return Ok(Finalized {
+            site,
+            tags,
+            replaced: true,
+        });
+    }
+
+    if let Err(err) = tokio::fs::rename(staging, &dest).await {
+        cleanup_dir(staging).await;
+        return Err(ApiError::internal(format!("落盘站点目录失败：{err}")));
+    }
+    let input = SiteInput {
+        title,
+        // 托管站点存站内路径：换域名、换端口或走反向代理后链接依然有效，
+        // 前台按当前访问入口展开为完整地址。
+        url: format!("/s/{slug}/"),
+        description,
+        icon_url: icon_url.unwrap_or_default(),
+        category_id: None,
+        slug: Some(slug.to_owned()),
+        sort_order: None,
+        is_pinned: false,
+        is_visible,
+    };
+    let site = match sites::create(&state.db, input).await {
+        Ok(site) => site,
+        Err(err) => {
+            cleanup_dir(&dest).await;
+            return Err(ApiError::from(err));
+        }
+    };
+    let tags = crate::tech::ensure(state, site.id, slug).await;
+    Ok(Finalized {
+        site,
+        tags,
+        replaced: false,
+    })
+}
+
+/// 查询覆盖导入的目标站点，不存在时报 404。
+async fn find_target(state: &AppState, id: i64) -> Result<Site, ApiError> {
+    sites::find(&state.db, id)
+        .await
+        .map_err(ApiError::from)?
+        .ok_or_else(|| {
+            ApiError::new(
+                StatusCode::NOT_FOUND,
+                "site_not_found",
+                format!("要覆盖的站点 #{id} 不存在，可能已被删除"),
+            )
+        })
+}
+
+/// 站点入口文件设置（`hosting.index_file`，默认 index.html）。
+async fn index_file_setting(state: &AppState) -> String {
+    settings::load(&state.db)
+        .await
+        .map(|flat| {
+            flat.get("hosting.index_file")
+                .map(|value| value.trim().to_owned())
+                .filter(|value| !value.is_empty())
+                .unwrap_or_else(|| "index.html".to_owned())
+        })
+        .unwrap_or_else(|_| "index.html".to_owned())
 }
 
 /// 生成后台导入作业 id。
@@ -676,10 +888,13 @@ where
     });
 }
 
-/// `POST /api/sites/import-path`：把服务器上已解压好的站点目录直接登记为站点。
+/// `POST /api/sites/import-path`：把服务器上的目录或 zip 包直接登记为站点。
 ///
 /// 请求体：`{ "path": "/vol2/@appshare/x/dist/site", "title"?: "", "slug"?: "",
-/// "description"?: "", "is_visible"?: true }`
+/// "description"?: "", "is_visible"?: true, "target_site_id"?: 3 }`
+///
+/// 路径为目录时复制目录建站；为 `.zip` 时走解压建站（与上传 zip 同一管线），
+/// 源 zip 文件不会被移动或删除。
 pub async fn import_path(
     State(state): State<AppState>,
     session: Session,
@@ -694,11 +909,11 @@ pub async fn import_path(
         .and_then(Value::as_str)
         .map(str::trim)
         .filter(|value| !value.is_empty())
-        .ok_or_else(|| ApiError::bad_request("missing_path", "请提供站点目录的绝对路径"))?;
+        .ok_or_else(|| ApiError::bad_request("missing_path", "请提供站点目录或 zip 的绝对路径"))?;
     // 支持 ${VOL} / ${APPSHARE} 变量写法，避免用户在不同卷号机器上手改路径。
     let expanded = crate::paths::expand(raw, crate::paths::detect_vol().as_deref())
         .ok_or_else(|| ApiError::bad_request("unknown_variable", "路径中存在无法识别的变量"))?;
-    let src = PathBuf::from(expanded);
+    let src = expanded;
     if !src.is_absolute() {
         return Err(ApiError::bad_request(
             "invalid_path",
@@ -708,10 +923,54 @@ pub async fn import_path(
     let meta = tokio::fs::metadata(&src)
         .await
         .map_err(|err| ApiError::bad_request("path_not_found", format!("路径不可访问：{err}")))?;
+
+    let form = ImportForm::from_json(&body);
+    // 覆盖目标先查一次，提交时立刻回报 404，不必等后台作业。
+    if let Some(id) = form.target_site_id {
+        find_target(&state, id).await?;
+    }
+
+    if meta.is_file() {
+        let is_zip = src
+            .extension()
+            .map(|ext| ext.eq_ignore_ascii_case("zip"))
+            .unwrap_or(false);
+        if !is_zip {
+            return Err(ApiError::bad_request(
+                "invalid_path",
+                "路径指向的文件不是 .zip；请提供已解压的站点目录或 zip 压缩包",
+            ));
+        }
+        let original_name = src
+            .file_name()
+            .map(|value| value.to_string_lossy().to_string())
+            .unwrap_or_else(|| "site.zip".to_owned());
+        let job_id = new_job_id();
+        let bg_state = state.clone();
+        let bg_headers = headers.clone();
+        let bg_user = session.0.user.id;
+        let bg_form = form;
+        spawn_import_job(&state, &job_id, async move {
+            // 服务器上的 zip 只读：解压建站后源文件保持原样。
+            prepare_and_import(
+                &bg_state,
+                &bg_headers,
+                bg_user,
+                &src,
+                &original_name,
+                &bg_form,
+            )
+            .await
+        });
+        return Ok(json_ok(json!({
+            "job_id": job_id,
+            "status": "running",
+        })));
+    }
     if !meta.is_dir() {
         return Err(ApiError::bad_request(
             "invalid_path",
-            "请提供已解压的站点目录；.zip 请走上传导入",
+            "路径既不是目录也不是文件",
         ));
     }
 
@@ -728,34 +987,7 @@ pub async fn import_path(
             .await
             .unwrap_or_else(|_| naming::from_stem(&stem))
     };
-    let slug_raw = body
-        .get("slug")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(str::to_owned)
-        .unwrap_or_else(|| identity.slug.clone());
-    // 站点标识先做一次同步校验，失败立刻回报，不必等到后台作业。
-    validate::normalize_slug(&slug_raw)
-        .map_err(|err| ApiError::bad_request("invalid_slug", format!("站点标识不可用：{err}")))?;
-
-    let title = body
-        .get("title")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .filter(|value| !value.is_empty())
-        .map(|value| truncate_chars(value, 60))
-        .unwrap_or_else(|| identity.title.clone());
-    let description = body
-        .get("description")
-        .and_then(Value::as_str)
-        .map(str::trim)
-        .unwrap_or_default()
-        .to_owned();
-    let is_visible = body
-        .get("is_visible")
-        .and_then(Value::as_bool)
-        .unwrap_or(true);
+    let meta = resolve_import_meta(&state, &identity, &form).await?;
 
     // 大目录复制与建站耗时可超过代理读超时，统一转后台作业，前端轮询 job 取结果。
     let job_id = new_job_id();
@@ -765,18 +997,7 @@ pub async fn import_path(
     let bg_src = src.clone();
     let bg_raw = raw.to_owned();
     spawn_import_job(&state, &job_id, async move {
-        run_path_import(
-            bg_state,
-            bg_headers,
-            bg_user,
-            bg_src,
-            bg_raw,
-            slug_raw,
-            title,
-            description,
-            is_visible,
-        )
-        .await
+        run_path_import(bg_state, bg_headers, bg_user, bg_src, bg_raw, meta).await
     });
 
     Ok(json_ok(json!({
@@ -786,20 +1007,14 @@ pub async fn import_path(
 }
 
 /// 服务器目录导入的实际执行体（在后台作业内运行）。
-#[allow(clippy::too_many_arguments)]
 async fn run_path_import(
     state: AppState,
     headers: HeaderMap,
     user_id: i64,
     src: PathBuf,
     raw: String,
-    slug_raw: String,
-    title: String,
-    description: String,
-    is_visible: bool,
+    meta: ImportMeta,
 ) -> Result<Value, ApiError> {
-    let slug = validate::normalize_slug(&slug_raw)
-        .map_err(|err| ApiError::bad_request("invalid_slug", format!("站点标识不可用：{err}")))?;
     let state = &state;
     let headers = &headers;
     // 目录可能刚从后台改到共享目录，落盘前先建好，避免解压时父目录不存在。
@@ -807,9 +1022,12 @@ async fn run_path_import(
     dirs.ensure()
         .map_err(|err| ApiError::internal(format!("创建站点目录失败：{err}")))?;
     let sites_dir = dirs.sites_dir;
-    // 地址一律自动生成：目录重名时追加序号，不向用户索取托管路径。
-    let slug = unique_slug(&sites_dir, &slug);
-    let dest = sites_dir.join(&slug);
+    // 新建时地址一律自动生成：目录重名时追加序号；覆盖时沿用目标站点地址。
+    let slug = if meta.target.is_some() {
+        meta.slug.clone()
+    } else {
+        unique_slug(&sites_dir, &meta.slug)
+    };
 
     let staging = sites_dir.join(format!(
         ".import-{}-{:016x}",
@@ -831,49 +1049,51 @@ async fn run_path_import(
             ));
         }
     };
-    if let Err(err) = tokio::fs::rename(&staging, &dest).await {
-        cleanup_dir(&staging).await;
-        return Err(ApiError::internal(format!("落盘站点目录失败：{err}")));
-    }
 
-    let input = SiteInput {
-        title,
-        url: site_url(headers, state, &slug),
-        description,
-        icon_url: String::new(),
-        category_id: None,
-        slug: Some(slug.clone()),
-        sort_order: None,
-        is_pinned: false,
-        is_visible,
-    };
-    let site = match sites::create(&state.db, input).await {
-        Ok(site) => site,
-        Err(err) => {
-            cleanup_dir(&dest).await;
-            return Err(ApiError::from(err));
-        }
+    let icon_url = if meta
+        .target
+        .as_ref()
+        .map(|site| site.icon_url.is_empty())
+        .unwrap_or(true)
+    {
+        detect_icon(state, &staging).await
+    } else {
+        None
     };
 
-    let tags = crate::tech::ensure(state, site.id, &slug).await;
+    let finalized = finalize_site(
+        state,
+        &staging,
+        &slug,
+        meta.target.as_ref(),
+        meta.title,
+        meta.description,
+        meta.is_visible,
+        icon_url,
+    )
+    .await?;
 
     record_audit(
         state,
         Some(user_id),
         "site.import_path",
-        format!("site:{}", site.id),
-        format!("slug={slug};from={raw};bytes={bytes}"),
+        format!("site:{}", finalized.site.id),
+        format!(
+            "slug={slug};replaced={};from={raw};bytes={bytes}",
+            finalized.replaced
+        ),
         headers,
     )
     .await;
 
-    let site_value = serde_json::to_value(&site)
+    let site_value = serde_json::to_value(&finalized.site)
         .map_err(|err| ApiError::internal(format!("序列化站点失败：{err}")))?;
     Ok(json_ok(json!({
-        "site": crate::tech::attach(site_value, &tags),
+        "site": crate::tech::attach(site_value, &finalized.tags),
+        "replaced": finalized.replaced,
         "paths": {
             "source": absolute_path(&src),
-            "site_dir": absolute_path(&dest),
+            "site_dir": absolute_path(&sites_dir.join(&slug)),
         },
         "bytes": bytes,
     }))
@@ -940,6 +1160,15 @@ async fn archive_zip(state: &AppState, source: &Path, slug: &str) -> Option<Stri
         return None;
     }
     let target = dir.join(format!("{slug}.zip"));
+    // 源包可能就来自归档目录（服务器 zip 导入直接选中了 `<zips>/xxx.zip`），
+    // 同路径自我复制会截断文件，直接判定已归档。
+    let same = match (source.canonicalize(), target.canonicalize()) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    };
+    if same {
+        return Some(absolute_path(&target));
+    }
     match tokio::fs::copy(source, &target).await {
         Ok(_) => Some(absolute_path(&target)),
         Err(err) => {
@@ -994,55 +1223,6 @@ async fn cleanup_dir(dir: &Path) {
     let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(&target)).await;
 }
 
-/// 站点访问地址：优先用请求的 Host（反代场景读 `X-Forwarded-*`），否则回落到本机监听地址。
-fn site_url(headers: &HeaderMap, state: &AppState, slug: &str) -> String {
-    let trust = state.config.server.trust_proxy_headers;
-    let forwarded_host = if trust {
-        header_value(headers, "x-forwarded-host")
-    } else {
-        None
-    };
-    let host = forwarded_host
-        .or_else(|| header_value(headers, header::HOST.as_str()))
-        .filter(|value| is_safe_host(value))
-        .unwrap_or_else(|| {
-            let bind = state.config.server.bind.trim();
-            let host = if bind.is_empty() || bind == "0.0.0.0" || bind == "::" {
-                "127.0.0.1"
-            } else {
-                bind
-            };
-            format!("{host}:{}", state.config.server.port)
-        });
-    let scheme = if trust
-        && header_value(headers, "x-forwarded-proto")
-            .map(|value| value.eq_ignore_ascii_case("https"))
-            .unwrap_or(false)
-    {
-        "https"
-    } else {
-        "http"
-    };
-    format!("{scheme}://{host}/s/{slug}/")
-}
-
-fn header_value(headers: &HeaderMap, name: &str) -> Option<String> {
-    headers
-        .get(name)
-        .and_then(|value| value.to_str().ok())
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-}
-
-/// Host 只允许域名 / IP / 端口字符，避免把畸形 Host 写进站点记录。
-fn is_safe_host(host: &str) -> bool {
-    !host.is_empty()
-        && host.len() <= 255
-        && host
-            .chars()
-            .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '-' | ':' | '[' | ']' | '_'))
-}
-
 /// 由包名推导站点标识：非字母数字统一转短横线。
 /// 自动生成不冲突的站点标识：目录已存在时依次尝试 `-2`、`-3`…，最坏情况追加时间戳。
 fn unique_slug(sites_dir: &Path, base: &str) -> String {
@@ -1084,14 +1264,5 @@ mod tests {
     #[test]
     fn truncate_chars_is_char_safe() {
         assert_eq!(truncate_chars("站点名称", 2), "站点");
-    }
-
-    #[test]
-    fn host_validation_rejects_junk() {
-        assert!(is_safe_host("nas.local:8790"));
-        assert!(is_safe_host("192.168.1.2:8790"));
-        assert!(!is_safe_host("evil host"));
-        assert!(!is_safe_host("<script>"));
-        assert!(!is_safe_host(""));
     }
 }

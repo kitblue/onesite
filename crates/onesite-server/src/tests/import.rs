@@ -138,6 +138,27 @@ async fn get_text(app: &TestApp, client: &super::Client, uri: &str) -> (StatusCo
     (status, String::from_utf8_lossy(&bytes).to_string())
 }
 
+/// 轮询导入作业到终态，并按上传接口的响应形状还原结果。
+async fn wait_job(app: &TestApp, client: &super::Client, job_id: &str) -> (StatusCode, Value) {
+    for _ in 0..400 {
+        let (status, payload) =
+            get_json(app, client, &format!("/api/sites/import/jobs/{job_id}")).await;
+        assert_eq!(status, StatusCode::OK, "{payload}");
+        let data = &payload["data"];
+        match data["status"].as_str().unwrap_or_default() {
+            "done" => return (StatusCode::OK, json!({ "data": data["result"].clone() })),
+            "failed" => {
+                return (
+                    StatusCode::BAD_REQUEST,
+                    json!({ "error": data["error"].clone() }),
+                )
+            }
+            _ => tokio::time::sleep(std::time::Duration::from_millis(20)).await,
+        }
+    }
+    panic!("导入作业超时未结束");
+}
+
 #[tokio::test]
 async fn upload_zip_creates_site_and_is_reachable() {
     let app = TestApp::new().await;
@@ -238,15 +259,24 @@ async fn upload_zip_strips_wrapper_directory() {
 }
 
 #[tokio::test]
-async fn upload_zip_rejects_unsafe_archive() {
+async fn upload_zip_skips_unsafe_archive_entries() {
     let app = TestApp::new().await;
     let client = app.client().await;
 
-    // 越权路径条目必须被拒。
+    // 越权路径条目只跳过，不让整包导入失败。
     let zip_bytes = build_zip(&[("../escape.html", "x"), ("index.html", "ok")]);
     let (status, body) = import_zip(&app, &client, &zip_bytes, &[]).await;
-    assert_eq!(status, StatusCode::BAD_REQUEST, "{body}");
-    assert_eq!(body["error"]["code"], "invalid_archive", "{body}");
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert!(
+        body["data"]["import"]["skipped"]
+            .to_string()
+            .contains("escape.html"),
+        "{body}"
+    );
+    assert!(
+        !app.config.paths.sites_dir.join("escape.html").exists(),
+        "越界文件绝不能落盘"
+    );
 
     // 没有可托管 HTML 的包同样被拒。
     let zip_bytes = build_zip(&[("readme.txt", "no html here")]);
@@ -329,4 +359,117 @@ async fn source_project_is_hosted_with_client_build_runtime() {
     assert!(runtime.contains("onesite-source"), "{runtime}");
     let (status, denied) = get_text(&app, &client, "/runtime/not-allowed.js").await;
     assert_eq!(status, StatusCode::NOT_FOUND, "{denied}");
+}
+
+/// POST 一个 JSON 请求体（带 CSRF 头）。
+async fn post_json(
+    app: &TestApp,
+    client: &super::Client,
+    uri: &str,
+    payload: Value,
+) -> (StatusCode, Value) {
+    let request = Request::builder()
+        .method(Method::POST)
+        .uri(uri)
+        .header(header::COOKIE, &client.cookie)
+        .header(crate::auth::csrf::HEADER_NAME, &client.csrf)
+        .header(header::CONTENT_TYPE, "application/json")
+        .body(Body::from(payload.to_string()))
+        .expect("构造请求失败");
+    let response = app.send(request).await;
+    let status = response.status();
+    (status, read_json(response).await)
+}
+
+#[tokio::test]
+async fn upload_zip_overwrites_existing_site() {
+    let app = TestApp::new().await;
+    let client = app.client().await;
+
+    let first = build_zip(&[("index.html", "<html>v1</html>"), ("a.css", "body{}")]);
+    let (status, body) = import_zip(
+        &app,
+        &client,
+        &first,
+        &[("slug", "alpha"), ("title", "第一版")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let id = body["data"]["site"]["id"].as_i64().expect("缺少站点 ID");
+
+    // 覆盖导入：替换文件，slug / 标题沿用目标站点，旧文件被清理。
+    let second = build_zip(&[("index.html", "<html>v2</html>")]);
+    let (status, body) = import_zip(
+        &app,
+        &client,
+        &second,
+        &[("target_site_id", &id.to_string())],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let data = &body["data"];
+    assert_eq!(data["replaced"], true, "{body}");
+    assert_eq!(data["site"]["id"], id);
+    assert_eq!(data["site"]["slug"], "alpha");
+    assert_eq!(data["site"]["title"], "第一版");
+    assert_eq!(data["site"]["url"], "/s/alpha/");
+
+    let root = app.config.paths.sites_dir.join("alpha");
+    let index = std::fs::read_to_string(root.join("index.html")).expect("读取首页失败");
+    assert!(index.contains("v2"), "{index}");
+    assert!(!root.join("a.css").exists(), "旧文件应随覆盖清理");
+
+    let (status, page) = get_text(&app, &client, "/s/alpha/").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("v2"), "{page}");
+}
+
+#[tokio::test]
+async fn import_server_directory_recognizes_metadata() {
+    let app = TestApp::new().await;
+    let client = app.client().await;
+
+    // 模拟服务器上的站点目录：标题、描述与图标都应被自动识别。
+    let dir = std::env::temp_dir().join(format!("onesite-path-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).expect("创建目录失败");
+    std::fs::write(
+        dir.join("index.html"),
+        r#"<html><head><title>导航站</title>
+<meta name="description" content="常用入口集合">
+<link rel="icon" href="favicon.png"></head><body>hi</body></html>"#,
+    )
+    .expect("写入首页失败");
+    std::fs::write(
+        dir.join("favicon.png"),
+        [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0, 0],
+    )
+    .expect("写入图标失败");
+
+    let payload = json!({
+        "path": dir.to_string_lossy(),
+        "slug": "meta-site",
+    });
+    let (status, body) = post_json(&app, &client, "/api/sites/import-path", payload).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let job_id = body["data"]["job_id"]
+        .as_str()
+        .expect("缺少 job_id")
+        .to_owned();
+    let (status, body) = wait_job(&app, &client, &job_id).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+
+    let site = &body["data"]["site"];
+    assert_eq!(site["slug"], "meta-site");
+    assert_eq!(site["title"], "导航站");
+    assert_eq!(site["description"], "常用入口集合");
+    assert_eq!(site["url"], "/s/meta-site/");
+    let icon = site["icon_url"].as_str().unwrap_or_default();
+    assert!(icon.starts_with("/icons/"), "{body}");
+
+    let (status, page) = get_text(&app, &client, "/s/meta-site/").await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(page.contains("导航站"), "{page}");
+
+    let _ = std::fs::remove_dir_all(&dir);
 }
