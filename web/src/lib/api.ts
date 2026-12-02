@@ -3,6 +3,7 @@
  */
 
 import type {
+  ApiToken,
   AuditItem,
   BackupItem,
   BackupList,
@@ -229,6 +230,8 @@ export interface StoragePaths {
   vol_detected: boolean;
   /** 机器上探测到的所有卷。 */
   volumes: string[];
+  /** 飞牛「应用设置 → 授权目录」下发的路径；空数组表示平台没有下发。 */
+  authorized_dirs: { path: string; exists: boolean }[];
   /** 可用变量说明。 */
   variables: { name: string; desc: string }[];
   notes: string[];
@@ -678,10 +681,33 @@ export const api = {
     });
   },
 
+  /* -------------------------------- API 令牌 -------------------------------- */
+
+  listTokens(): Promise<{ items: ApiToken[]; total: number }> {
+    return request<{ items: ApiToken[]; total: number }>('/api/tokens');
+  },
+
+  /** 签发令牌：响应里的 `token` 明文只出现这一次。 */
+  createToken(input: {
+    name: string;
+    scopes?: string[];
+    expires_in_days?: number;
+  }): Promise<{ id: number; token: string; prefix: string; scopes: string[]; expires_at: number | null }> {
+    return send<{ id: number; token: string; prefix: string; scopes: string[]; expires_at: number | null }>(
+      '/api/tokens',
+      'POST',
+      input
+    );
+  },
+
+  revokeToken(id: number): Promise<{ id: number }> {
+    return send<{ id: number }>(`/api/tokens/${id}`, 'DELETE');
+  },
+
   /* ------------------------------- 数据目录 -------------------------------- */
 
-  storageTree(path = ''): Promise<StorageTree> {
-    return request<StorageTree>(`/api/storage/tree${toQuery({ path })}`);
+  storageTree(path = '', root = ''): Promise<StorageTree> {
+    return request<StorageTree>(`/api/storage/tree${toQuery({ path, root })}`);
   },
 
   storageSummary(): Promise<StorageSummary> {

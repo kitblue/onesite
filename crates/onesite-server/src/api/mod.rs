@@ -13,6 +13,7 @@ pub mod site_icons;
 pub mod sites;
 pub mod sites_upload;
 pub mod storage;
+pub mod tokens;
 pub mod users;
 
 use axum::extract::DefaultBodyLimit;
@@ -114,6 +115,9 @@ pub fn router(state: AppState) -> Router {
         .route("/api/storage/tree", get(storage::tree))
         .route("/api/storage/paths", get(storage::paths))
         .route("/api/storage/summary", get(storage::summary))
+        // 外部 API 令牌：给 AI 辅助工具签发的长期凭据
+        .route("/api/tokens", get(tokens::list).post(tokens::create))
+        .route("/api/tokens/{id}", delete(tokens::revoke))
         .route("/api/logs", get(logs::list))
         .route("/api/backups", get(backups::list).post(backups::create))
         .route(
@@ -202,7 +206,19 @@ fn compress_predicate(
 }
 
 /// 写操作统一校验 CSRF 令牌（双提交 Cookie，请求头与 Cookie 必须一致）。
+///
+/// 外部 API 令牌调用没有 Cookie，双提交校验无从谈起：令牌由 AI 工具放在
+/// `Authorization` 头里显式发送，浏览器不会跨站自动附加，因此这类请求直接放行。
+/// 判定依据是会话中间件在校验通过后写入的内部标记头，客户端自己伪造同名头会在
+/// 进入中间件时被清掉；令牌本身的有效性与 `read` / `write` 权限由中间件校验。
 pub fn require_csrf(headers: &HeaderMap, state: &AppState) -> Result<(), ApiError> {
+    if headers
+        .get(auth::session::AUTH_SOURCE_HEADER)
+        .and_then(|value| value.to_str().ok())
+        == Some(auth::session::AUTH_SOURCE_API_TOKEN)
+    {
+        return Ok(());
+    }
     auth::csrf::verify(headers, &state.config)
 }
 

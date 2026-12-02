@@ -1592,6 +1592,19 @@
   box-shadow: var(--focus-ring);
 }
 
+/* 根目录下拉：与工具按钮同高，长路径时省略显示。 */
+select.ad-browser__root {
+  max-width: 240px;
+  padding-right: 6px;
+  appearance: auto;
+  cursor: pointer;
+}
+
+select.ad-browser__root:focus-visible {
+  outline: none;
+  box-shadow: var(--focus-ring);
+}
+
 .ad-browser__path {
   display: flex;
   align-items: center;

@@ -139,10 +139,23 @@ export interface SettingsPayload {
   groups: string[];
 }
 
+/** `GET /api/tokens`：已签发的外部 API 令牌（不含明文与哈希）。 */
+export interface ApiToken {
+  id: number;
+  name: string;
+  prefix: string;
+  scopes: string[];
+  created_at: number;
+  last_used_at: number | null;
+  expires_at: number | null;
+}
+
 /** `GET /api/storage/tree`：单层目录列举。 */
 export interface StorageEntry {
   name: string;
   path: string;
+  /** 服务器绝对路径：导入接口只认绝对路径，选中条目直接回填这个字段。 */
+  abs_path?: string;
   kind: 'dir' | 'file';
   size: number;
   modified: number;
@@ -150,12 +163,28 @@ export interface StorageEntry {
   child_count: number;
 }
 
+/** 后台「服务器目录」可浏览的一个根（站点目录 / 共享目录 / 飞牛授权目录）。 */
+export interface StorageRoot {
+  key: string;
+  label: string;
+  path: string;
+  writable: boolean;
+  source: 'settings' | 'share' | 'authorized' | string;
+  exists: boolean;
+}
+
 export interface StorageTree {
   root: string;
+  root_key?: string;
+  root_label?: string;
+  root_writable?: boolean;
+  roots?: StorageRoot[];
   path: string;
   parent: string | null;
   entries: StorageEntry[];
   truncated: boolean;
+  /** 当前根目录不可用（未挂载或授权已撤销）。 */
+  missing?: boolean;
 }
 
 export interface StorageSummary {

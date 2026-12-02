@@ -13,7 +13,13 @@ use crate::store::DbResultExt;
 pub const LATEST_VERSION: i64 = MIGRATIONS.len() as i64;
 
 /// 迁移脚本列表（顺序不可变更）。
-pub const MIGRATIONS: &[&str] = &[SCHEMA_V1, SCHEMA_V2, SCHEMA_V3, SCHEMA_V4];
+pub const MIGRATIONS: &[&str] = &[
+    SCHEMA_V1,
+    SCHEMA_V2,
+    SCHEMA_V3,
+    SCHEMA_V4,
+    SCHEMA_V5,
+];
 
 /// 生成初始 schema。
 const SCHEMA_V1: &str = r#"
@@ -132,6 +138,27 @@ CREATE TABLE IF NOT EXISTS site_tech (
     payload    TEXT    NOT NULL DEFAULT '[]',
     updated_at INTEGER NOT NULL
 );
+"#;
+
+/// 外部 API 令牌（v5）。
+///
+/// - 只存 `token_hash`（SHA-256 十六进制），明文令牌仅在创建响应里出现一次；
+/// - `prefix` 是令牌前 8 位，用于列表展示与人工核对，也可走索引定位；
+/// - `scopes` 是逗号分隔的权限集合：`read` 只允许 GET 类读接口，`write` 放开写接口；
+/// - `created_by` 记录签发人，签发人被删后令牌保留但失去宿主，鉴权时直接拒绝。
+const SCHEMA_V5: &str = r#"
+CREATE TABLE IF NOT EXISTS api_tokens (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    name         TEXT    NOT NULL,
+    prefix       TEXT    NOT NULL,
+    token_hash   TEXT    NOT NULL UNIQUE,
+    scopes       TEXT    NOT NULL DEFAULT 'read',
+    created_by   INTEGER REFERENCES users(id) ON DELETE SET NULL,
+    created_at   INTEGER NOT NULL,
+    last_used_at INTEGER,
+    expires_at   INTEGER
+);
+CREATE INDEX IF NOT EXISTS idx_api_tokens_prefix ON api_tokens(prefix);
 "#;
 
 /// 把数据库升级到 [`LATEST_VERSION`]，返回升级后的版本号。

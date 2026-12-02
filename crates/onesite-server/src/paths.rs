@@ -212,14 +212,76 @@ pub fn list_volumes() -> Vec<PathBuf> {
         .collect()
 }
 
+/// 飞牛「应用设置 → 授权目录」下发到进程的路径列表。
+///
+/// 飞牛把用户在应用设置里授权的共享目录用 `:` 拼成 `TRIM_DATA_ACCESSIBLE_PATHS`
+/// 交给启动脚本，再随环境传给本进程。这些目录不在 `data-share` 声明的
+/// `${APPSHARE}` 之下，只以站点目录为根的后台目录浏览自然看不到它们——这正是
+/// 「飞牛里授权了目录，但导入站点 → 服务器目录里看不到」的原因。
+///
+/// 非飞牛环境（本机调试）可用 `ONESITE_ACCESSIBLE_PATHS` 覆盖，便于排查。
+pub fn accessible_dirs() -> Vec<PathBuf> {
+    let raw = ["ONESITE_ACCESSIBLE_PATHS", "TRIM_DATA_ACCESSIBLE_PATHS"]
+        .into_iter()
+        .find_map(|key| {
+            std::env::var(key)
+                .ok()
+                .filter(|value| !value.trim().is_empty())
+        })
+        .unwrap_or_default();
+
+    let mut seen = std::collections::HashSet::new();
+    split_path_list(&raw)
+        .into_iter()
+        // 授权目录一定是挂载点下的绝对路径；相对路径没有可解释的锚点，直接丢弃。
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .filter(|path| seen.insert(path.clone()))
+        .collect()
+}
+
+/// 拆分环境变量里的路径清单。
+///
+/// 飞牛（Linux）用 `:` 拼接，Windows 本机调试用 `;` 更自然；两种都接受。Windows 上
+/// 若误按 `:` 拆分，`C:\sites` 会被切成 `C` 和 `\sites`，因此遇到单字母片段时把它
+/// 当作盘符与后继片断重新拼回，避免盘符路径被静默丢弃。
+fn split_path_list(raw: &str) -> Vec<String> {
+    let separator = if raw.contains(';') { ';' } else { ':' };
+    let parts: Vec<&str> = raw
+        .split(separator)
+        .map(str::trim)
+        .filter(|part| !part.is_empty())
+        .collect();
+
+    if separator != ':' || !cfg!(windows) {
+        return parts.into_iter().map(str::to_string).collect();
+    }
+
+    let mut merged = Vec::with_capacity(parts.len());
+    let mut drive = String::new();
+    for part in parts {
+        let is_drive = part.len() == 1 && part.chars().all(|c| c.is_ascii_alphabetic());
+        if is_drive {
+            drive.push_str(part);
+            drive.push(':');
+            continue;
+        }
+        let mut full = String::new();
+        full.push_str(&drive);
+        full.push_str(part);
+        drive.clear();
+        merged.push(full);
+    }
+    if !drive.is_empty() {
+        merged.push(drive);
+    }
+    merged
+}
+
 /// 读取路径类环境变量的首个值（飞牛的 `TRIM_DATA_SHARE_PATHS` 用 `:` 分隔多项）。
 fn env_first(key: &str) -> Option<PathBuf> {
     let raw = std::env::var(key).ok()?;
-    let first = raw
-        .split(':')
-        .map(str::trim)
-        .find(|part| !part.is_empty())?;
-    Some(PathBuf::from(first))
+    split_path_list(&raw).into_iter().next().map(PathBuf::from)
 }
 
 /// 从 `/vol{n}/@appcenter/onesite` 这类路径里取出卷根 `/vol{n}`。
@@ -570,6 +632,32 @@ pub fn validate_data_root(raw: &str, writable: bool) -> Result<(), CoreError> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn split_path_list_handles_both_separators() {
+        assert_eq!(
+            split_path_list("/vol1/share:/vol2/media"),
+            vec!["/vol1/share".to_string(), "/vol2/media".to_string()]
+        );
+        assert_eq!(
+            split_path_list("/vol1/share; /vol2/media"),
+            vec!["/vol1/share".to_string(), "/vol2/media".to_string()]
+        );
+    }
+
+    /// Windows 下盘符自带冒号，若按 `:` 拆分会被切成 `C` 与 `\sites`，必须拼回。
+    #[cfg(windows)]
+    #[test]
+    fn split_path_list_keeps_windows_drive_letters() {
+        assert_eq!(
+            split_path_list(r"C:\sites;D:\media"),
+            vec![r"C:\sites".to_string(), r"D:\media".to_string()]
+        );
+        assert_eq!(
+            split_path_list(r"C:\sites:D:\media"),
+            vec![r"C:\sites".to_string(), r"D:\media".to_string()]
+        );
+    }
 
     #[test]
     fn empty_or_relative_root_is_ignored() {

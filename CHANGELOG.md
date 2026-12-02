@@ -13,6 +13,15 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.14] - 2026-12-03
+### 新增
+- **API 令牌（给 AI 助手与脚本用）**：后台「身份与权限 → API 令牌」可签发 `osat_...` 令牌，用 `Authorization: Bearer` 直接调用 `/api/sites` 等接口管理站点，无需模拟登录、无需 CSRF；支持 `read` / `write` 权限、有效期与吊销，只读令牌发写请求返回 `403`，令牌本身不能签发或吊销令牌。配套新增数据表 `api_tokens`（迁移 `user_version=5`）、接口 `GET|POST /api/tokens`、`DELETE /api/tokens/{id}`，明文令牌只在创建响应出现一次，库中仅存 SHA-256 哈希与前缀。
+- **飞牛授权目录可浏览**：飞牛「应用设置 → 授权目录」下发的目录（`TRIM_DATA_ACCESSIBLE_PATHS`）现在作为只读根出现在「导入站点 → 服务器目录」的根目录下拉中，可直接从授权目录挑选 zip 或站点目录导入，不再只能看到应用自己的站点托管目录；`/api/storage/paths` 增加 `authorized_dirs` 清单（含是否已挂载），后台「存储」页新增「飞牛授权目录」卡片，未下发时给出重新授权的提示。
+
+### 修复
+- 授权目录解析兼容两种分隔符：同时支持 `;` 与 `:`，并识别 Windows 盘符路径（`C:\sites` 不再被按冒号错误拆成两段），本机调试与飞牛 Linux 运行时行为一致。
+- 目录浏览接口不再因某个根目录缺失就整体报错，改为返回 `missing=true` 与可用根列表，前端切换到不存在（例如授权已撤销）的根时给出明确提示。
+
 ## [0.1.13] - 2026-12-02
 ### 新增
 - 站点图标一键识别：后台编辑站点时可扫描该站点自身目录，按 web manifest 图标、页面 `<link rel="icon">`、根目录 favicon 等常见文件的顺序列出候选，点选即复制进 `icons/` 并回填图标地址；配套接口 `GET /api/sites/{id}/icon-candidates`、`GET|POST /api/sites/{id}/icon-candidates/{index}`，读取候选不落盘，只有选用时才写入。

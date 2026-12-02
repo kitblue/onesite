@@ -92,7 +92,11 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 
 `ONESITE_BIND`、`ONESITE_PORT`、`ONESITE_TRUST_PROXY_HEADERS`、`ONESITE_DB_PATH`、
 `ONESITE_SESSION_TTL_HOURS`、`ONESITE_COOKIE_NAME`、`ONESITE_COOKIE_SECURE`、
-`ONESITE_ADMIN_USERNAME`、`ONESITE_DATA_DIR`、`ONESITE_SITES_DIR`、`ONESITE_ZIPS_DIR`。
+`ONESITE_ADMIN_USERNAME`、`ONESITE_DATA_DIR`、`ONESITE_SITES_DIR`、`ONESITE_ZIPS_DIR`、
+`ONESITE_ACCESSIBLE_PATHS`。
+
+`ONESITE_ACCESSIBLE_PATHS` 用来在本机调试时模拟飞牛下发的授权目录（多目录用 `;` 或 `:` 分隔）；
+飞牛运行时由平台通过 `TRIM_DATA_ACCESSIBLE_PATHS` 自动注入，无需手工配置。
 
 日志级别用 `RUST_LOG`（默认 `onesite_server=info,onesite_core=info`）。
 
@@ -118,16 +122,42 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 | POST | `/api/auth/password` | `{"current_password","new_password"}`，成功后 `must_change_password=0` |
 | POST | `/api/sites/import` | `multipart/form-data`：`file`（.zip，上限取设置项 `hosting.max_upload_mb`，默认 4096MB，填 0 不限）+ 可选 `title`/`description`/`is_visible`（站点地址由系统按标题自动生成，同名自动追加序号，不接受手工指定）；安全解压到站点目录、自动改写包内引用为 `/s/{slug}/` 前缀，返回站点记录与解压统计（`files`/`bytes`/`rewritten`/`skipped_count`） |
 | GET | `/api/sites/{id}?refresh=1` | 站点详情；`refresh=1` 重扫站点目录刷新「技术指纹」（程序语言、框架、构建工具、数据库、标准、H5/3D 特征） |
-| GET | `/api/storage/paths` | 返回站点、数据、上传与源包的真实磁盘路径，并附带飞牛「我的应用数据」可见性说明 |
+| GET | `/api/storage/paths` | 返回站点、数据、上传与源包的真实磁盘路径，附带飞牛授权目录清单（`authorized_dirs`，含是否已挂载）与「我的应用数据」可见性说明 |
+| GET | `/api/storage/tree?path=&root=` | 后台目录浏览：`root` 取 `data`（站点托管目录）、`appshare`（应用共享目录）、`appshare_root`（共享卷根）、`authorized{N}`（飞牛授权目录，只读）；响应带 `roots` 便于前端切换根目录 |
+| GET | `/api/tokens` | 列出已签发的 API 令牌（只回显名称与 `osat_xxxxxxxx` 前缀，不含明文与哈希） |
+| POST | `/api/tokens` | `{"name","scopes":["read","write"],"expires_in_days"}` → 明文令牌只在此响应出现一次 |
+| DELETE | `/api/tokens/{id}` | 吊销令牌，立即失效 |
 | GET | `/`、`/admin` | 内嵌静态页（`assets/`） |
 
 响应统一信封：成功 `{"ok":true,"data":...}`，失败 `{"ok":false,"error":{"code","message"}}`。
 登录失败统一返回 `invalid_credentials`（不区分账号不存在与口令错误，避免账号枚举）。
 
-### 数据表（`user_version` 版本化迁移，当前 v1）
+### API 令牌（给 AI 助手与脚本用）
 
-`users`、`sessions`、`categories`、`sites`、`settings`、`click_stats`、`audit_logs`。
+后台「身份与权限 → API 令牌」签发，或在 Cookie 会话下调用 `POST /api/tokens`。拿到 `osat_...`
+明文后，任何支持自定义请求头的工具（Claude / Cursor / 自写脚本）都能直接管理站点，无需
+模拟登录、无需处理 CSRF：
+
+```bash
+# 读：列站点
+curl -H "Authorization: Bearer osat_xxx" http://<host>:8790/api/sites
+# 写：改站点描述
+curl -X PUT -H "Authorization: Bearer osat_xxx" -H "Content-Type: application/json" \
+  -d '{"title":"示例","url":"http://example.com","description":"新的描述"}' \
+  http://<host>:8790/api/sites/14
+```
+
+- **权限**：`read` 只读；`write` 含读写（自动附带 `read`）。只读令牌发写请求返回 `403`。
+- **CSRF**：带 `Authorization: Bearer` 的请求由服务端标记为令牌来源并跳过 CSRF 校验；Cookie 会话的写操作仍必须带 `X-CSRF-Token`。
+- **有效期**：`expires_in_days` 填 0 表示长期有效，上限 3650 天；列表里的「最近使用」写 `last_used_at`。
+- **吊销**：删除即失效，下一次请求返回 `401`。
+- **防自繁殖**：令牌本身不能签发或吊销令牌（`403`），避免一次泄露后被无限续期；令牌管理只走后台会话。
+
+### 数据表（`user_version` 版本化迁移，当前 v5）
+
+`users`、`sessions`、`categories`、`sites`、`settings`、`click_stats`、`audit_logs`、`api_tokens`。
 SQLite 开启 `WAL`、`busy_timeout=5000ms`、`foreign_keys=ON`；首启自动预置 6 个默认分类。
+`api_tokens` 只存 SHA-256 哈希与前缀，吊销时优先删除记录，历史使用时间落在 `last_used_at`。
 
 ## 前端构建
 

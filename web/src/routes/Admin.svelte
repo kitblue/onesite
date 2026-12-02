@@ -20,6 +20,7 @@
   import SitesView from './admin/SitesView.svelte';
   import CategoriesView from './admin/CategoriesView.svelte';
   import UsersView from './admin/UsersView.svelte';
+  import TokensView from './admin/TokensView.svelte';
   import StorageView from './admin/StorageView.svelte';
   import LogsView from './admin/LogsView.svelte';
   import BackupsView from './admin/BackupsView.svelte';
@@ -390,6 +391,8 @@
             <CategoriesView onchanged={bump} />
           {:else if tab === 'users'}
             <UsersView currentUserId={user.id} onchanged={bump} />
+          {:else if tab === 'tokens'}
+            <TokensView onchanged={bump} />
           {:else if tab === 'storage'}
             <StorageView />
           {:else if tab === 'logs'}

@@ -6,6 +6,7 @@ export type AdminTab =
   | 'sites'
   | 'categories'
   | 'users'
+  | 'tokens'
   | 'storage'
   | 'logs'
   | 'backups'
@@ -83,6 +84,16 @@ export const ADMIN_TABS: TabMeta[] = [
     groupLabel: GROUP_LABELS.identity,
     order: 1,
     keywords: ['用户', '账号', '角色', '权限', '口令', '登录', '管理员']
+  },
+  {
+    key: 'tokens',
+    label: 'API 令牌',
+    icon: 'sparkles',
+    desc: '给 AI 辅助工具签发的长期凭据',
+    group: 'identity',
+    groupLabel: GROUP_LABELS.identity,
+    order: 3,
+    keywords: ['api', 'token', '令牌', '密钥', 'ai', '助手', '自动化', 'bearer', '接口']
   },
   {
     key: 'settings',

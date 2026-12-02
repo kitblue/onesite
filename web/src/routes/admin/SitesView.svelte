@@ -80,6 +80,8 @@
   let importPathIsZip = $state(false);
   let browserOpen = $state(false);
   let browserTree = $state<StorageTree | null>(null);
+  /** 当前浏览的根目录 key：data / appshare / appshare_root / authorized{n}。 */
+  let browserRoot = $state('data');
   let browserLoading = $state(false);
   let browserError = $state('');
 
@@ -525,24 +527,41 @@
     return crumbs;
   }
 
-  async function loadBrowser(path: string): Promise<void> {
+  async function loadBrowser(path: string, root?: string): Promise<StorageTree | null> {
+    if (root !== undefined) browserRoot = root;
     browserLoading = true;
     browserError = '';
     try {
-      browserTree = await api.storageTree(path);
+      browserTree = await api.storageTree(path, browserRoot);
+      return browserTree;
     } catch (err) {
       browserError =
         err instanceof ApiError ? err.message : errorText(err, '服务器目录读取失败');
+      return null;
     } finally {
       browserLoading = false;
     }
   }
 
+  /** 切换浏览的根目录：站点目录、应用共享目录、飞牛「授权目录」。 */
+  function switchBrowserRoot(rootKey: string): void {
+    void loadBrowser('', rootKey);
+  }
+
   function openBrowser(): void {
     browserOpen = true;
     browserTree = null;
+    browserRoot = 'data';
     browserError = '';
-    void loadBrowser('');
+    void (async () => {
+      const tree = await loadBrowser('');
+      // 站点目录尚未初始化时自动落到第一个可用根（例如飞牛授权目录），
+      // 否则用户会停在「根目录不可用」上看不到任何入口。
+      if (tree?.missing) {
+        const fallback = tree.roots?.find((root) => root.key !== tree.root_key && root.exists);
+        if (fallback) await loadBrowser('', fallback.key);
+      }
+    })();
   }
 
   function closeBrowser(): void {
@@ -552,7 +571,7 @@
 
   /** 选中 zip：回填绝对路径到导入框，并标记为「服务器 zip 导入」。 */
   function selectBrowserZip(entry: StorageEntry): void {
-    importPathInput = entry.path;
+    importPathInput = entry.abs_path ?? entry.path;
     importPathIsZip = true;
     importError = '';
     browserOpen = false;
@@ -560,7 +579,7 @@
 
   /** 选中目录：按服务器目录导入回填路径。 */
   function selectBrowserDir(entry: StorageEntry): void {
-    importPathInput = entry.path;
+    importPathInput = entry.abs_path ?? entry.path;
     importPathIsZip = false;
     importError = '';
     browserOpen = false;
@@ -1185,7 +1204,7 @@
       <div class="ad-browser__headtext">
         <div class="ad-dialog__heading">
           <div class="ad-dialog__title">浏览服务器目录</div>
-          <p class="ad-dialog__sub">进入目录挑选已解压的站点，或直接选中 .zip 压缩包导入。</p>
+          <p class="ad-dialog__sub">进入目录挑选已解压的站点，或直接选中 .zip 压缩包导入。可用右侧下拉在站点目录、应用共享目录与飞牛「应用设置 → 授权目录」之间切换。</p>
         </div>
       </div>
       <button class="ad-icon-btn" type="button" aria-label="关闭目录浏览" onclick={closeBrowser}>
@@ -1197,9 +1216,9 @@
         class="ad-browser__tool"
         type="button"
         disabled={browserLoading}
-        onclick={() => void loadBrowser('')}
+        onclick={() => void loadBrowser('', browserRoot)}
       >
-        <Icon name="database" size={14} /> 存储根
+        <Icon name="database" size={14} /> 根目录
       </button>
       <button
         class="ad-browser__tool"
@@ -1209,6 +1228,21 @@
       >
         <Icon name="arrowUp" size={14} /> 上一级
       </button>
+      {#if browserTree?.roots?.length}
+        <select
+          class="ad-browser__tool ad-browser__root"
+          aria-label="选择浏览的根目录"
+          value={browserTree?.root_key ?? browserRoot}
+          onchange={(event: Event) =>
+            switchBrowserRoot((event.currentTarget as HTMLSelectElement).value)}
+        >
+          {#each browserTree.roots as root (root.key)}
+            <option value={root.key}>
+              {root.label}{root.writable ? '' : '（只读）'}{root.exists ? '' : '（未挂载）'}
+            </option>
+          {/each}
+        </select>
+      {/if}
       <div class="ad-browser__crumbs">
         {#each buildCrumbs(browserTree?.path ?? '') as crumb, index (crumb.path)}
           {#if index > 0}<span class="ad-browser__crumb-sep">/</span>{/if}
@@ -1224,6 +1258,7 @@
     <div class="ad-browser__path">
       <Icon name="folder" size={13} />
       <span>{browserTree?.path || browserTree?.root || '存储根目录'}</span>
+      {#if browserTree?.root_label}<span>· {browserTree.root_label}</span>{/if}
       {#if browserTree?.truncated}<span>· 条目过多已截断</span>{/if}
     </div>
     {#if browserError}
@@ -1238,7 +1273,15 @@
       {:else if !browserTree}
         <div class="ad-browser__empty">
           <div class="ad-browser__empty-icon"><Icon name="folder" size={24} /></div>
-          <div>尚未读取目录<br />点「存储根」或「上一级」开始浏览。</div>
+          <div>尚未读取目录<br />点「根目录」或「上一级」开始浏览。</div>
+        </div>
+      {:else if browserTree.missing}
+        <div class="ad-browser__empty">
+          <div class="ad-browser__empty-icon"><Icon name="folder" size={24} /></div>
+          <div>
+            这个根目录当前不可用：{browserTree.root}<br />
+            若是飞牛授权目录，请在「应用设置 → 授权目录」重新授权后再试。
+          </div>
         </div>
       {:else if browserEntries.length === 0}
         <div class="ad-browser__empty">

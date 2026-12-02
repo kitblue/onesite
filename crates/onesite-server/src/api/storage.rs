@@ -30,6 +30,121 @@ const INDEX_FILES: &[&str] = &["index.html", "index.htm"];
 pub struct TreeQuery {
     /// 相对根目录的路径，缺省为根。
     pub path: Option<String>,
+    /// 要浏览的根键（见 [`browse_roots`]），缺省为站点托管目录。
+    pub root: Option<String>,
+}
+
+/// 缺省浏览根：站点托管目录。
+const DEFAULT_ROOT_KEY: &str = "data";
+
+/// 后台「服务器目录」可浏览的一个根。
+///
+/// 早期只暴露站点托管目录，飞牛在应用设置里授权的目录（`TRIM_DATA_ACCESSIBLE_PATHS`）
+/// 因为不在 `${APPSHARE}` 下而永远进不来；这里把可浏览范围显式枚举出来，
+/// 相对路径仍然只在选定根内解析，杜绝用绝对路径跳出白名单。
+#[derive(Debug, Clone)]
+pub struct BrowseRoot {
+    pub key: String,
+    pub label: String,
+    pub path: PathBuf,
+    /// 是否为应用自有可写目录（站点目录 / 共享目录）；授权目录对应用只读。
+    pub writable: bool,
+    /// 根来源：`settings`（后台设置的数据目录）、`share`（数据共享声明）、
+    /// `authorized`（飞牛授权目录）。
+    pub source: &'static str,
+}
+
+impl BrowseRoot {
+    fn to_json(&self) -> Value {
+        json!({
+            "key": self.key,
+            "label": self.label,
+            "path": self.path.display().to_string(),
+            "writable": self.writable,
+            "source": self.source,
+            "exists": self.path.is_dir(),
+        })
+    }
+}
+
+/// 枚举当前机器上可浏览的根目录。
+///
+/// 顺序固定为：站点托管目录 → 应用共享目录 → 共享卷根 → 各授权目录，
+/// 前端下拉直接按此顺序展示；同路径只保留首个，避免重复项。
+pub async fn browse_roots(state: &AppState) -> Vec<BrowseRoot> {
+    let dirs = crate::paths::resolve(state).await;
+    let mut roots: Vec<BrowseRoot> = Vec::new();
+    let mut seen: Vec<String> = Vec::new();
+    let mut push = |root: BrowseRoot| {
+        let key = root.path.display().to_string();
+        if seen.iter().any(|item| item == &key) {
+            return;
+        }
+        seen.push(key);
+        roots.push(root);
+    };
+
+    push(BrowseRoot {
+        key: DEFAULT_ROOT_KEY.to_owned(),
+        label: "站点托管目录".to_owned(),
+        path: dirs.sites_dir.clone(),
+        writable: true,
+        source: "settings",
+    });
+
+    if let Some(share) = crate::paths::appshare_dir() {
+        push(BrowseRoot {
+            key: "appshare".to_owned(),
+            label: "应用共享目录".to_owned(),
+            path: share,
+            writable: true,
+            source: "share",
+        });
+    }
+    if let Some(share_root) = crate::paths::appshare_root_dir() {
+        push(BrowseRoot {
+            key: "appshare_root".to_owned(),
+            label: "共享卷根".to_owned(),
+            path: share_root,
+            writable: false,
+            source: "share",
+        });
+    }
+    for (index, path) in crate::paths::accessible_dirs().into_iter().enumerate() {
+        let label = path
+            .file_name()
+            .map(|name| name.to_string_lossy().to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| path.display().to_string());
+        push(BrowseRoot {
+            key: format!("authorized{index}"),
+            label: format!("授权目录 · {label}"),
+            path,
+            writable: false,
+            source: "authorized",
+        });
+    }
+
+    roots
+}
+
+/// 按根键取根目录；未知键直接拒绝，不做「猜一个」兜底。
+fn pick_root(roots: &[BrowseRoot], key: &str) -> Result<BrowseRoot, ApiError> {
+    roots
+        .iter()
+        .find(|root| root.key == key)
+        .cloned()
+        .ok_or_else(|| {
+            let keys = roots
+                .iter()
+                .map(|root| root.key.as_str())
+                .collect::<Vec<_>>()
+                .join("、");
+            ApiError::bad_request(
+                "unknown_root",
+                format!("未知的目录根：{key}（可用：{keys}）"),
+            )
+        })
 }
 
 /// `GET /api/storage/tree`
@@ -39,75 +154,100 @@ pub async fn tree(
     Query(query): Query<TreeQuery>,
 ) -> Result<Json<Value>, ApiError> {
     ensure_admin(&session)?;
-    let root = crate::paths::resolve(&state).await.sites_dir;
-    fs::create_dir_all(&root).map_err(|err| {
-        ApiError::internal(format!("托管目录不可用：{err}（{}）", root.display()))
-    })?;
-
-    let rel = query.path.unwrap_or_default();
-    let target = resolve_rel(&root, &rel)?;
-
-    let read_dir = fs::read_dir(&target).map_err(|err| {
-        ApiError::bad_request(
-            "storage_unreadable",
-            format!("目录无法读取：{err}（{}）", target.display()),
-        )
-    })?;
-
-    let mut entries = Vec::new();
-    for item in read_dir.flatten() {
-        if entries.len() >= MAX_ENTRIES {
-            break;
-        }
-        let name = item.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') {
-            continue;
-        }
-        let meta = match item.metadata() {
-            Ok(meta) => meta,
-            Err(_) => continue,
-        };
-        let child_rel = join_rel(&rel, &name);
-        let is_dir = meta.is_dir();
-        let (is_site_root, child_count) = if is_dir {
-            let has_index = INDEX_FILES
-                .iter()
-                .any(|name| item.path().join(name).is_file());
-            let count = fs::read_dir(item.path())
-                .map(|dir| dir.flatten().count())
-                .unwrap_or(0);
-            (has_index, count as i64)
-        } else {
-            (false, 0)
-        };
-        entries.push(json!({
-            "name": name,
-            "path": child_rel,
-            "kind": if is_dir { "dir" } else { "file" },
-            "size": if is_dir { 0 } else { meta.len() as i64 },
-            "modified": modified_secs(&meta),
-            "is_site_root": is_site_root,
-            "child_count": child_count,
-        }));
+    let roots = browse_roots(&state).await;
+    let root_key = query
+        .root
+        .as_deref()
+        .map(str::trim)
+        .filter(|key| !key.is_empty())
+        .unwrap_or(DEFAULT_ROOT_KEY);
+    let selected = pick_root(&roots, root_key)?;
+    let root = selected.path.clone();
+    if selected.writable {
+        fs::create_dir_all(&root).map_err(|err| {
+            ApiError::internal(format!("托管目录不可用：{err}（{}）", root.display()))
+        })?;
     }
 
-    // 目录优先、同类按名称自然序（忽略大小写），保证浏览顺序稳定。
-    entries.sort_by(|a, b| {
-        let a_dir = a["kind"] == "dir";
-        let b_dir = b["kind"] == "dir";
-        b_dir.cmp(&a_dir).then_with(|| {
-            let an = a["name"].as_str().unwrap_or_default().to_lowercase();
-            let bn = b["name"].as_str().unwrap_or_default().to_lowercase();
-            an.cmp(&bn)
-        })
-    });
+    let rel = query.path.unwrap_or_default();
+    // 授权目录可能已被撤销授权，共享卷也可能没挂载：这时不再整体报错，
+    // 仍然把可选根列表返回，用户可以立刻在下拉里换一个根继续浏览。
+    let root_missing = !root.is_dir();
+    let mut entries = Vec::new();
+    if !root_missing {
+        let target = resolve_rel(&root, &rel)?;
+
+        let read_dir = fs::read_dir(&target).map_err(|err| {
+            ApiError::bad_request(
+                "storage_unreadable",
+                format!("目录无法读取：{err}（{}）", target.display()),
+            )
+        })?;
+
+        for item in read_dir.flatten() {
+            if entries.len() >= MAX_ENTRIES {
+                break;
+            }
+            let name = item.file_name().to_string_lossy().to_string();
+            if name.starts_with('.') {
+                continue;
+            }
+            let meta = match item.metadata() {
+                Ok(meta) => meta,
+                Err(_) => continue,
+            };
+            let child_rel = join_rel(&rel, &name);
+            let is_dir = meta.is_dir();
+            // 绝对路径用于「服务器目录导入」直接回填：导入接口只接受服务器绝对路径，
+            // 早期前端把相对路径填进去，选中后必然导入失败。
+            let abs_path = item.path().display().to_string();
+            let (is_site_root, child_count) = if is_dir {
+                let has_index = INDEX_FILES
+                    .iter()
+                    .any(|name| item.path().join(name).is_file());
+                let count = fs::read_dir(item.path())
+                    .map(|dir| dir.flatten().count())
+                    .unwrap_or(0);
+                (has_index, count as i64)
+            } else {
+                (false, 0)
+            };
+            entries.push(json!({
+                "name": name,
+                "path": child_rel,
+                "abs_path": abs_path,
+                "kind": if is_dir { "dir" } else { "file" },
+                "size": if is_dir { 0 } else { meta.len() as i64 },
+                "modified": modified_secs(&meta),
+                "is_site_root": is_site_root,
+                "child_count": child_count,
+            }));
+        }
+
+        // 目录优先、同类按名称自然序（忽略大小写），保证浏览顺序稳定。
+        entries.sort_by(|a, b| {
+            let a_dir = a["kind"] == "dir";
+            let b_dir = b["kind"] == "dir";
+            b_dir.cmp(&a_dir).then_with(|| {
+                let an = a["name"].as_str().unwrap_or_default().to_lowercase();
+                let bn = b["name"].as_str().unwrap_or_default().to_lowercase();
+                an.cmp(&bn)
+            })
+        });
+    }
 
     Ok(json_ok(json!({
         "root": root.display().to_string(),
+        "root_key": selected.key,
+        "root_label": selected.label,
+        "root_writable": selected.writable,
+        "roots": roots.iter().map(BrowseRoot::to_json).collect::<Vec<_>>(),
         "path": rel.replace('\\', "/"),
         "parent": parent_rel(&rel),
         "entries": entries,
         "truncated": entries.len() >= MAX_ENTRIES,
+        // 根目录当前不可用（未挂载 / 授权已撤销），前端给出提示而不是空白页。
+        "missing": root_missing,
     })))
 }
 
@@ -164,6 +304,16 @@ pub async fn paths(
         "vol": vol.as_ref().map(|path| path.display().to_string()),
         "vol_detected": vol.is_some(),
         "volumes": volumes,
+        // 飞牛「应用设置 → 授权目录」下发的路径。这里原样展示，便于排查
+        // 「授权了却在那台机器的服务器目录里看不到」这类问题：
+        // 空数组说明平台没有下发 TRIM_DATA_ACCESSIBLE_PATHS，不是 OneSite 过滤掉了。
+        "authorized_dirs": crate::paths::accessible_dirs()
+            .iter()
+            .map(|path| json!({
+                "path": path.display().to_string(),
+                "exists": path.is_dir(),
+            }))
+            .collect::<Vec<_>>(),
         "variables": [
             {"name": "${VOL}", "desc": "存储卷根，例如 /vol1、/vol2（取自 TRIM_APPDEST_VOL）"},
             {"name": "${APPSHARE}", "desc": "应用共享目录，即 /vol{n}/@appshare/OneSite（飞牛「我的应用数据/OneSite」）"},
@@ -176,7 +326,8 @@ pub async fn paths(
             "站点静态文件解压在 <数据目录>/sites/<站点标识>/ 下，通过 /s/<站点标识>/ 对外提供。",
             "导入的原始 zip 在 <数据目录>/zips/<站点标识>.zip（关闭「保留原始 zip」后不再留存）。",
             "数据库备份快照保存在 <备份目录> 下，可在「后台 - 备份」创建、下载、恢复。",
-            "数据目录与备份目录都在本页统一修改，可直接写 ${APPSHARE} 这类带变量的路径；留空即用默认变量，装在不同卷号的机器上自动展开。"
+            "数据目录与备份目录都在本页统一修改，可直接写 ${APPSHARE} 这类带变量的路径；留空即用默认变量，装在不同卷号的机器上自动展开。",
+            "飞牛「应用设置 → 授权目录」里授权过的目录会作为只读根出现在「导入站点 → 服务器目录」的根目录下拉中；下拉里没有，说明平台没有下发授权路径。"
         ],
     })))
 }

@@ -218,6 +218,53 @@
     </div>
   </div>
 
+  <div class="ad-card ad-card--flush">
+    <div class="ad-card__head">
+      <h3 class="ad-card__title">飞牛授权目录</h3>
+      <span class="ad-badge ad-badge--accent">{paths?.authorized_dirs?.length ?? 0} 个</span>
+    </div>
+    {#if (paths?.authorized_dirs?.length ?? 0) === 0}
+      <div class="ad-empty">
+        <div class="ad-empty__title">平台没有下发授权目录</div>
+        <div>
+          到飞牛「应用中心 → OneSite → 应用设置 → 授权目录」授权并重启应用后，这里会列出路径，
+          同一批路径也会作为只读根出现在「站点 → 导入 → 服务器目录」的根目录下拉里。
+        </div>
+      </div>
+    {:else}
+      <div class="ad-table-wrap">
+        <table class="ad-table">
+          <thead>
+            <tr>
+              <th>授权路径</th>
+              <th>状态</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each paths?.authorized_dirs ?? [] as dir (dir.path)}
+              <tr>
+                <td style="word-break:break-all"><code>{dir.path}</code></td>
+                <td>
+                  {#if dir.exists}
+                    <span class="ad-badge ad-badge--ok">可访问</span>
+                  {:else}
+                    <span class="ad-badge">未挂载</span>
+                  {/if}
+                </td>
+                <td>
+                  <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={() => void copyPath(dir.path)}>
+                    复制
+                  </button>
+                </td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+    {/if}
+  </div>
+
   <div class="ad-toolbar">
     <nav class="ad-crumbs" aria-label="目录路径">
       {#each crumbs as crumb, index (crumb.path)}

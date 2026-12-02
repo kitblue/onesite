@@ -15,6 +15,7 @@ pub mod migrations;
 pub mod sessions;
 pub mod settings;
 pub mod sites;
+pub mod tokens;
 pub mod users;
 
 use std::fs;
