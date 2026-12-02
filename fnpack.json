@@ -26,6 +26,18 @@
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.14": {
+          "updated_at": "2026-12-03T04:45:00+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.14 API 令牌与飞牛授权目录\n- 新增 API 令牌：「身份与权限 - API 令牌」签发 osat_ 令牌后，请求头带 Authorization: Bearer 即可调用 /api/sites 等接口管理站点，免登录、免 CSRF，支持只读 / 读写两档权限与随时吊销。\n- 飞牛「应用设置 - 授权目录」授权过的目录，现在作为只读根出现在「导入站点 - 服务器目录」的下拉中，可直接从授权目录挑选压缩包或站点目录导入。\n- 修复：授权目录路径在 Windows 盘符下被错误拆分，目录缺失时不再整体报错，改为提示未挂载。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.14/onesite-0.1.14.fpk",
+              "sha256": "5fecce518cf37639b5108ef45ccedd8bc5aef4cfd5c94aaa4c62452fdde20226",
+              "size": 6283412
+            }
+          }
+        },
         "0.1.13": {
           "updated_at": "2026-12-02T21:05:00+08:00",
           "os_min_version": "1.1.8",
