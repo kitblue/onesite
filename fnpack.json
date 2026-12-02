@@ -26,6 +26,18 @@
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.13": {
+          "updated_at": "2026-12-02T21:05:00+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.13 站点图标自动识别与图标设置界面重做\n- 站点图标一键识别：编辑站点时扫描站点自身目录，按 web manifest 图标、页面 link 图标、根目录 favicon 顺序列出候选，点一下即复制采用。\n- 图标设置界面重做：64x64 实际显示效果预览、已设置状态提示，识别/上传/粘贴/清除按使用顺序排列，整块区域支持拖放。\n- 前台门户卡片图标放大至 64x64，站点名称支持两行换行，长名称不再被截断。\n- 包含 0.1.12 内容：移除飞牛应用中心运行设置，配置统一在后台设置维护；升级不再自动转换 2.x 数据库。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.13/onesite-0.1.13.fpk",
+              "sha256": "197be75bfe8bc8d8dbb9c63da4df2af3b5bdba736f1c8b62653caa797ff41a1f",
+              "size": 6240049
+            }
+          }
+        },
         "0.1.11": {
           "updated_at": "2026-12-02T08:11:12+08:00",
           "os_min_version": "1.1.8",
