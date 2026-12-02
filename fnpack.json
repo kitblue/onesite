@@ -26,6 +26,18 @@
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.16": {
+          "updated_at": "2026-12-03T06:06:13+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.16 复制按钮补齐与数据库位置固定\n- API 令牌复制按钮补齐兜底：局域网 http 访问时浏览器不提供剪贴板接口，复制原来点了没反应，现在自动退回选中复制并在失败时提示手动选中；列表每行可直接复制，成功显示「已复制」。\n- 数据目录页路径复制同样生效并给出「路径已复制」提示。\n- 数据库固定放在共享目录 @appshare/OneSite/db/onesite.db，不再随应用安装目录或数据根目录变化，升级不会丢站点与后台设置；首次启动自动搬迁旧库并校验，原文件保留为 .migrated-<时间戳>，ONESITE_DB_PATH 仍可覆盖。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.16/onesite-0.1.16.fpk",
+              "sha256": "811d193738171cb6f272c78e4745c0252db384255daa8c104bb872f0fe364b14",
+              "size": 6288437
+            }
+          }
+        },
         "0.1.15": {
           "updated_at": "2026-12-03T05:21:34+08:00",
           "os_min_version": "1.1.8",
