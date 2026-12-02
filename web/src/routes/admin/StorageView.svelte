@@ -4,6 +4,7 @@
   import { api } from '$lib/api';
   import type { StoragePaths } from '$lib/api';
   import type { StorageSummary, StorageTree } from '$lib/types';
+  import { copyText } from '$lib/clipboard';
   import { errorText, fmtBytes, fmtTime } from '$lib/format';
 
   let loading = $state(true);
@@ -61,11 +62,15 @@
     flash = '';
   }
 
+  /** 复制路径并给出反馈：局域网 http 下 Clipboard API 不可用，交给 copyText 兜底。 */
   async function copyPath(value: string): Promise<void> {
-    try {
-      await navigator.clipboard.writeText(value);
-    } catch {
-      /* 剪贴板不可用时忽略 */
+    if (!value) return;
+    saveError = '';
+    if (await copyText(value)) {
+      flash = '路径已复制';
+    } else {
+      flash = '';
+      saveError = '复制失败，请手动选中路径复制';
     }
   }
 
@@ -189,6 +194,7 @@
   <div class="ad-card ad-card--flush">
     <div class="ad-card__head">
       <h3 class="ad-card__title">真实存放位置</h3>
+      <span class="ad-card__hint">数据库固定放在共享目录的 <code>db/</code> 下（<code>@appshare/OneSite/db/onesite.db</code>），不随上面的数据根目录变化；升级后首次启动会自动把旧库搬迁过去，原文件保留在旧位置备用。</span>
     </div>
     <div class="ad-table-wrap">
       <table class="ad-table">

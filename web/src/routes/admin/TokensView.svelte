@@ -4,6 +4,7 @@
   import { api } from '$lib/api';
   import type { ApiToken } from '$lib/types';
   import { errorText, fmtTime } from '$lib/format';
+  import { copyText } from '$lib/clipboard';
 
   interface Props {
     onchanged?: () => void;
@@ -31,6 +32,8 @@
   /** 查看详情的令牌：明文随列表一起返回，可直接复制。 */
   let viewTarget = $state<ApiToken | null>(null);
   let viewCopied = $state(false);
+  /** 列表里刚复制成功的令牌 id，用于按钮短暂显示「已复制」。 */
+  let copiedId = $state(0);
 
   /** 站点根地址，用于生成示例命令。 */
   let origin = $state('');
@@ -87,22 +90,33 @@
 
   async function copyToken(): Promise<void> {
     if (!issued) return;
-    try {
-      await navigator.clipboard.writeText(issued.token);
-      copied = true;
-    } catch {
-      formError = '浏览器未授权剪贴板，请手动选中复制';
-    }
+    formError = '';
+    const ok = await copyText(issued.token);
+    copied = ok;
+    if (!ok) formError = '复制失败，请手动选中令牌文本复制';
   }
 
   async function copyViewed(): Promise<void> {
     const value = viewTarget?.token;
     if (!value) return;
-    try {
-      await navigator.clipboard.writeText(value);
-      viewCopied = true;
-    } catch {
-      formError = '浏览器未授权剪贴板，请手动选中复制';
+    formError = '';
+    const ok = await copyText(value);
+    viewCopied = ok;
+    if (!ok) formError = '复制失败，请手动选中令牌文本复制';
+  }
+
+  /** 列表行内直接复制明文，不必先打开详情。 */
+  async function copyRow(token: ApiToken): Promise<void> {
+    if (!token.token) return;
+    formError = '';
+    if (await copyText(token.token)) {
+      copiedId = token.id;
+      window.setTimeout(() => {
+        if (copiedId === token.id) copiedId = 0;
+      }, 2000);
+    } else {
+      copiedId = 0;
+      formError = '复制失败，请点「查看」后手动选中令牌文本复制';
     }
   }
 
@@ -234,6 +248,11 @@
                 <td class="ad-table__num">{expiryLabel(token)}</td>
                 <td>
                   <div class="ad-table__actions">
+                    {#if token.token}
+                      <button class="ad-btn ad-btn--sm" type="button" onclick={() => void copyRow(token)}>
+                        {copiedId === token.id ? '已复制' : '复制'}
+                      </button>
+                    {/if}
                     <button class="ad-btn ad-btn--sm" type="button" onclick={() => openView(token)}>
                       查看
                     </button>

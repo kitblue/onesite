@@ -31,6 +31,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
+use onesite_core::config::Config;
 use onesite_core::error::CoreError;
 
 use crate::state::AppState;
@@ -622,6 +623,98 @@ pub fn validate_dir(raw: &str, label: &str, writable: bool) -> Result<(), CoreEr
     })?;
     let _ = std::fs::remove_file(&probe);
     Ok(())
+}
+
+/// 数据库文件名。
+pub const DB_FILE_NAME: &str = "onesite.db";
+/// 数据库在共享目录下的子目录名：`${APPSHARE}/db/onesite.db`。
+pub const DB_SUBDIR: &str = "db";
+
+/// 准备数据库文件落点：默认放进 `${APPSHARE}/db/onesite.db`。
+///
+/// 优先级：
+/// 1. `ONESITE_DB_PATH` 显式指定 → 原样使用，不做任何搬迁；
+/// 2. 能解析出 `${APPSHARE}` → `<APPSHARE>/db/onesite.db`；
+/// 3. 非飞牛环境（认不到共享目录）→ 保留启动配置里的 `database.path`。
+///
+/// 首次切到新落点时会先把旧位置的数据库搬过去：复制后校验字节数，旧文件改名加
+/// `.migrated-<unix 秒>` 后缀留在原处，出问题可以直接回滚。返回的说明文字用于启动日志。
+pub fn prepare_database(config: &mut Config) -> Result<Option<String>, CoreError> {
+    if env_first("ONESITE_DB_PATH").is_some() {
+        return Ok(None);
+    }
+    let Some(share) = appshare_dir() else {
+        return Ok(None);
+    };
+    let target = share.join(DB_SUBDIR).join(DB_FILE_NAME);
+    let previous = config.database.path.clone();
+    if previous == target {
+        return Ok(None);
+    }
+    if target.is_file() {
+        // 已经在新落点（例如上一轮已完成搬迁），旧文件留作备份，不再覆盖。
+        config.database.path = target;
+        return Ok(None);
+    }
+    if !previous.is_file() {
+        config.database.path = target.clone();
+        return Ok(Some(format!(
+            "数据库落点切换为 {}（首次启动，暂无需要搬迁的旧库）",
+            target.display()
+        )));
+    }
+
+    let Some(parent) = target.parent() else {
+        return Err(CoreError::Config(format!(
+            "数据库落点不是合法路径：{}",
+            target.display()
+        )));
+    };
+    std::fs::create_dir_all(parent).map_err(|err| {
+        CoreError::Config(format!("无法创建数据库目录 {}：{err}", parent.display()))
+    })?;
+    std::fs::copy(&previous, &target).map_err(|err| {
+        CoreError::Config(format!(
+            "搬迁数据库 {} → {} 失败：{err}（原文件未改动）",
+            previous.display(),
+            target.display()
+        ))
+    })?;
+    // WAL / SHM 一起搬，避免已提交但未 checkpoint 的事务丢失。
+    for suffix in ["-wal", "-shm"] {
+        let from = PathBuf::from(format!("{}{suffix}", previous.display()));
+        if from.is_file() {
+            let to = PathBuf::from(format!("{}{suffix}", target.display()));
+            let _ = std::fs::copy(&from, &to);
+        }
+    }
+    let from_size = std::fs::metadata(&previous).map(|meta| meta.len()).unwrap_or(0);
+    let to_size = std::fs::metadata(&target).map(|meta| meta.len()).unwrap_or(0);
+    if from_size == 0 || from_size != to_size {
+        let _ = std::fs::remove_file(&target);
+        return Err(CoreError::Config(format!(
+            "数据库搬迁校验失败：{}（{from_size} 字节）→ {}（{to_size} 字节），已放弃搬迁、保留原文件",
+            previous.display(),
+            target.display()
+        )));
+    }
+    let stamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|dur| dur.as_secs())
+        .unwrap_or(0);
+    let kept = PathBuf::from(format!("{}.migrated-{stamp}", previous.display()));
+    std::fs::rename(&previous, &kept).map_err(|err| {
+        CoreError::Config(format!(
+            "数据库已复制到 {}，但旧文件改名失败：{err}（新落点可正常使用）",
+            target.display()
+        ))
+    })?;
+    config.database.path = target.clone();
+    Ok(Some(format!(
+        "数据库已搬迁到 {}，原文件保留为 {}",
+        target.display(),
+        kept.display()
+    )))
 }
 
 /// 兼容旧调用：校验数据根目录。

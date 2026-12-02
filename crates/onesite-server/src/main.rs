@@ -70,13 +70,22 @@ async fn main() -> ExitCode {
 
     let config_path = args.config_path.clone();
     // 配置先加载，日志才能落到数据目录；配置不可用时退回纯标准输出。
-    let config = match Config::load(config_path.as_deref()) {
+    let mut config = match Config::load(config_path.as_deref()) {
         Ok(config) => config,
         Err(err) => {
             eprintln!("配置加载失败：{err}");
             return ExitCode::FAILURE;
         }
     };
+    // 数据库默认落在共享目录 `${APPSHARE}/db/onesite.db`，首次切换时把旧库搬过来并保留原文件。
+    match onesite_server::paths::prepare_database(&mut config) {
+        Ok(Some(note)) => println!("{note}"),
+        Ok(None) => {}
+        Err(err) => {
+            eprintln!("数据库落点迁移失败：{err}");
+            return ExitCode::FAILURE;
+        }
+    }
     let log_file = onesite_server::logging::ensure_log_dir(&config.paths.data_dir)
         .map_err(|err| eprintln!("日志目录不可用，日志仅输出到标准输出：{err}"))
         .ok();
