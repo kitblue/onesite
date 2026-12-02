@@ -25,7 +25,7 @@ fn bearer_request(method: Method, uri: &str, token: &str, body: Option<&Value>) 
     }
 }
 
-/// 用管理员会话签发令牌，返回一次性明文。
+/// 用管理员会话签发令牌，返回令牌明文。
 async fn issue_token(app: &TestApp, client: &Client, scopes: Value) -> String {
     let body = json!({ "name": "AI 助手", "scopes": scopes });
     let response = app.send(client.post("/api/tokens", Some(&body))).await;
@@ -33,7 +33,7 @@ async fn issue_token(app: &TestApp, client: &Client, scopes: Value) -> String {
     let value = read_json(response).await;
     value["data"]["token"]
         .as_str()
-        .expect("创建结果应带一次性明文令牌")
+        .expect("创建结果应带令牌明文")
         .to_owned()
 }
 
@@ -165,5 +165,27 @@ async fn revoked_token_stops_working() {
         response.status(),
         StatusCode::UNAUTHORIZED,
         "吊销后令牌应立即失效"
+    );
+}
+
+#[tokio::test]
+async fn issued_token_is_listed_in_plaintext() {
+    let app = TestApp::new().await;
+    let client = app.client().await;
+    let token = issue_token(&app, &client, json!(["read"])).await;
+
+    let response = app.send(client.get("/api/tokens")).await;
+    assert_eq!(response.status(), StatusCode::OK, "列表接口应可用");
+    let value = read_json(response).await;
+    let items = value["data"]["items"].as_array().expect("items 应为数组");
+    assert_eq!(items.len(), 1, "应只列出刚签发的那一个令牌");
+    assert_eq!(
+        items[0]["token"].as_str(),
+        Some(token.as_str()),
+        "列表应回显令牌明文，后台才能随时查看与复制"
+    );
+    assert!(
+        items[0].get("token_hash").is_none(),
+        "列表不应回显哈希"
     );
 }

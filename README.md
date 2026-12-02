@@ -124,8 +124,8 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 | GET | `/api/sites/{id}?refresh=1` | 站点详情；`refresh=1` 重扫站点目录刷新「技术指纹」（程序语言、框架、构建工具、数据库、标准、H5/3D 特征） |
 | GET | `/api/storage/paths` | 返回站点、数据、上传与源包的真实磁盘路径，附带飞牛授权目录清单（`authorized_dirs`，含是否已挂载）与「我的应用数据」可见性说明 |
 | GET | `/api/storage/tree?path=&root=` | 后台目录浏览：`root` 取 `data`（站点托管目录）、`appshare`（应用共享目录）、`appshare_root`（共享卷根）、`authorized{N}`（飞牛授权目录，只读）；响应带 `roots` 便于前端切换根目录 |
-| GET | `/api/tokens` | 列出已签发的 API 令牌（只回显名称与 `osat_xxxxxxxx` 前缀，不含明文与哈希） |
-| POST | `/api/tokens` | `{"name","scopes":["read","write"],"expires_in_days"}` → 明文令牌只在此响应出现一次 |
+| GET | `/api/tokens` | 列出已签发的 API 令牌（回显名称、`osat_xxxxxxxx` 前缀与完整明文，鉴权哈希不外露） |
+| POST | `/api/tokens` | `{"name","scopes":["read","write"],"expires_in_days"}` → 响应带明文令牌，之后也能在列表里再次查看 |
 | DELETE | `/api/tokens/{id}` | 吊销令牌，立即失效 |
 | GET | `/`、`/admin` | 内嵌静态页（`assets/`） |
 
@@ -136,7 +136,7 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 
 后台「身份与权限 → API 令牌」签发，或在 Cookie 会话下调用 `POST /api/tokens`。拿到 `osat_...`
 明文后，任何支持自定义请求头的工具（Claude / Cursor / 自写脚本）都能直接管理站点，无需
-模拟登录、无需处理 CSRF：
+模拟登录、无需处理 CSRF。明文与哈希一起存在库里，忘了可以随时回列表点「查看」复制：
 
 ```bash
 # 读：列站点
@@ -151,13 +151,14 @@ curl -X PUT -H "Authorization: Bearer osat_xxx" -H "Content-Type: application/js
 - **CSRF**：带 `Authorization: Bearer` 的请求由服务端标记为令牌来源并跳过 CSRF 校验；Cookie 会话的写操作仍必须带 `X-CSRF-Token`。
 - **有效期**：`expires_in_days` 填 0 表示长期有效，上限 3650 天；列表里的「最近使用」写 `last_used_at`。
 - **吊销**：删除即失效，下一次请求返回 `401`。
+- **明文可回看**：`api_tokens.token_value` 保存完整令牌，后台「查看」直接显示并可一键复制；鉴权仍按 `token_hash` 匹配。由于是不可逆凭据，`onesite.db` 等同敏感文件，别随意外传。
 - **防自繁殖**：令牌本身不能签发或吊销令牌（`403`），避免一次泄露后被无限续期；令牌管理只走后台会话。
 
-### 数据表（`user_version` 版本化迁移，当前 v5）
+### 数据表（`user_version` 版本化迁移，当前 v6）
 
 `users`、`sessions`、`categories`、`sites`、`settings`、`click_stats`、`audit_logs`、`api_tokens`。
 SQLite 开启 `WAL`、`busy_timeout=5000ms`、`foreign_keys=ON`；首启自动预置 6 个默认分类。
-`api_tokens` 只存 SHA-256 哈希与前缀，吊销时优先删除记录，历史使用时间落在 `last_used_at`。
+`api_tokens` 同时存 SHA-256 哈希（鉴权用）与明文 `token_value`（后台查看用，v6 之前的历史行为 `NULL`），吊销时优先删除记录，历史使用时间落在 `last_used_at`。
 
 ## 前端构建
 

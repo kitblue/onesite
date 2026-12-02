@@ -19,6 +19,7 @@ pub const MIGRATIONS: &[&str] = &[
     SCHEMA_V3,
     SCHEMA_V4,
     SCHEMA_V5,
+    SCHEMA_V6,
 ];
 
 /// 生成初始 schema。
@@ -159,6 +160,15 @@ CREATE TABLE IF NOT EXISTS api_tokens (
     expires_at   INTEGER
 );
 CREATE INDEX IF NOT EXISTS idx_api_tokens_prefix ON api_tokens(prefix);
+"#;
+
+/// 令牌明文可回看（v6）。
+///
+/// - `token_value` 保存完整令牌，供后台「查看 / 复制」；
+/// - 鉴权仍走 `token_hash`，明文只用于人工取用；
+/// - 升级前签发的历史行该列为 NULL，后台提示重新签发。
+const SCHEMA_V6: &str = r#"
+ALTER TABLE api_tokens ADD COLUMN token_value TEXT;
 "#;
 
 /// 把数据库升级到 [`LATEST_VERSION`]，返回升级后的版本号。

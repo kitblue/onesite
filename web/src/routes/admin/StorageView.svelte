@@ -25,7 +25,8 @@
       { label: '数据根目录', value: paths.data_root },
       { label: '站点托管目录', value: paths.sites_dir },
       { label: '上传包暂存', value: paths.zips_dir },
-      { label: '备份目录', value: paths.backup_dir }
+      { label: '备份目录', value: paths.backup_dir },
+      { label: '配置文件（数据库）', value: paths.db_file }
     ];
   });
 

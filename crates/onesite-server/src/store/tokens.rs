@@ -1,8 +1,8 @@
 //! 外部 API 令牌表访问。
 //!
 //! 设计约定：
-//! - 明文令牌只在创建响应里出现一次，落库的只有 SHA-256 十六进制哈希；
-//! - 列表只回显 `prefix`（前 8 位）供人工核对，数据库里也查不回明文；
+//! - 落库同时保存 SHA-256 哈希（鉴权用）与明文 `token_value`（后台可随时查看、复制）；
+//! - 列表回显 `prefix` 与完整明文；v6 之前签发的历史行没有明文，只能重新签发；
 //! - 令牌可设过期时间，过期后与不存在等价，鉴权时一并清理。
 
 use onesite_core::error::CoreError;
@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 use crate::store::{Db, DbResultExt};
 
 const SELECT_COLUMNS: &str =
-    "id, name, prefix, scopes, created_at, last_used_at, expires_at";
+    "id, name, prefix, scopes, created_at, last_used_at, expires_at, token_value";
 
 /// 令牌元信息（不含哈希与明文）。
 #[derive(Debug, Clone)]
@@ -25,6 +25,8 @@ pub struct ApiToken {
     pub created_at: i64,
     pub last_used_at: Option<i64>,
     pub expires_at: Option<i64>,
+    /// 完整令牌明文，供后台「查看」；升级到 v6 之前的历史行为 `None`。
+    pub token_value: Option<String>,
 }
 
 impl ApiToken {
@@ -45,6 +47,7 @@ impl ApiToken {
             created_at: row.get(4)?,
             last_used_at: row.get(5)?,
             expires_at: row.get(6)?,
+            token_value: row.get(7)?,
         })
     }
 }
@@ -84,6 +87,7 @@ pub async fn create(
     name: String,
     prefix: String,
     token_hash: String,
+    token_value: String,
     scopes: String,
     created_by: Option<i64>,
     expires_at: Option<i64>,
@@ -91,9 +95,9 @@ pub async fn create(
     db.run_blocking(move |conn| {
         let now = now_unix();
         conn.execute(
-            "INSERT INTO api_tokens (name, prefix, token_hash, scopes, created_by, created_at, expires_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
-            params![name, prefix, token_hash, scopes, created_by, now, expires_at],
+            "INSERT INTO api_tokens (name, prefix, token_hash, token_value, scopes, created_by, created_at, expires_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            params![name, prefix, token_hash, token_value, scopes, created_by, now, expires_at],
         )
         .db()?;
         Ok(conn.last_insert_rowid())
@@ -111,7 +115,7 @@ pub async fn find_by_hash(db: &Db, token_hash: String) -> Result<Option<(ApiToke
                     "SELECT {SELECT_COLUMNS}, created_by FROM api_tokens WHERE token_hash = ?1"
                 ),
                 params![token_hash],
-                |row| Ok((ApiToken::from_row(row)?, row.get(7)?)),
+                |row| Ok((ApiToken::from_row(row)?, row.get(8)?)),
             )
             .optional()
             .db()?;

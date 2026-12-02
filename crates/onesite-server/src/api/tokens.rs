@@ -1,6 +1,6 @@
 //! 外部 API 令牌管理接口：给 AI 辅助工具签发长期凭据，替代抓 Cookie 登录。
 //!
-//! - 明文令牌只在创建响应里出现一次，之后列表只回显前缀；
+//! - 令牌明文与哈希同时落库，列表接口回显明文，后台可随时查看与复制；
 //! - 令牌默认只读（`read`），需要改站点时显式带 `write`；
 //! - 全部接口要求管理员会话 + CSRF（或带 `write` 权限的令牌本身）。
 
@@ -75,7 +75,7 @@ fn reject_token_self_service(session: &Session) -> Result<(), ApiError> {
     Ok(())
 }
 
-/// `GET /api/tokens`：列出已签发令牌（不含明文与哈希）。
+/// `GET /api/tokens`：列出已签发令牌，含明文便于后台查看（不回显哈希）。
 pub async fn list(
     State(state): State<AppState>,
     session: Session,
@@ -93,13 +93,14 @@ pub async fn list(
                 "created_at": token.created_at,
                 "last_used_at": token.last_used_at,
                 "expires_at": token.expires_at,
+                "token": token.token_value,
             })
         })
         .collect();
     Ok(json_ok(json!({ "items": items, "total": items.len() })))
 }
 
-/// `POST /api/tokens`：签发令牌，响应里带一次性明文。
+/// `POST /api/tokens`：签发令牌，响应里带明文。
 pub async fn create(
     State(state): State<AppState>,
     session: Session,
@@ -138,6 +139,7 @@ pub async fn create(
         name.clone(),
         prefix.clone(),
         tokens::hash_token(&raw),
+        raw.clone(),
         scopes.clone(),
         Some(session.0.user.id),
         expires_at,

@@ -148,6 +148,8 @@ export interface ApiToken {
   created_at: number;
   last_used_at: number | null;
   expires_at: number | null;
+  /** 令牌明文：0.1.15 起随列表返回，可直接查看复制；更早签发的令牌为 null。 */
+  token: string | null;
 }
 
 /** `GET /api/storage/tree`：单层目录列举。 */

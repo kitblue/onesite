@@ -101,13 +101,6 @@
           placeholder: '5000',
           hint: '单个压缩包允许的文件条目数，填 0 表示不限制'
         },
-        {
-          key: 'hosting.data_root',
-          label: '数据目录',
-          kind: 'text',
-          placeholder: '${APPSHARE}',
-          hint: '站点数据根目录，支持 ${APPSHARE} / ${VOL} 变量；留空使用默认目录，也可在「数据目录」页设置'
-        },
         { key: 'hosting.index_file', label: '默认首页文件', kind: 'text', placeholder: 'index.html' },
         {
           key: 'hosting.spa_fallback',

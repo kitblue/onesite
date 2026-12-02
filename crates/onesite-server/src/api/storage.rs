@@ -295,6 +295,8 @@ pub async fn paths(
         "data_root_expression": data_expression,
         "data_root_value": data_raw,
         "data_root_is_default": data_raw.trim().is_empty(),
+        // 站点元信息与后台设置都保存在这个数据库文件里，便于用户直接备份或迁移。
+        "db_file": absolute(state.db.path()),
         "sites_dir": absolute(&dirs.sites_dir),
         "zips_dir": absolute(&dirs.zips_dir),
         "backup_dir": absolute(&backup_dir),

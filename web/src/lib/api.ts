@@ -220,6 +220,8 @@ export interface StoragePaths {
   data_root_is_default: boolean;
   sites_dir: string;
   zips_dir: string;
+  /** 数据库文件：站点元信息与后台设置都存在这里。 */
+  db_file: string;
   /** 实际生效的备份目录。 */
   backup_dir: string;
   backup_expression: string;

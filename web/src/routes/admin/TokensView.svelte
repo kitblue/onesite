@@ -23,11 +23,14 @@
   let saving = $state(false);
   let formError = $state('');
 
-  /** 新建成功后的一次性明文，只在这里出现。 */
+  /** 新建成功后立即展示的明文，稍后也能在列表里「查看」拿到。 */
   let issued = $state<{ name: string; token: string; scopes: string[] } | null>(null);
   let copied = $state(false);
 
   let revokeTarget = $state<ApiToken | null>(null);
+  /** 查看详情的令牌：明文随列表一起返回，可直接复制。 */
+  let viewTarget = $state<ApiToken | null>(null);
+  let viewCopied = $state(false);
 
   /** 站点根地址，用于生成示例命令。 */
   let origin = $state('');
@@ -72,7 +75,7 @@
       showCreate = false;
       issued = { name, token: result.token, scopes: result.scopes };
       copied = false;
-      flash = `已签发令牌「${name}」，明文只显示这一次`;
+      flash = `已签发令牌「${name}」，明文已保存，可随时在列表里查看`;
       onchanged?.();
       await load();
     } catch (err) {
@@ -90,6 +93,22 @@
     } catch {
       formError = '浏览器未授权剪贴板，请手动选中复制';
     }
+  }
+
+  async function copyViewed(): Promise<void> {
+    const value = viewTarget?.token;
+    if (!value) return;
+    try {
+      await navigator.clipboard.writeText(value);
+      viewCopied = true;
+    } catch {
+      formError = '浏览器未授权剪贴板，请手动选中复制';
+    }
+  }
+
+  function openView(token: ApiToken): void {
+    viewCopied = false;
+    viewTarget = token;
   }
 
   async function submitRevoke(): Promise<void> {
@@ -115,6 +134,17 @@
     return fmtTime(token.expires_at);
   }
 
+  /** 令牌当前是否仍然可用：无有效期或未到期。 */
+  function isExpired(token: ApiToken): boolean {
+    if (!token.expires_at) return false;
+    return token.expires_at <= Date.now();
+  }
+
+  function scopeDetail(scopes: string[]): string {
+    const names = scopes.map((scope) => (scope === 'write' ? 'write（新建 / 修改 / 导入站点）' : 'read（查询站点与目录）'));
+    return names.join('、');
+  }
+
   onMount(() => {
     origin = window.location.origin;
     void load();
@@ -135,7 +165,8 @@
     <div class="ad-card__hint">
       给 AI 辅助工具或脚本用的长期凭据：调用接口时带上
       <code>Authorization: Bearer &lt;令牌&gt;</code> 即可，无需登录会话与 CSRF。
-      只读令牌可查询站点与目录，读写令牌才能新建、修改、导入站点。令牌明文只在签发时显示一次。
+      只读令牌可查询站点与目录，读写令牌才能新建、修改、导入站点。令牌明文保存在数据库里，随时可以在列表里「查看」并复制；
+      0.1.14 及更早版本签发的令牌只存了哈希，需要吊销后重新签发。
     </div>
   </div>
 
@@ -152,7 +183,7 @@
         <strong>令牌「{issued.name}」已签发</strong>
         <span class="ad-badge ad-badge--accent">{scopeLabel(issued.scopes)}</span>
       </div>
-      <div class="ad-token-issued__hint">请立即复制并保存到调用方配置里，关闭后无法再次查看。</div>
+      <div class="ad-token-issued__hint">复制到调用方配置里；之后也可以在下方列表点「查看」再次复制。</div>
       <div class="ad-token-issued__row">
         <code class="ad-token-issued__code">{issued.token}</code>
         <button class="ad-btn ad-btn--sm" type="button" onclick={() => void copyToken()}>
@@ -203,6 +234,9 @@
                 <td class="ad-table__num">{expiryLabel(token)}</td>
                 <td>
                   <div class="ad-table__actions">
+                    <button class="ad-btn ad-btn--sm" type="button" onclick={() => openView(token)}>
+                      查看
+                    </button>
                     <button class="ad-btn ad-btn--sm" type="button" onclick={() => (revokeTarget = token)}>
                       吊销
                     </button>
@@ -270,6 +304,51 @@
       </button>
     </div>
   </form>
+{/if}
+
+{#if viewTarget}
+  <div class="ad-scrim" role="presentation" onclick={() => (viewTarget = null)}></div>
+  <div class="ad-dialog" role="dialog" aria-modal="true">
+    <div class="ad-dialog__title">令牌「{viewTarget.name}」</div>
+    <div class="ad-card__hint">
+      原样填进调用方配置即可，请求头写 <code>Authorization: Bearer &lt;令牌&gt;</code>。
+    </div>
+    {#if viewTarget.token}
+      <div class="ad-token-issued__row">
+        <code class="ad-token-issued__code">{viewTarget.token}</code>
+        <button class="ad-btn ad-btn--sm" type="button" onclick={() => void copyViewed()}>
+          {viewCopied ? '已复制' : '复制'}
+        </button>
+      </div>
+    {:else}
+      <div class="ad-flash ad-flash--err" role="alert">
+        这个令牌是旧版本签发的，库里只有哈希、查不回明文；请吊销后重新签发一个。
+      </div>
+    {/if}
+    <div class="ad-form">
+      <div class="ad-form__row">
+        <span class="ad-form__label">权限</span>
+        <span class="ad-card__hint">{scopeDetail(viewTarget.scopes)}</span>
+      </div>
+      <div class="ad-form__row">
+        <span class="ad-form__label">创建时间</span>
+        <span class="ad-card__hint">{fmtTime(viewTarget.created_at)}</span>
+      </div>
+      <div class="ad-form__row">
+        <span class="ad-form__label">最近使用</span>
+        <span class="ad-card__hint">{viewTarget.last_used_at ? fmtTime(viewTarget.last_used_at) : '未使用'}</span>
+      </div>
+      <div class="ad-form__row">
+        <span class="ad-form__label">有效期至</span>
+        <span class="ad-card__hint">
+          {isExpired(viewTarget) ? `${expiryLabel(viewTarget)}（已过期）` : expiryLabel(viewTarget)}
+        </span>
+      </div>
+    </div>
+    <div class="ad-dialog__foot">
+      <button class="ad-btn" type="button" onclick={() => (viewTarget = null)}>关闭</button>
+    </div>
+  </div>
 {/if}
 
 {#if revokeTarget}
