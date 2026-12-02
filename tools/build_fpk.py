@@ -51,6 +51,18 @@ MANIFEST_DESC = (
 
 # 对齐 fnvault 的更新说明形态：每个版本一行 `x.y.z: 说明`，应用中心与商店按行展示
 MANIFEST_CHANGELOGS = [
+    "0.1.13: 图标设置与站点信息优化。① 站点图标一键识别：编辑站点时可扫描站点自身目录，"
+    "按 web manifest、页面 link 图标、根目录 favicon 的顺序列出候选，点一下即复制采用，"
+    "不用再手工找图。② 图标设置界面重做：实际显示效果预览、已设置状态提示，识别、上传、"
+    "粘贴、清除排列更顺手，支持整块拖放，错误提示单独展示。③ 前台门户卡片图标放大，"
+    "站点名称支持两行换行，长名称不再被截断。",
+    "0.1.12: 运行设置并入后台，升级不再动数据库。① 应用中心属性设置里不再出现运行参数："
+    "移除 wizard/config 配置向导与常规设置回写逻辑，站点目录、上传上限、登录有效期、"
+    "反向代理、HTTPS Cookie 等统一在后台「设置」维护，改完即时生效。② 应用数据目录不再"
+    "生成 onesite.settings 设置文件，安装与升级只确保目录存在，不再预建 sites / zips / "
+    "tmp-unzip 空目录。③ 升级与启动都不再转换数据库：取消首启自动导入 2.x 的 data/db.json，"
+    "不再产生 db.json.bak-* 备份文件；确需迁移时用 ONESITE_LEGACY_IMPORT=1 启动一次，"
+    "或手动执行 onesite-server --import-legacy <db.json>。",
     "0.1.11: 资源包导入与站点链接完善。① 导入支持覆盖现有站点：替换全部文件并重扫技术指纹，"
     "保留地址、图标、分类与排序，失败自动回滚。② 服务器目录导入支持直接选择 .zip。③ 建站资源包"
     "自动识别名称、描述与图标，直接显示在门户卡片。④ 托管站点统一保存站内路径 /s/<slug>/，换域名"
@@ -169,7 +181,9 @@ RESOURCE = json.dumps(
 TOP_ITEMS = ("manifest", "ICON.PNG", "ICON_256.PNG", "app.tgz", "cmd", "config", "wizard")
 
 CONFIG = """#!/bin/bash
-# OneSite 运行参数（全部来自框架环境变量与「常规设置」，禁止硬编码卷号/绝对卷路径）
+# OneSite 运行参数：只保留启动必需品与框架下发变量。
+# 站点目录、上传上限、登录有效期、反代/HTTPS、日志文件上限一律在 OneSite 后台「设置」里维护，
+# 应用中心不再提供这些配置项，也不再往应用数据目录写设置文件。
 APPDEST="${TRIM_APPDEST:-$(cd "$(dirname "$0")/.." && pwd)}"
 APP_HOME="${TRIM_PKGVAR:-${APPDEST}/var}"
 APP_BIN="${APPDEST}/bin/onesite-server"
@@ -177,41 +191,18 @@ APP_PID_FILE="${APP_HOME}/onesite.pid"
 LOG_DIR="${APP_HOME}/logs"
 LOG_FILE="${LOG_DIR}/onesite.log"
 ENV_FILE="${APP_HOME}/onesite.env"
-SETTINGS_FILE="${APP_HOME}/onesite.settings"
 APP_PORT="${TRIM_SERVICE_PORT:-8790}"
 APP_BIND="${ONESITE_BIND:-0.0.0.0}"
 # 共享目录由 config/resource 的 data-share 声明，框架通过 TRIM_DATA_SHARE_PATHS 下发；
 # 应用设置页「授权目录」的结果经 TRIM_DATA_ACCESSIBLE_PATHS 下发（同 fnvault 口径）
 DATA_SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}"
 DATA_ACCESSIBLE_PATHS="${TRIM_DATA_ACCESSIBLE_PATHS:-}"
-# 共享目录根（形如 /vol1/@appshare/OneSite）：站点与压缩包默认落在这里，
-# 这样飞牛「我的应用数据/OneSite」里能直接看到；框架未下发时留空退回私有目录。
+# 共享目录根（形如 /vol1/@appshare/OneSite）：后台默认数据目录即 ${APPSHARE}
 DATA_SHARE_ROOT="${DATA_SHARE_PATHS%%:*}"
 SVC_QUIET=""
-
-# 读取「常规设置」保存项：文件不存在或无该项时返回空串（空值表示沿用应用默认值）
-settings_get() {
-    [ -r "${SETTINGS_FILE}" ] || return 0
-    sed -n "s/^$1=//p" "${SETTINGS_FILE}" 2>/dev/null | tail -n 1
-}
-
-# 常规设置项；环境变量优先于设置文件，便于临时覆盖
-ONESITE_SITES_DIR="${ONESITE_SITES_DIR:-$(settings_get ONESITE_SITES_DIR)}"
-ONESITE_ZIPS_DIR="${ONESITE_ZIPS_DIR:-$(settings_get ONESITE_ZIPS_DIR)}"
-# 两项都留空时，站点与原始压缩包默认留在共享目录「我的应用数据/OneSite」下，
-# 与后台「设置 - 站点托管 - 站点数据目录」保持一致
-if [ -z "${ONESITE_SITES_DIR}" ] && [ -n "${DATA_SHARE_ROOT}" ]; then
-    ONESITE_SITES_DIR="${DATA_SHARE_ROOT}/sites"
-fi
-if [ -z "${ONESITE_ZIPS_DIR}" ] && [ -n "${DATA_SHARE_ROOT}" ]; then
-    ONESITE_ZIPS_DIR="${DATA_SHARE_ROOT}/zips"
-fi
-ONESITE_SESSION_TTL_HOURS="${ONESITE_SESSION_TTL_HOURS:-$(settings_get ONESITE_SESSION_TTL_HOURS)}"
-ONESITE_TRUST_PROXY_HEADERS="${ONESITE_TRUST_PROXY_HEADERS:-$(settings_get ONESITE_TRUST_PROXY_HEADERS)}"
-ONESITE_COOKIE_SECURE="${ONESITE_COOKIE_SECURE:-$(settings_get ONESITE_COOKIE_SECURE)}"
-ONESITE_LOG_LEVEL="${ONESITE_LOG_LEVEL:-$(settings_get ONESITE_LOG_LEVEL)}"
-export ONESITE_SITES_DIR ONESITE_ZIPS_DIR ONESITE_SESSION_TTL_HOURS
-export ONESITE_TRUST_PROXY_HEADERS ONESITE_COOKIE_SECURE ONESITE_LOG_LEVEL
+# 仅保留排查用途：临时调日志级别可在启动环境里给 ONESITE_LOG_LEVEL
+ONESITE_LOG_LEVEL="${ONESITE_LOG_LEVEL:-}"
+export ONESITE_LOG_LEVEL
 """
 
 SERVICE = """#!/bin/bash
@@ -240,7 +231,7 @@ start_app() {
     export ONESITE_HOME="${APP_HOME}"
     export ONESITE_PORT="${APP_PORT}"
     export ONESITE_BIND="${APP_BIND}"
-    # 常规设置里的日志级别映射到 RUST_LOG；未设置时保持默认 info
+    # 日志级别不再由应用中心配置；仅在排查时通过启动环境给 ONESITE_LOG_LEVEL 覆盖
     if [ -n "${ONESITE_LOG_LEVEL}" ]; then
         export RUST_LOG="onesite_server=${ONESITE_LOG_LEVEL},onesite_core=${ONESITE_LOG_LEVEL}"
     fi
@@ -311,88 +302,15 @@ PACKAGE = """#!/bin/bash
 
 ensure_layout() {
     mkdir -p "${APP_HOME}" "${LOG_DIR}" "${APP_HOME}/data" "${APP_HOME}/data/icons" 2>/dev/null || true
-    mkdir -p "${APP_HOME}/sites" "${APP_HOME}/zips" "${APP_HOME}/tmp-unzip" 2>/dev/null || true
     chmod 700 "${APP_HOME}" "${LOG_DIR}" "${APP_HOME}/data" 2>/dev/null || true
     if [ ! -f "${ENV_FILE}" ]; then
         {
             echo "# OneSite 运行参数，修改后重启应用生效"
-            echo "# ONESITE_BIND 监听地址，默认 0.0.0.0；RUST_LOG 日志级别，默认 info"
+            echo "# ONESITE_BIND 监听地址，默认 0.0.0.0；ONESITE_LOG_LEVEL 临时调日志级别"
             echo "ONESITE_BIND=${APP_BIND}"
         } >"${ENV_FILE}"
     fi
     chmod 600 "${ENV_FILE}" 2>/dev/null || true
-    # 「常规设置」持久化文件：只记录用户在应用中心里改过的项
-    if [ ! -f "${SETTINGS_FILE}" ]; then
-        : > "${SETTINGS_FILE}"
-    fi
-    chmod 600 "${SETTINGS_FILE}" 2>/dev/null || true
-}
-
-# 写入或替换单个设置项（每行 key=value）
-settings_write() {
-    mkdir -p "${APP_HOME}" 2>/dev/null || true
-    tmp="${SETTINGS_FILE}.tmp.$$"
-    if [ -r "${SETTINGS_FILE}" ]; then
-        grep -v "^$1=" "${SETTINGS_FILE}" > "${tmp}" 2>/dev/null || : > "${tmp}"
-    else
-        : > "${tmp}"
-    fi
-    printf '%s=%s\\n' "$1" "$2" >> "${tmp}"
-    chmod 600 "${tmp}" 2>/dev/null || true
-    mv "${tmp}" "${SETTINGS_FILE}"
-}
-
-# 目录类设置：留空表示沿用默认值；非空必须是绝对路径且可创建
-apply_dir_setting() {
-    key="$1"
-    value="$2"
-    label="$3"
-    [ -n "${value}" ] || return 0
-    case "${value}" in
-        /*) ;;
-        *)
-            print_log "error: ${label}必须是绝对路径（如 /vol2/@appshare/OneSite/sites），当前值: ${value}"
-            return 1
-            ;;
-    esac
-    if ! mkdir -p "${value}" 2>/dev/null; then
-        print_log "error: ${label}无法创建或不可写: ${value}"
-        return 1
-    fi
-    settings_write "${key}" "${value}"
-    print_log "${label}: ${value}"
-    return 0
-}
-
-# 把应用中心「常规设置」提交的 wizard_* 变量写入设置文件；空值表示保持原有设置
-apply_settings() {
-    rc=0
-    apply_dir_setting ONESITE_SITES_DIR "${wizard_sites_dir:-}" "站点目录" || rc=1
-    apply_dir_setting ONESITE_ZIPS_DIR "${wizard_zips_dir:-}" "压缩包目录" || rc=1
-    if [ -n "${wizard_session_ttl_hours:-}" ]; then
-        case "${wizard_session_ttl_hours}" in
-            *[!0-9]*)
-                print_log "error: 登录有效期必须是整数小时，当前值: ${wizard_session_ttl_hours}"
-                rc=1
-                ;;
-            *)
-                settings_write ONESITE_SESSION_TTL_HOURS "${wizard_session_ttl_hours}"
-                print_log "登录有效期: ${wizard_session_ttl_hours} 小时"
-                ;;
-        esac
-    fi
-    for item in trust_proxy_headers cookie_secure log_level; do
-        eval "value=\\${wizard_${item}:-}"
-        [ -n "${value}" ] || continue
-        case "${item}" in
-            trust_proxy_headers) key=ONESITE_TRUST_PROXY_HEADERS ;;
-            cookie_secure) key=ONESITE_COOKIE_SECURE ;;
-            *) key=ONESITE_LOG_LEVEL ;;
-        esac
-        settings_write "${key}" "${value}"
-        print_log "${key}: ${value}"
-    done
-    return ${rc}
 }
 
 report_dirs() {
@@ -405,6 +323,7 @@ report_dirs() {
     print_log "binary:       ${APP_BIN}"
     print_log "portal:       http://<nas-ip>:${APP_PORT}/"
     print_log "admin:        http://<nas-ip>:${APP_PORT}/admin"
+    print_log "站点目录、上传上限、登录有效期、反代/HTTPS、日志文件上限统一在后台「设置」里改，不写入应用中心属性设置"
     print_log "默认账号 admin / 默认口令 123456，首次登录后必须先修改口令"
 }
 
@@ -424,11 +343,17 @@ upgrade_init() {
     stop_all >/dev/null 2>&1 || true
 }
 
+# 升级只替换程序本体：/vol<n>/@appcenter/onesite 整体换新，
+# ${APPDATA}、${APPHOME} 与共享目录原样保留。这里刻意不做数据迁移、
+# 不生成备份文件、不改写数据库，只确保目录存在并打印现状。
 upgrade_callback() {
     step_log "upgrade_callback"
     ensure_layout
     report_dirs
-    print_log "2.x 数据（data/db.json）将在首次启动时自动迁移，备份为 db.json.bak-<时间戳>"
+    print_log "升级完成：数据库（data/onesite.db）与站点目录未做任何转换或备份"
+    if [ -f "${APP_HOME}/onesite.settings" ]; then
+        print_log "检测到旧版设置文件 ${APP_HOME}/onesite.settings：新版本已不再读取，可自行删除；若曾在那里改过站点目录，请在后台「设置」重新填写"
+    fi
 }
 
 uninstall_init() {
@@ -458,102 +383,28 @@ uninstall_callback() {
 
 
 CONFIG_INIT = """#!/bin/bash
-# 「常规设置」变更前回调：只准备目录、记录日志，不改动任何用户数据
+# 属性设置变更前回调：OneSite 不再暴露运行设置项，这里只记录日志，不动任何数据
 DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${DIR}/config"
 . "${DIR}/common"
 
 step_log "config_init"
 mkdir -p "${APP_HOME}" "${LOG_DIR}" 2>/dev/null || true
-print_log "常规设置即将变更，准备应用目录"
+print_log "属性设置变更：运行参数统一由 OneSite 后台「设置」维护，本次不写入任何配置"
 exit 0
 """
 
 CONFIG_CALLBACK = """#!/bin/bash
-# 「常规设置」变更后回调：把表单值写入设置文件，并重启服务使其生效
+# 属性设置变更后回调：不再写设置文件、不再重启服务。
+# 后台设置改动由 OneSite 自身落库并即时生效，避免应用中心覆盖用户配置。
 DIR="$(cd "$(dirname "$0")" && pwd)"
 . "${DIR}/config"
 . "${DIR}/common"
-. "${DIR}/package"
 
 step_log "config_callback"
-ensure_layout
-if apply_settings; then
-    print_log "常规设置已保存: ${SETTINGS_FILE}"
-else
-    print_log "部分设置项未保存（见上方提示），其余项已生效"
-fi
-# 目录与日志级别在进程启动时读取，必须重启服务才会生效
-"${DIR}/main" restart
-rc=$?
-print_log "服务重启完成 rc=${rc}"
+print_log "属性设置无运行参数可保存；请在 OneSite 后台「设置」里调整站点目录、上传与安全选项"
 exit 0
 """
-
-WIZARD_CONFIG = [
-    {
-        "stepTitle": "常规设置",
-        "items": [
-            {
-                "type": "tips",
-                "helpText": "保存后会自动重启 OneSite 使设置生效。目录类设置留空表示沿用当前值；填写时必须是绝对路径（如 /vol2/@appshare/OneSite/sites），目录不存在会自动创建。登录有效期单位小时，默认 24。反向代理与 HTTPS 两项请按实际部署方式选择：由 nginx / 反代转发访问时开启信任代理头；通过 https 访问时开启 Cookie 仅 HTTPS 传输。",
-            },
-            {
-                "type": "text",
-                "field": "wizard_sites_dir",
-                "label": "站点目录（绝对路径，留空沿用当前）",
-                "initValue": "",
-            },
-            {
-                "type": "text",
-                "field": "wizard_zips_dir",
-                "label": "压缩包目录（绝对路径，留空沿用当前）",
-                "initValue": "",
-            },
-            {
-                "type": "text",
-                "field": "wizard_session_ttl_hours",
-                "label": "登录有效期（小时，留空沿用当前）",
-                "initValue": "",
-            },
-            {
-                "type": "radio",
-                "field": "wizard_trust_proxy_headers",
-                "label": "信任反向代理头（X-Forwarded-For / X-Forwarded-Proto）",
-                "initValue": "",
-                "options": [
-                    {"label": "保持不变", "value": ""},
-                    {"label": "开启：由反向代理转发访问", "value": "true"},
-                    {"label": "关闭：直接访问 8790 端口", "value": "false"},
-                ],
-            },
-            {
-                "type": "radio",
-                "field": "wizard_cookie_secure",
-                "label": "登录 Cookie 仅在 HTTPS 下传输",
-                "initValue": "",
-                "options": [
-                    {"label": "保持不变", "value": ""},
-                    {"label": "开启：通过 HTTPS 访问", "value": "true"},
-                    {"label": "关闭：HTTP 直连访问", "value": "false"},
-                ],
-            },
-            {
-                "type": "radio",
-                "field": "wizard_log_level",
-                "label": "日志级别",
-                "initValue": "",
-                "options": [
-                    {"label": "保持不变", "value": ""},
-                    {"label": "info（默认）", "value": "info"},
-                    {"label": "warn", "value": "warn"},
-                    {"label": "error", "value": "error"},
-                    {"label": "debug（排查问题用）", "value": "debug"},
-                ],
-            },
-        ],
-    },
-]
 
 
 WIZARD_INSTALL = [
@@ -570,10 +421,11 @@ WIZARD_INSTALL = [
                     "建站：把静态站点 zip 上传到后台，或放进压缩包目录，系统会自动扫描、解压并修正"
                     "资源引用路径后上线，带动画、多级目录、哈希路由的站点可直接使用。"
                     "导航门户支持搜索、分类、自定义图标与点击统计。"
-                    "后台提供站点、分类、用户、常规设置与备份管理；数据库、图标与日志保存在应用数据目录，"
+                    "后台提供站点、分类、用户、设置与备份管理；数据库、图标与日志保存在应用数据目录，"
                     "卸载时默认保留。"
-                    "安装完成后可在应用中心「常规设置」里调整站点目录、压缩包目录、登录有效期、"
-                    "反向代理与 HTTPS 选项、日志级别，保存后自动重启应用生效。"
+                    "站点目录、上传上限、登录有效期、反向代理与 HTTPS 等运行参数全部在 OneSite 后台"
+                    "「设置」里调整，改完即时生效；应用中心只负责安装、升级与卸载，不再提供运行设置项。"
+                    "升级只替换程序本体，数据库与站点目录原样保留，不做格式转换。"
                     "建议可用内存 ≥ 256MB。"
                 ),
             }
@@ -634,10 +486,12 @@ def prepare_stage(version):
         os.path.join(STAGE, "wizard", "install"),
         json.dumps(WIZARD_INSTALL, ensure_ascii=False, indent=2) + "\n",
     )
-    write_script(
-        os.path.join(STAGE, "wizard", "config"),
-        json.dumps(WIZARD_CONFIG, ensure_ascii=False, indent=2) + "\n",
-    )
+    # 不再生成 wizard/config：应用中心属性设置里不再出现运行参数项，
+    # 站点目录、上传上限、登录有效期、反代/HTTPS 等全部移到 OneSite 后台「设置」。
+    # 旧构建残留必须删掉，否则模板拷过来的历史文件会被打进包里。
+    legacy_wizard_config = os.path.join(STAGE, "wizard", "config")
+    if os.path.exists(legacy_wizard_config):
+        os.remove(legacy_wizard_config)
 
     # 4) 运行时 ui/：桌面图标与入口页，随 app.tgz 装到应用目录
     build_ui()

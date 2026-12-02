@@ -23,6 +23,8 @@
   let importFile = $state<File | null>(null);
   let importName = $state('');
   let showImport = $state(false);
+  /** 备份导入上限（MB），0 = 不限制；读取设置失败时按默认 64 展示。 */
+  let maxImportMb = $state(64);
 
   let restoreTarget = $state<BackupItem | null>(null);
   let restoreConfirm = $state('');
@@ -37,6 +39,16 @@
       list = null;
     } finally {
       loading = false;
+    }
+  }
+
+  async function loadLimits(): Promise<void> {
+    try {
+      const payload = await api.getSettings();
+      const raw = Number.parseInt(payload.flat['backup.max_import_mb'] ?? '', 10);
+      if (Number.isFinite(raw) && raw >= 0) maxImportMb = raw;
+    } catch {
+      // 保持默认展示，不打断备份页主体功能
     }
   }
 
@@ -67,6 +79,13 @@
 
   async function submitImport(): Promise<void> {
     if (!importFile) return;
+    if (maxImportMb > 0 && importFile.size > maxImportMb * 1024 * 1024) {
+      pushToast(
+        `备份文件超过 ${maxImportMb} MB 上限，可在「设置 → 备份与恢复 → 备份导入上限（MB）」调高`,
+        'warning'
+      );
+      return;
+    }
     busy = 'import';
     try {
       const result = await api.importBackup(importFile, importName.trim() || undefined);
@@ -124,6 +143,7 @@
 
   onMount(() => {
     void load();
+    void loadLimits();
     return () => undefined;
   });
 </script>
@@ -234,7 +254,7 @@
   >
     <div class="ad-dialog__title">导入备份文件</div>
     <p class="ad-card__hint">
-      将导入 {importFile.name}（{fmtBytes(importFile.size)}）。导入只新增一份备份记录，不会覆盖现有数据库。
+      将导入 {importFile.name}（{fmtBytes(importFile.size)}）。导入只新增一份备份记录，不会覆盖现有数据库。当前导入上限：{maxImportMb > 0 ? `${maxImportMb} MB` : '不限制'}。
     </p>
     <div class="ad-form">
       <div class="ad-form__row ad-form__row--wide">

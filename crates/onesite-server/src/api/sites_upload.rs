@@ -166,7 +166,7 @@ async fn read_zip_upload(
     mut multipart: Multipart,
 ) -> Result<(PathBuf, String, ImportForm), ApiError> {
     let mut form = ImportForm::default();
-    let limit = upload_limit_bytes(state).await;
+    let limit = crate::prefs::upload_limit_bytes(state).await;
     let mut upload: Option<(PathBuf, String)> = None;
 
     while let Some(field) = multipart.next_field().await.map_err(|err| {
@@ -277,7 +277,7 @@ pub async fn chunk_init(
         .map(|value| truncate_chars(value, 200))
         .unwrap_or_else(|| "site.zip".to_owned());
     let total_bytes = body.get("total_bytes").and_then(Value::as_u64).unwrap_or(0);
-    if let Some(limit) = upload_limit_bytes(&state).await {
+    if let Some(limit) = crate::prefs::upload_limit_bytes(&state).await {
         if total_bytes > limit {
             return Err(ApiError::bad_request(
                 "upload_too_large",
@@ -391,7 +391,7 @@ pub async fn chunk_complete(
         cleanup_dir(&dir).await;
         return Err(ApiError::bad_request("empty_file", "上传的压缩包是空文件"));
     }
-    if let Some(limit) = upload_limit_bytes(&state).await {
+    if let Some(limit) = crate::prefs::upload_limit_bytes(&state).await {
         if bytes > limit {
             cleanup_dir(&dir).await;
             return Err(ApiError::bad_request(
@@ -616,14 +616,16 @@ async fn prepare_and_import(
     let staged = staging.clone();
     let zip_owned = zip_path.to_path_buf();
     let index_owned = index_file.clone();
+    let extract_limits = crate::prefs::unzip_limits(state).await;
     let extraction = tokio::task::spawn_blocking(move || {
         let file = std::fs::File::open(&zip_owned)
             .map_err(|err| ArchiveError::Io(format!("打开上传包失败：{err}")))?;
-        archive::extract(
+        archive::extract_with_limits(
             std::io::BufReader::new(file),
             &staged,
             &prefix,
             &index_owned,
+            extract_limits,
         )
     })
     .await
@@ -1117,23 +1119,6 @@ fn copy_dir_all(src: &Path, dst: &Path) -> std::io::Result<u64> {
         }
     }
     Ok(bytes)
-}
-
-/// 读取当前上传上限（字节）。`None` 表示不限制。
-///
-/// 优先取设置项 `hosting.max_upload_mb`（0 表示不限制），回退到配置文件
-/// `[limits] max_upload_mb`，两者都缺省时用内置默认值。
-pub async fn upload_limit_bytes(state: &AppState) -> Option<u64> {
-    let from_settings = settings::load(&state.db).await.ok().and_then(|flat| {
-        flat.get("hosting.max_upload_mb")
-            .and_then(|raw| raw.trim().parse::<u64>().ok())
-    });
-    let mb = from_settings.unwrap_or(state.config.limits.max_upload_mb);
-    if mb == 0 {
-        None
-    } else {
-        Some(mb.saturating_mul(1024 * 1024))
-    }
 }
 
 /// 是否保留导入的原始 zip 包（设置项 `hosting.keep_zip`）。

@@ -6,10 +6,13 @@
   import { techGroups } from '$lib/tech';
   import { errorText, fmtBytes, fmtTime } from '$lib/format';
   import IconPicker from '$lib/components/IconPicker.svelte';
+  import Icon from '$lib/components/Icon.svelte';
   import { absoluteUrl, sitePath } from '$lib/siteLink';
+  import type { AdminTab } from './tabs';
 
   interface Props {
     onchanged?: () => void;
+    onnavigate?: (tab: AdminTab) => void;
   }
 
   /** 站点名称识别来源的展示文案，与服务端 `naming::NameSource` 的取值一一对应。 */
@@ -21,7 +24,7 @@
     package: 'package.json'
   };
 
-  let { onchanged }: Props = $props();
+  let { onchanged, onnavigate }: Props = $props();
 
   let loading = $state(true);
   let error = $state('');
@@ -128,8 +131,7 @@
   async function loadUploadLimit(): Promise<void> {
     try {
       const payload = await api.getSettings();
-      const flat = (payload as unknown as { settings?: Record<string, string> }).settings ?? {};
-      const raw = Number.parseInt((flat['hosting.max_upload_mb'] ?? '').toString(), 10);
+      const raw = Number.parseInt((payload.flat['hosting.max_upload_mb'] ?? '').toString(), 10);
       uploadLimit = Number.isFinite(raw) && raw > 0 ? raw * 1024 * 1024 : 0;
     } catch {
       uploadLimit = 0;
@@ -169,7 +171,7 @@
     if (importPathBusy) return;
     const path = importPathInput.trim();
     if (!path) {
-      importError = '请填写服务器上已解压站点的目录路径，或点「浏览目录」选择 zip 文件';
+      importError = '请填写服务器上的站点目录路径，或点「浏览服务器」选择目录 / zip';
       return;
     }
     importError = '';
@@ -367,7 +369,7 @@
       case 'invalid_archive':
         return `${err.message}（请确认包内有首页文件，且未包含可执行文件或敏感配置）`;
       case 'upload_too_large':
-        return `${err.message}（上限可在设置的「托管」分组调整）`;
+        return `${err.message}（可在「设置 → 站点托管 → zip 上传上限（MB）」调高）`;
       case 'unsupported_format':
         return '只支持上传 .zip 压缩包';
       case 'empty_file':
@@ -394,6 +396,7 @@
     importPathIsZip = false;
     importOpen = true;
     void loadAllSites();
+    void loadUploadLimit();
   }
 
   function closeImport(): void {
@@ -425,7 +428,7 @@
     if (uploadLimit > 0 && file.size > uploadLimit) {
       importFile = null;
       input.value = '';
-      importError = `压缩包 ${fmtBytes(file.size)} 超过当前上限 ${fmtBytes(uploadLimit)}，可在设置的「托管」分组调高上限`;
+      importError = `压缩包 ${fmtBytes(file.size)} 超过当前上限 ${fmtBytes(uploadLimit)}，可在「设置 → 站点托管 → zip 上传上限（MB）」调高`;
       return;
     }
     importFile = file;
@@ -555,6 +558,14 @@
     browserOpen = false;
   }
 
+  /** 选中目录：按服务器目录导入回填路径。 */
+  function selectBrowserDir(entry: StorageEntry): void {
+    importPathInput = entry.path;
+    importPathIsZip = false;
+    importError = '';
+    browserOpen = false;
+  }
+
   /** 放弃已选 zip，回到「直接填目录」导入。 */
   function clearServerZip(): void {
     importPathInput = '';
@@ -580,10 +591,20 @@
     if (!target) return;
     pendingDelete = null;
     try {
-      await api.deleteSite(target.id);
-      flash = `已删除站点「${target.title}」`;
+      const result = await api.deleteSite(target.id);
+      // 后端会顺手清掉站点目录与归档 zip，把真实清理结果如实回显，避免“以为文件还在/已经不在了”。
+      const removed: string[] = [];
+      if (result?.files?.site_dir_removed) removed.push('站点文件');
+      if (result?.files?.zip_removed) removed.push('归档 zip');
       onchanged?.();
+      // 先刷新再落提示：load() 会清空 error，顺序反了提示就没了。
       await load();
+      flash = removed.length
+        ? `已删除站点「${target.title}」及${removed.join('、')}`
+        : `已删除站点「${target.title}」（无本地文件需清理）`;
+      if (result?.files?.errors?.length) {
+        error = `部分文件未能删除：${result.files.errors.join('；')}`;
+      }
     } catch (err) {
       error = errorText(err, '删除站点失败');
     }
@@ -862,6 +883,7 @@
         <IconPicker
           inputId="site-icon"
           value={form.icon_url ?? ''}
+          siteId={editing?.id ?? null}
           onchange={(next) => (form.icon_url = next)}
         />
       </div>
@@ -942,31 +964,60 @@
       }
     }}
   >
-    <div class="ad-dialog__title">导入站点</div>
+    <div class="ad-dialog__head">
+      <div class="ad-dialog__heading">
+        <div class="ad-dialog__title">导入站点</div>
+        <p class="ad-dialog__sub">上传压缩包，或直接读取服务器上已解压的站点目录。</p>
+      </div>
+      <button
+        class="ad-icon-btn"
+        type="button"
+        aria-label="关闭导入弹窗"
+        onclick={closeImport}
+        disabled={importing}
+      >
+        <Icon name="close" size={16} />
+      </button>
+    </div>
+    <div class="ad-segment" role="tablist" aria-label="导入方式">
+      <button
+        class="ad-segment__btn"
+        role="tab"
+        type="button"
+        aria-selected={importMode === 'zip'}
+        onclick={() => (importMode = 'zip')}
+        disabled={importing || importPathBusy}
+      >
+        <Icon name="upload" size={14} /> 上传 zip 包
+      </button>
+      <button
+        class="ad-segment__btn"
+        role="tab"
+        type="button"
+        aria-selected={importMode === 'path'}
+        onclick={() => (importMode = 'path')}
+        disabled={importing || importPathBusy}
+      >
+        <Icon name="folder" size={14} /> 服务器目录
+      </button>
+    </div>
     {#if importError}
       <div class="ad-flash ad-flash--err" role="alert">{importError}</div>
     {/if}
-    <div class="ad-toolbar" style="gap:8px;margin-bottom:8px;flex-wrap:wrap">
-      <button
-        class="ad-btn ad-btn--sm"
-        class:ad-btn--primary={importMode === 'zip'}
-        type="button"
-        onclick={() => (importMode = 'zip')}
-        disabled={importing || importPathBusy}
-      >上传 zip 包</button>
-      <button
-        class="ad-btn ad-btn--sm"
-        class:ad-btn--primary={importMode === 'path'}
-        type="button"
-        onclick={() => (importMode = 'path')}
-        disabled={importing || importPathBusy}
-      >服务器目录</button>
-    </div>
     <div class="ad-form">
       {#if importMode === 'zip'}
         <div class="ad-form__row ad-form__row--wide">
           <label class="ad-form__label" for="import-file">
             压缩包（.zip，{uploadLimitText}）
+            {#if onnavigate}
+              <button
+                class="ad-linkbtn"
+                type="button"
+                onclick={() => {
+                  closeImport();
+                  onnavigate('settings');
+                }}>调整上限</button>
+            {/if}
           </label>
           <input
             id="import-file"
@@ -989,16 +1040,17 @@
       {:else}
         <div class="ad-form__row ad-form__row--wide">
           <label class="ad-form__label" for="import-path">
-            {importPathIsZip ? '已选择的服务器 zip 文件' : '服务器目录绝对路径'}
+            {importPathIsZip ? '已选择的服务器 zip 文件' : '服务器目录路径'}
           </label>
           <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
             <input
               id="import-path"
-              class="ad-input"
+              class="ad-input ad-input--path"
               style="flex:1;min-width:220px"
               bind:value={importPathInput}
               oninput={() => (importPathIsZip = false)}
-              placeholder={'例如 ${VOL}/1000/web/juqing 或 ${APPSHARE}/OneSite/sites/demo'}
+              placeholder="例如 /vol1/1000/web/demo，或点「浏览服务器」选择"
+              aria-describedby="import-path-hint"
               disabled={importPathBusy || importing}
             />
             <button
@@ -1006,18 +1058,20 @@
               type="button"
               onclick={openBrowser}
               disabled={importPathBusy || importing}
-            >浏览目录</button>
+            >
+              <Icon name="folder" size={15} /> 浏览服务器
+            </button>
             {#if importPathIsZip}
               <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={clearServerZip}>改填目录</button>
             {/if}
           </div>
           {#if importPathIsZip}
-            <span class="ad-form__hint">
+            <span class="ad-form__hint" id="import-path-hint">
               已选中服务器上的 zip，提交时按「服务器 zip 导入」解压建站；直接修改上方路径或点「改填目录」可恢复为按目录导入。
             </span>
           {:else}
-            <span class="ad-form__hint">
-              适用于已解压好的静态站与 H5 游戏，免上传直读服务器目录；目录内需含 index.html。也可点「浏览目录」直接选择服务器上的 .zip 包。
+            <span class="ad-form__hint" id="import-path-hint">
+              适用于已解压好的静态站与 H5 游戏，免上传直读服务器目录；目录内需含 index.html。也可以点「浏览服务器」直接选择目录或 .zip 包。
             </span>
           {/if}
         </div>
@@ -1120,82 +1174,129 @@
 
 {#if browserOpen}
   <div class="ad-scrim" role="presentation" onclick={closeBrowser}></div>
-  <div class="ad-dialog" role="dialog" aria-modal="true">
-    <div class="ad-dialog__title">浏览服务器目录 · 选择 zip</div>
-    <div class="ad-toolbar" style="gap:6px;flex-wrap:wrap;margin-bottom:8px">
-      <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={() => void loadBrowser('')}>存储根</button>
-      {#each buildCrumbs(browserTree?.path ?? '') as crumb (crumb.path)}
-        <span style="opacity:.4">/</span>
-        <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={() => void loadBrowser(crumb.path)}>{crumb.label}</button>
-      {/each}
-      <span class="ad-toolbar__spacer"></span>
+  <div
+    class="ad-dialog ad-dialog--browser"
+    role="dialog"
+    aria-modal="true"
+    aria-label="浏览服务器目录"
+  >
+    <div class="ad-browser__head">
+      <div class="ad-browser__glyph"><Icon name="folder" size={20} /></div>
+      <div class="ad-browser__headtext">
+        <div class="ad-dialog__heading">
+          <div class="ad-dialog__title">浏览服务器目录</div>
+          <p class="ad-dialog__sub">进入目录挑选已解压的站点，或直接选中 .zip 压缩包导入。</p>
+        </div>
+      </div>
+      <button class="ad-icon-btn" type="button" aria-label="关闭目录浏览" onclick={closeBrowser}>
+        <Icon name="close" size={16} />
+      </button>
+    </div>
+    <div class="ad-browser__bar">
       <button
-        class="ad-btn ad-btn--sm"
+        class="ad-browser__tool"
+        type="button"
+        disabled={browserLoading}
+        onclick={() => void loadBrowser('')}
+      >
+        <Icon name="database" size={14} /> 存储根
+      </button>
+      <button
+        class="ad-browser__tool"
         type="button"
         disabled={!browserTree?.parent || browserLoading}
         onclick={() => browserTree?.parent && void loadBrowser(browserTree.parent)}
-      >返回上级</button>
+      >
+        <Icon name="arrowUp" size={14} /> 上一级
+      </button>
+      <div class="ad-browser__crumbs">
+        {#each buildCrumbs(browserTree?.path ?? '') as crumb, index (crumb.path)}
+          {#if index > 0}<span class="ad-browser__crumb-sep">/</span>{/if}
+          <button
+            class="ad-browser__crumb"
+            type="button"
+            aria-current={crumb.path === (browserTree?.path ?? '')}
+            onclick={() => void loadBrowser(crumb.path)}
+          >{crumb.label}</button>
+        {/each}
+      </div>
     </div>
-    <p class="ad-card__hint" style="margin:0 0 8px">
-      当前目录：{browserTree?.path || browserTree?.root || '（根目录）'}
-      {#if browserTree?.truncated} · 条目过多已截断{/if}
-    </p>
+    <div class="ad-browser__path">
+      <Icon name="folder" size={13} />
+      <span>{browserTree?.path || browserTree?.root || '存储根目录'}</span>
+      {#if browserTree?.truncated}<span>· 条目过多已截断</span>{/if}
+    </div>
     {#if browserError}
-      <div class="ad-flash ad-flash--err" role="alert">{browserError}</div>
+      <div class="ad-flash ad-flash--err" role="alert" style="margin:12px 20px 0">{browserError}</div>
     {/if}
-    {#if browserLoading}
-      <div class="ad-empty">正在读取服务器目录…</div>
-    {:else if !browserTree}
-      <div class="ad-empty">
-        <div class="ad-empty__title">尚未读取目录</div>
-        <div>点「存储根」或「返回上级」开始浏览。</div>
-      </div>
-    {:else if browserEntries.length === 0}
-      <div class="ad-empty">
-        <div class="ad-empty__title">没有可选内容</div>
-        <div>此目录下没有子目录，也没有 .zip 压缩包（其它文件已隐藏）。</div>
-      </div>
-    {:else}
-      <div class="ad-table-wrap">
-        <table class="ad-table">
-          <thead>
-            <tr>
-              <th>名称</th>
-              <th>类型</th>
-              <th>大小</th>
-              <th style="text-align:right">操作</th>
-            </tr>
-          </thead>
-          <tbody>
-            {#each browserEntries as entry (entry.path)}
-              <tr>
-                <td>
-                  <div class="ad-cell-title">
-                    {entry.name}
-                    {#if entry.is_site_root}
-                      <span class="ad-badge">站点根</span>
-                    {/if}
-                  </div>
-                  <div class="ad-cell-sub">{entry.path}</div>
-                </td>
-                <td>{entry.kind === 'dir' ? '目录' : 'zip 包'}</td>
-                <td class="ad-table__num">{entry.kind === 'dir' ? '—' : fmtBytes(entry.size)}</td>
-                <td>
-                  <div class="ad-table__actions">
-                    {#if entry.kind === 'dir'}
-                      <button class="ad-btn ad-btn--sm" type="button" onclick={() => void loadBrowser(entry.path)}>进入</button>
-                    {:else}
-                      <button class="ad-btn ad-btn--sm ad-btn--primary" type="button" onclick={() => selectBrowserZip(entry)}>选择</button>
-                    {/if}
-                  </div>
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
-      </div>
-    {/if}
-    <div class="ad-dialog__foot">
+    <div class="ad-browser__body">
+      {#if browserLoading}
+        <div class="ad-browser__loading">
+          <span class="ad-browser__spinner"></span>
+          正在读取服务器目录…
+        </div>
+      {:else if !browserTree}
+        <div class="ad-browser__empty">
+          <div class="ad-browser__empty-icon"><Icon name="folder" size={24} /></div>
+          <div>尚未读取目录<br />点「存储根」或「上一级」开始浏览。</div>
+        </div>
+      {:else if browserEntries.length === 0}
+        <div class="ad-browser__empty">
+          <div class="ad-browser__empty-icon"><Icon name="inbox" size={24} /></div>
+          <div>此目录下没有子目录，也没有 .zip 压缩包<br />其它类型的文件已自动隐藏。</div>
+        </div>
+      {:else}
+        <div class="ad-browser__list">
+          {#each browserEntries as entry (entry.path)}
+            <div class="ad-browser__row">
+              <div
+                class="ad-browser__icon"
+                class:ad-browser__icon--dir={entry.kind === 'dir'}
+                class:ad-browser__icon--zip={entry.kind !== 'dir'}
+              >
+                <Icon name={entry.kind === 'dir' ? 'folder' : 'archive'} size={18} />
+              </div>
+              <button
+                class="ad-browser__main"
+                type="button"
+                title={entry.kind === 'dir' ? '进入此目录' : '选择此 zip'}
+                onclick={() =>
+                  entry.kind === 'dir' ? void loadBrowser(entry.path) : selectBrowserZip(entry)}
+              >
+                <span class="ad-browser__name">
+                  <span class="ad-browser__label">{entry.name}</span>
+                  {#if entry.is_site_root}
+                    <span class="ad-badge ad-badge--accent">站点根</span>
+                  {/if}
+                </span>
+                <span class="ad-browser__pathline">{entry.path}</span>
+              </button>
+              <span class="ad-browser__size">
+                {entry.kind === 'dir' ? '目录' : fmtBytes(entry.size)}
+              </span>
+              <div class="ad-browser__action">
+                {#if entry.kind === 'dir'}
+                  <button
+                    class="ad-btn ad-btn--sm"
+                    type="button"
+                    title={entry.is_site_root ? '选择此站点根目录' : '选择此目录'}
+                    onclick={() => selectBrowserDir(entry)}
+                  >{entry.is_site_root ? '选择站点' : '选择目录'}</button>
+                {:else}
+                  <button
+                    class="ad-btn ad-btn--sm ad-btn--primary"
+                    type="button"
+                    onclick={() => selectBrowserZip(entry)}
+                  >选择</button>
+                {/if}
+              </div>
+            </div>
+          {/each}
+        </div>
+      {/if}
+    </div>
+    <div class="ad-browser__foot">
+      <span>点目录名进入下一级，右侧按钮完成选择；仅显示目录与 .zip 压缩包。</span>
       <button class="ad-btn" type="button" onclick={closeBrowser}>关闭</button>
     </div>
   </div>
@@ -1206,7 +1307,8 @@
   <div class="ad-dialog" role="dialog" aria-modal="true">
     <div class="ad-dialog__title">删除站点</div>
     <p class="ad-card__hint">
-      即将删除「{pendingDelete.title}」，该操作会移除站点记录与其点击统计，且无法撤销。
+      即将删除「{pendingDelete.title}」，该操作会移除站点记录与点击统计，并同步删除磁盘上的站点文件与导入归档 zip，
+      外链站点没有本地文件、仅删除记录，且无法撤销。
     </p>
     <div class="ad-dialog__foot">
       <button class="ad-btn" type="button" onclick={() => (pendingDelete = null)}>取消</button>

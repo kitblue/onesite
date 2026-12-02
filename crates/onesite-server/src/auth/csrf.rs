@@ -30,14 +30,15 @@ pub fn cookie_name(config: &Config) -> String {
 }
 
 /// 生成新的 CSRF 令牌与配套的 `Set-Cookie` 值。
-pub fn issue(config: &Config) -> (String, String) {
+///
+/// 有效期与 `Secure` 由调用方传入生效值（后台设置可覆盖启动配置）。
+pub fn issue(config: &Config, ttl_secs: i64, secure: bool) -> (String, String) {
     let token = onesite_core::token::generate_token();
     let mut cookie = format!(
-        "{}={token}; Path=/; SameSite=Lax; Max-Age={}",
-        cookie_name(config),
-        config.session_ttl_secs()
+        "{}={token}; Path=/; SameSite=Lax; Max-Age={ttl_secs}",
+        cookie_name(config)
     );
-    if config.auth.cookie_secure {
+    if secure {
         cookie.push_str("; Secure");
     }
     (token, cookie)
@@ -129,7 +130,7 @@ mod tests {
     #[test]
     fn issued_cookie_is_readable_by_frontend() {
         let config = config();
-        let (token, cookie) = issue(&config);
+        let (token, cookie) = issue(&config, config.session_ttl_secs(), false);
         assert_eq!(token.len(), 64, "CSRF 令牌应为 32 字节十六进制串");
         assert!(cookie.starts_with(&format!("{}={token};", cookie_name(&config))));
         assert!(cookie.contains("SameSite=Lax"));

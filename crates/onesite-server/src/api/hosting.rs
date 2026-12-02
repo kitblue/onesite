@@ -173,12 +173,6 @@ fn error_response(err: HostingError) -> Response {
             "非法的资源路径\n",
         )
             .into_response(),
-        HostingError::TooLarge => (
-            StatusCode::PAYLOAD_TOO_LARGE,
-            [(header::CONTENT_TYPE, "text/plain; charset=utf-8")],
-            "文件过大，无法预览\n",
-        )
-            .into_response(),
         HostingError::NotFound => not_found(),
         HostingError::Io(_) => (
             StatusCode::INTERNAL_SERVER_ERROR,

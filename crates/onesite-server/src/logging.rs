@@ -1,18 +1,35 @@
 //! 日志落盘：把 tracing 输出同时写到标准输出与 `data_dir/logs/onesite.log`。
 //!
-//! 单文件超过 [`MAX_LOG_BYTES`] 时滚动为 `onesite.log.1`（只保留一代），
-//! 足够支撑后台「日志」视图的实时查看，又不会无限占用磁盘。
+//! 单文件超过当前上限（默认 [`MAX_LOG_BYTES`]，可在后台「高级与维护」调整）
+//! 时滚动为 `onesite.log.1`（只保留一代），既支撑后台「日志」视图的实时查看，
+//! 又不会无限占用磁盘。
 
 use std::fmt;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use tracing_subscriber::fmt::MakeWriter;
 
-/// 单个日志文件的上限：8 MiB。
+/// 单个日志文件的默认上限：8 MiB。
 pub const MAX_LOG_BYTES: u64 = 8 * 1024 * 1024;
+
+/// 运行期生效的日志上限（字节），由设置项 `advanced.log_max_mb` 同步。
+static MAX_BYTES: AtomicU64 = AtomicU64::new(MAX_LOG_BYTES);
+
+/// 更新日志滚动上限（字节）；0 会被忽略，保持原值。
+pub fn set_max_bytes(bytes: u64) {
+    if bytes > 0 {
+        MAX_BYTES.store(bytes, Ordering::Relaxed);
+    }
+}
+
+/// 当前生效的日志滚动上限（字节）。
+pub fn max_bytes() -> u64 {
+    MAX_BYTES.load(Ordering::Relaxed)
+}
 /// 日志目录名（相对 `data_dir`）。
 pub const LOG_DIR: &str = "logs";
 /// 日志文件名。
@@ -116,7 +133,7 @@ impl Write for TeeWriter {
             }
         }
         inner.size = inner.size.saturating_add(buf.len() as u64);
-        if inner.size > MAX_LOG_BYTES {
+        if inner.size > max_bytes() {
             rotate(&mut inner);
         }
         Ok(buf.len())

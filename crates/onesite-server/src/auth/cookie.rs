@@ -10,13 +10,14 @@ use onesite_core::config::Config;
 pub const DEFAULT_COOKIE_NAME: &str = "onesite_sid";
 
 /// 构造登录成功后下发的 `Set-Cookie` 值。
-pub fn set_cookie(token: &str, config: &Config) -> String {
+///
+/// 有效期与 `Secure` 由调用方传入生效值（后台设置可覆盖启动配置）。
+pub fn set_cookie(token: &str, config: &Config, ttl_secs: i64, secure: bool) -> String {
     let mut cookie = format!(
-        "{}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={}",
-        config.auth.cookie_name,
-        config.session_ttl_secs()
+        "{}={token}; Path=/; HttpOnly; SameSite=Lax; Max-Age={ttl_secs}",
+        config.auth.cookie_name
     );
-    if config.auth.cookie_secure {
+    if secure {
         cookie.push_str("; Secure");
     }
     cookie
@@ -66,7 +67,7 @@ mod tests {
     #[test]
     fn set_cookie_has_security_attributes() {
         let config = config();
-        let cookie = set_cookie("abc123", &config);
+        let cookie = set_cookie("abc123", &config, config.session_ttl_secs(), false);
         assert!(cookie.starts_with("onesite_sid=abc123"));
         assert!(cookie.contains("HttpOnly"));
         assert!(cookie.contains("SameSite=Lax"));
@@ -76,10 +77,10 @@ mod tests {
     }
 
     #[test]
-    fn secure_flag_follows_config() {
-        let mut config = config();
-        config.auth.cookie_secure = true;
-        assert!(set_cookie("abc", &config).contains("Secure"));
+    fn secure_flag_follows_argument() {
+        let config = config();
+        assert!(set_cookie("abc", &config, 60, true).contains("Secure"));
+        assert!(!set_cookie("abc", &config, 60, false).contains("Secure"));
     }
 
     #[test]

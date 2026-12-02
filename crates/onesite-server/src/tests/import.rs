@@ -473,3 +473,56 @@ async fn import_server_directory_recognizes_metadata() {
 
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[tokio::test]
+async fn delete_site_purges_site_dir_and_archive() {
+    let app = TestApp::new().await;
+    let client = app.client().await;
+
+    let zip_bytes = build_zip(&[("index.html", "<html>待删</html>")]);
+    let (status, body) = import_zip(
+        &app,
+        &client,
+        &zip_bytes,
+        &[("slug", "dropme"), ("title", "待删站点")],
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    let id = body["data"]["site"]["id"].as_i64().expect("缺少站点 ID");
+
+    // 导入后应同时存在解压目录与归档 zip（hosting.keep_zip 默认开启）。
+    let site_dir = app.config.paths.sites_dir.join("dropme");
+    let zip_file = app.config.paths.zips_dir.join("dropme.zip");
+    assert!(site_dir.is_dir(), "导入后应生成站点目录");
+    assert!(zip_file.is_file(), "导入后应归档原始 zip");
+
+    let response = app
+        .send(client.request(Method::DELETE, &format!("/api/sites/{id}"), None))
+        .await;
+    let status = response.status();
+    let body = read_json(response).await;
+    assert_eq!(status, StatusCode::OK, "{body}");
+    assert_eq!(body["data"]["deleted"], id);
+    assert_eq!(body["data"]["files"]["site_dir_removed"], true, "{body}");
+    assert_eq!(body["data"]["files"]["zip_removed"], true, "{body}");
+    assert_eq!(
+        body["data"]["files"]["errors"]
+            .as_array()
+            .map(Vec::len)
+            .unwrap_or(1),
+        0,
+        "{body}"
+    );
+
+    // 磁盘资源与站点记录一起消失，托管地址不再可访问。
+    assert!(!site_dir.exists(), "站点目录应被同步删除");
+    assert!(!zip_file.exists(), "归档 zip 应被同步删除");
+    let (status, _) = get_text(&app, &client, "/s/dropme/").await;
+    assert!(!status.is_success(), "站点删除后托管地址不应再可访问：{status}");
+
+    // 重复删除应报 404 而不是清理到别的东西上。
+    let response = app
+        .send(client.request(Method::DELETE, &format!("/api/sites/{id}"), None))
+        .await;
+    assert_eq!(response.status(), StatusCode::NOT_FOUND);
+}

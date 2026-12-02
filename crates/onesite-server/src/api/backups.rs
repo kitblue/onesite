@@ -8,7 +8,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
-use axum::body::Bytes;
+use axum::body::Body;
 use axum::extract::{Path as AxumPath, Query, State};
 use axum::http::{header, HeaderMap, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -25,10 +25,29 @@ use crate::error::ApiError;
 use crate::state::AppState;
 use crate::store::migrations;
 
-/// 导入文件大小上限。
-const MAX_IMPORT_BYTES: usize = 64 * 1024 * 1024;
 /// SQLite 文件头，用于快速识别非法上传。
 const SQLITE_MAGIC: &[u8] = b"SQLite format 3\0";
+
+/// 超过设置上限时的统一错误（带上可修改的位置）。
+fn import_too_large(limit: u64) -> ApiError {
+    ApiError::bad_request(
+        "too_large",
+        format!(
+            "备份文件超过 {} MB 上限；可在「设置 → 备份与恢复 → 备份导入上限（MB）」调高，填 0 表示不限制",
+            limit / (1024 * 1024)
+        ),
+    )
+}
+
+fn content_length(headers: &HeaderMap) -> Option<u64> {
+    headers
+        .get(header::CONTENT_LENGTH)?
+        .to_str()
+        .ok()?
+        .trim()
+        .parse()
+        .ok()
+}
 
 /// 导入参数。
 #[derive(Debug, Default, Deserialize)]
@@ -112,18 +131,28 @@ pub async fn import(
     session: Session,
     headers: HeaderMap,
     Query(query): Query<ImportQuery>,
-    body: Bytes,
+    body: Body,
 ) -> Result<Json<Value>, ApiError> {
     require_csrf(&headers, &state)?;
     ensure_admin(&session)?;
+
+    let limit = crate::prefs::backup_import_limit(&state).await;
+    if let (Some(limit), Some(length)) = (limit, content_length(&headers)) {
+        if length > limit {
+            return Err(import_too_large(limit));
+        }
+    }
+    let max_bytes = limit
+        .map(|value| value.min(usize::MAX as u64))
+        .unwrap_or(usize::MAX as u64);
+    let body = axum::body::to_bytes(body, max_bytes as usize)
+        .await
+        .map_err(|_| match limit {
+            Some(limit) => import_too_large(limit),
+            None => ApiError::bad_request("read_failed", "读取上传内容失败，请重试"),
+        })?;
     if body.is_empty() {
         return Err(ApiError::bad_request("empty_body", "导入内容为空"));
-    }
-    if body.len() > MAX_IMPORT_BYTES {
-        return Err(ApiError::bad_request(
-            "too_large",
-            format!("备份文件超过 {} MiB 上限", MAX_IMPORT_BYTES / 1024 / 1024),
-        ));
     }
     if !body.starts_with(SQLITE_MAGIC) {
         return Err(ApiError::bad_request(

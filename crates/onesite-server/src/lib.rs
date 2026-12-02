@@ -13,6 +13,7 @@ pub mod hosting;
 pub mod logging;
 pub mod naming;
 pub mod paths;
+pub mod prefs;
 pub mod recognition;
 pub mod siteinfo;
 pub mod state;
@@ -53,13 +54,19 @@ pub async fn init(config: &Config) -> Result<(AppState, InitReport), CoreError> 
     let db = Db::open(&config.database.path, config.paths.data_dir.as_path())?;
     let schema_version = db.run_blocking(store::migrations::migrate).await?;
 
-    // 2.x 迁移必须排在首启引导之前：迁移已写入分类 / 用户后，
-    // `bootstrap` 会因「表里已有数据」而自行跳过，避免覆盖历史配置与账号。
-    let legacy_import = {
+    // 升级不再转换数据库文件：3.x 的数据本来就是 SQLite，`data/db.json` 只是 2.x 遗留物。
+    // 早期版本在每次启动时都尝试把它「转换」成 SQLite，会在数据目录里多出
+    // `db.json.bak-<时间戳>` 一类文件；现在默认关闭，仅在显式设置环境变量
+    // `ONESITE_LEGACY_IMPORT=1` 时才于首启迁移（也可以手动执行 `--import-legacy`）。
+    let legacy_import = if legacy_import_enabled() {
         let data_dir = config.paths.data_dir.clone();
         let sites_dir = config.paths.sites_dir.clone();
+        // 2.x 迁移必须排在首启引导之前：迁移已写入分类 / 用户后，
+        // `bootstrap` 会因「表里已有数据」而自行跳过，避免覆盖历史配置与账号。
         db.run_blocking(move |conn| store::legacy::auto_import(conn, &data_dir, Some(&sites_dir)))
             .await?
+    } else {
+        None
     };
 
     // `run_blocking` 要求闭包 `'static`，因此把配置整体搬进闭包。
@@ -123,6 +130,9 @@ pub async fn init(config: &Config) -> Result<(AppState, InitReport), CoreError> 
     };
     let state = AppState::new(db, config.clone());
 
+    // 日志写入器在数据库之前初始化，这里把设置里的滚动上限同步进去。
+    prefs::apply_log_settings(&state).await;
+
     // 升级后按新规则重扫既有站点：识别能力变强了，但站点目录没变，
     // 旧结论（尤其是「不支持」）必须靠这次重扫才能刷新。整体放后台，不拖慢启动。
     let refresh_state = state.clone();
@@ -149,6 +159,21 @@ pub async fn init(config: &Config) -> Result<(AppState, InitReport), CoreError> 
     });
 
     Ok((state, report))
+}
+
+/// 是否在启动时把 2.x 的 `data/db.json` 转换成 SQLite。
+///
+/// 默认关闭：升级场景下数据目录里的数据库已经是 SQLite，自动转换只会多出
+/// `db.json.bak-<时间戳>` 之类的额外文件。确需迁移 2.x 数据时，
+/// 用 `ONESITE_LEGACY_IMPORT=1` 启动一次，或执行 `onesite-server --import-legacy <db.json>`。
+fn legacy_import_enabled() -> bool {
+    match std::env::var("ONESITE_LEGACY_IMPORT") {
+        Ok(value) => matches!(
+            value.trim().to_ascii_lowercase().as_str(),
+            "1" | "true" | "yes" | "on"
+        ),
+        Err(_) => false,
+    }
 }
 
 /// 一次性迁移入口（`--import-legacy`）：打开数据库、补齐 schema、导入后返回报告，不启动服务。

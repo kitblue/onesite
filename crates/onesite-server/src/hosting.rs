@@ -7,9 +7,6 @@ use std::path::{Component, Path, PathBuf};
 
 use crate::archive::looks_like_asset_path;
 
-/// 单个托管文件的大小上限（32 MiB），防止误放大文件拖垮内存。
-pub const MAX_FILE_SIZE: u64 = 32 * 1024 * 1024;
-
 /// 托管过程中的失败原因。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HostingError {
@@ -17,8 +14,6 @@ pub enum HostingError {
     Traversal,
     /// 目标不存在（含目录缺少索引文件）。
     NotFound,
-    /// 文件超过 [`MAX_FILE_SIZE`]。
-    TooLarge,
     /// 其它 IO 错误。
     Io(String),
 }
@@ -28,7 +23,6 @@ impl std::fmt::Display for HostingError {
         match self {
             HostingError::Traversal => f.write_str("请求路径越权"),
             HostingError::NotFound => f.write_str("资源不存在"),
-            HostingError::TooLarge => f.write_str("文件超出单文件大小上限"),
             HostingError::Io(message) => write!(f, "读取资源失败：{message}"),
         }
     }
@@ -234,9 +228,8 @@ pub fn resolve_file(
     if !meta.is_file() {
         return Err(HostingError::NotFound);
     }
-    if meta.len() > MAX_FILE_SIZE {
-        return Err(HostingError::TooLarge);
-    }
+    // 托管文件一律流式读取（见 api::hosting::Prepared::Stream），不再限制单文件大小；
+    // 只有需要引用改写的文本才会整文件读入，且另有 4MB 阈值。
     Ok(resolved)
 }
 

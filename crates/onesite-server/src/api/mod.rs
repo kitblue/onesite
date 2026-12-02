@@ -9,6 +9,7 @@ pub mod icons;
 pub mod logs;
 pub mod portal;
 pub mod settings;
+pub mod site_icons;
 pub mod sites;
 pub mod sites_upload;
 pub mod storage;
@@ -85,10 +86,19 @@ pub fn router(state: AppState) -> Router {
             get(sites::detail).put(sites::update).delete(sites::delete),
         )
         .route("/api/sites/{id}/visibility", post(sites::set_visibility))
+        // 站点图标候选：从托管目录里识别站点自带图标，后台图标控件一键选用
+        .route(
+            "/api/sites/{id}/icon-candidates",
+            get(site_icons::list),
+        )
+        .route(
+            "/api/sites/{id}/icon-candidates/{index}",
+            get(site_icons::preview).post(site_icons::apply),
+        )
         // 图标上传（粘贴 / 本地文件都走这里，落盘后回填 /icons/<name>）
         .route(
             "/api/icons",
-            post(icons::upload).layer(DefaultBodyLimit::max(icons::MAX_ICON_BYTES + 64 * 1024)),
+            post(icons::upload).layer(DefaultBodyLimit::max(crate::prefs::ICON_UPLOAD_BODY_LIMIT)),
         )
         // 门户（匿名）
         .route("/api/portal/bootstrap", get(portal::bootstrap))
@@ -108,7 +118,8 @@ pub fn router(state: AppState) -> Router {
         .route("/api/backups", get(backups::list).post(backups::create))
         .route(
             "/api/backups/import",
-            post(backups::import).layer(DefaultBodyLimit::max(64 * 1024 * 1024)),
+            // 上限在 handler 内按设置项动态判断：固定上限会让用户在后台调高后仍被框架拒绝。
+            post(backups::import).layer(DefaultBodyLimit::disable()),
         )
         .route("/api/backups/{name}", get(backups::download))
         .route("/api/backups/{name}/restore", post(backups::restore))
@@ -209,21 +220,22 @@ pub async fn record_audit(
     detail: String,
     headers: &HeaderMap,
 ) {
+    let trust_proxy = crate::prefs::trust_proxy_headers(state).await;
     let entry = AuditEntry {
         actor_id: actor,
         action: action.to_owned(),
         target,
         detail,
-        ip: client_ip(headers, state),
+        ip: client_ip(headers, trust_proxy),
     };
     if let Err(err) = crate::store::audit::write(&state.db, entry).await {
         tracing::warn!(error = %err, action, "写入审计日志失败");
     }
 }
 
-/// 客户端 IP：仅在配置信任代理时读取 `X-Forwarded-For`，否则留空。
-pub fn client_ip(headers: &HeaderMap, state: &AppState) -> Option<String> {
-    if state.config.server.trust_proxy_headers {
+/// 客户端 IP：仅在信任代理时读取 `X-Forwarded-For`，否则留空。
+pub fn client_ip(headers: &HeaderMap, trust_proxy_headers: bool) -> Option<String> {
+    if trust_proxy_headers {
         if let Some(value) = headers.get("x-forwarded-for").and_then(|v| v.to_str().ok()) {
             let first = value.split(',').next().unwrap_or("").trim();
             if !first.is_empty() {

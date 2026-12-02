@@ -58,14 +58,56 @@
           ]
         },
         { key: 'appearance.accent', label: '主题主色', kind: 'color', hint: '十六进制颜色值，如 #3b82f6' },
-        { key: 'appearance.logo', label: '站点 Logo', kind: 'icon', hint: '留空则使用默认图标' }
+        { key: 'appearance.logo', label: '站点 Logo', kind: 'icon', hint: '留空则使用默认图标' },
+        {
+          key: 'appearance.icon_max_kb',
+          label: '图标上传上限（KB）',
+          kind: 'text',
+          placeholder: '512',
+          hint: '站点图标 / Logo 单张大小上限，范围 1–16384 KB'
+        }
       ]
     },
     {
       id: 'hosting',
       title: '站点托管',
-      desc: '托管静态站点时的默认行为。数据目录与备份目录在「数据目录」页统一设置。',
+      desc: '托管静态站点时的默认行为与解压限制。',
       fields: [
+        {
+          key: 'hosting.max_upload_mb',
+          label: 'zip 上传上限（MB）',
+          kind: 'text',
+          placeholder: '4096',
+          hint: '上传 zip 建站的单次大小上限，填 0 表示不限制；修改后立即生效，大站点可直接调大'
+        },
+        {
+          key: 'hosting.unzip_max_file_mb',
+          label: '解压单文件上限（MB）',
+          kind: 'text',
+          placeholder: '256',
+          hint: '压缩包内单个文件解压后的大小上限，填 0 表示不限制'
+        },
+        {
+          key: 'hosting.unzip_max_total_mb',
+          label: '解压总大小上限（MB）',
+          kind: 'text',
+          placeholder: '2048',
+          hint: '单个压缩包解压后的总大小上限，填 0 表示不限制'
+        },
+        {
+          key: 'hosting.unzip_max_entries',
+          label: '解压文件数上限',
+          kind: 'text',
+          placeholder: '5000',
+          hint: '单个压缩包允许的文件条目数，填 0 表示不限制'
+        },
+        {
+          key: 'hosting.data_root',
+          label: '数据目录',
+          kind: 'text',
+          placeholder: '${APPSHARE}',
+          hint: '站点数据根目录，支持 ${APPSHARE} / ${VOL} 变量；留空使用默认目录，也可在「数据目录」页设置'
+        },
         { key: 'hosting.index_file', label: '默认首页文件', kind: 'text', placeholder: 'index.html' },
         {
           key: 'hosting.spa_fallback',
@@ -78,13 +120,6 @@
           label: '跨域隔离（COOP/COEP）',
           kind: 'switch',
           hint: '开启后输出 COOP/COEP 响应头，WASM 多线程仿真才能使用 SharedArrayBuffer；页面若引用站外资源会被同源策略拦截，按需开启'
-        },
-        {
-          key: 'hosting.max_upload_mb',
-          label: '上传上限（MB）',
-          kind: 'text',
-          placeholder: '256',
-          hint: 'zip 建站与 fpk 收录的单次上传上限，0 表示不限制；站点体积较大时可直接调大或填 0'
         },
         {
           key: 'hosting.keep_zip',
@@ -108,6 +143,77 @@
             { value: 'grid', label: '卡片网格' },
             { value: 'list', label: '列表' }
           ]
+        }
+      ]
+    },
+    {
+      id: 'backup',
+      title: '备份与恢复',
+      desc: '数据库备份的存放位置与导入限制。',
+      fields: [
+        {
+          key: 'backup.max_import_mb',
+          label: '备份导入上限（MB）',
+          kind: 'text',
+          placeholder: '64',
+          hint: '导入备份文件的大小上限，填 0 表示不限制'
+        },
+        {
+          key: 'backup.dir',
+          label: '备份目录',
+          kind: 'text',
+          placeholder: '${APPSHARE}/backups',
+          hint: '支持 ${APPSHARE} / ${VOL} 变量；留空使用默认目录，也可在「数据目录」页设置'
+        }
+      ]
+    },
+    {
+      id: 'security',
+      title: '安全与访问',
+      desc: '登录会话与反向代理相关配置；下拉留空即沿用启动配置文件中的取值。',
+      fields: [
+        {
+          key: 'security.session_ttl_hours',
+          label: '登录有效期（小时）',
+          kind: 'text',
+          placeholder: '跟随启动配置',
+          hint: '登录会话的保持时长，填 1–87600 的整数；留空沿用启动配置'
+        },
+        {
+          key: 'security.cookie_secure',
+          label: 'Cookie Secure 标记',
+          kind: 'select',
+          options: [
+            { value: '', label: '跟随启动配置' },
+            { value: 'true', label: '总是开启' },
+            { value: 'false', label: '关闭' }
+          ],
+          hint: 'HTTPS 部署建议开启；纯 HTTP 环境下开启会导致无法登录'
+        },
+        {
+          key: 'security.trust_proxy_headers',
+          label: '信任反向代理头',
+          kind: 'select',
+          options: [
+            { value: '', label: '跟随启动配置' },
+            { value: 'true', label: '开启' },
+            { value: 'false', label: '关闭' }
+          ],
+          hint: '部署在 Nginx / 隧道等反向代理之后时开启，用于记录真实客户端 IP'
+        }
+      ]
+    },
+    {
+      id: 'advanced',
+      title: '日志与高级',
+      desc: '运行日志的滚动策略。',
+      fields: [
+        {
+          key: 'advanced.log_max_mb',
+          label: '日志文件上限（MB）',
+          kind: 'text',
+          placeholder: '8',
+          hint: '单个日志文件的大小上限，范围 1–4096 MB，超出后自动轮转'
         }
       ]
     }

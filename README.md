@@ -169,9 +169,9 @@ python tools/build_fpk.py --version 1.2.3 --bin <onesite-server 路径>
 | --- | --- |
 | `manifest` | 由脚本整份生成，不继承模板：`install_type=root`、`os_min_version=1.1.8`、`checkport=true`、`service_port=8790`、`disable_authorization_path=false`、`desktop_uidir=ui`、`desktop_applaunchname=onesite.Application`，`checksum` 自动写为 app.tgz 的 md5，`desc`/`changelog` 按当前功能口径 |
 | `app.tgz` | `bin/onesite-server`（755）+ `ui/`（`config`、`index.html`、`images/icon_{0}.png` 等）；`ui/` 必须随归档安装到应用目录，桌面图标与入口页才生效 |
-| `cmd/*` | `config`/`service`/`package` 由脚本重写，直接 `nohup` 执行二进制并注入 `ONESITE_HOME`/`ONESITE_PORT`/`ONESITE_BIND`/`RUST_LOG`，不再依赖 JVM；`config_init` 与 `config_callback` 承载应用中心「常规设置」的读取与回写 |
+| `cmd/*` | `config`/`service`/`package` 由脚本重写，直接 `nohup` 执行二进制并注入 `ONESITE_HOME`/`ONESITE_PORT`/`ONESITE_BIND`/`RUST_LOG`，不再依赖 JVM；`config_init` 与 `config_callback` 只作占位与日志，应用中心属性设置不再承载运行参数 |
 | `config/{privilege,resource}` | `privilege` 以 `onesite` 用户运行；`resource` 声明 `data-share` 共享卷（`OneSite`，`onesite` 读写），设置页才会出现「授权目录」 |
-| `wizard/{install,config,uninstall}` | 安装/配置/卸载向导，`config` 提供站点目录、压缩包目录、登录有效期、信任代理头、HTTPS Cookie、日志级别 |
+| `wizard/{install,uninstall}` | 安装/卸载向导；0.1.12 起不再生成 `wizard/config`，站点目录、压缩包目录、上传上限、登录有效期、信任代理头、HTTPS Cookie、日志文件上限统一在 OneSite 后台「设置」维护 |
 | `ICON.PNG`/`ICON_256.PNG` | 64×64 与 256×256 应用图标，留在 fpk 顶层 |
 
 归档由 `tools/build_fpk.py` 内手写递归写入并按角色归一化权限（目录与 `cmd/` 下脚本 755、其余 644），不用 `tarfile` 的 `filter`——其复用 `TarInfo` 会产生成员名错位与重复条目；Windows 上 `os.chmod` 不产生 Unix 权限位，不归一化会让生命周期脚本丢失可执行位。
@@ -181,7 +181,7 @@ python tools/build_fpk.py --version 1.2.3 --bin <onesite-server 路径>
 
 - 写盘前 `validate_manifest`：必填键齐备、`source=thirdparty`、`platform∈{x86,arm,all}`、`install_type∈{"",root}`、`service_port` 为数字、`desc` 不换行、值不带引号（带引号会被装端按字面取到）、`desktop_applaunchname` 必须存在于 `ui/config` 的 `.url`。
 - 打包后 `self_check`：`manifest.checksum` 与 `app.tgz` md5 一致、fpk 顶层仅白名单 7 项、`cmd/*` 带可执行位、`app.tgz` 内含 `bin/onesite-server`、`ui/config`、`ui/index.html`、`ui/images/icon_*.png`。
-升级安装时首次启动自动迁移 `data/db.json`（备份 `db.json.bak-<时间戳>`，幂等）。
+升级与启动都不再转换数据库文件：`data/onesite.db` 原样沿用，不再自动迁移 2.x 的 `data/db.json`，也不会生成 `db.json.bak-<时间戳>`。确需迁移时显式设置 `ONESITE_LEGACY_IMPORT=1` 启动一次，或手动执行 `onesite-server --import-legacy <db.json>`（幂等）。
 
 ## 已知环境约束
 

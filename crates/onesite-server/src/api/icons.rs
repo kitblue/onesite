@@ -20,9 +20,6 @@ use crate::auth::session::Session;
 use crate::error::ApiError;
 use crate::state::AppState;
 
-/// 单张图标解码后的上限：512 KiB，足够 1024px 的 PNG 或高清 ICO。
-pub const MAX_ICON_BYTES: usize = 512 * 1024;
-
 /// 允许的图标类型：扩展名与 MIME 一一对应。
 const ICON_KINDS: [(&str, &str); 6] = [
     ("png", "image/png"),
@@ -40,7 +37,9 @@ async fn icon_dir(state: &AppState) -> PathBuf {
 }
 
 /// 按文件头识别图标类型，不只信任客户端给的 Content-Type。
-fn sniff(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
+///
+/// 站点图标候选的预览也复用它做白名单校验（见 [`super::site_icons`]）。
+pub(crate) fn sniff(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     if bytes.starts_with(&[0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A]) {
         return Some(ICON_KINDS[0]);
     }
@@ -114,6 +113,7 @@ pub async fn upload(
     require_csrf(&headers, &state)?;
     ensure_admin(&session)?;
 
+    let limit = crate::prefs::icon_max_bytes(&state).await;
     let mut data: Option<Vec<u8>> = None;
     while let Some(field) = multipart.next_field().await.map_err(|err| {
         ApiError::bad_request("invalid_multipart", format!("解析上传内容失败：{err}"))
@@ -125,10 +125,13 @@ pub async fn upload(
         let bytes = field.bytes().await.map_err(|err| {
             ApiError::bad_request("invalid_multipart", format!("读取上传内容失败：{err}"))
         })?;
-        if bytes.len() > MAX_ICON_BYTES {
+        if bytes.len() > limit {
             return Err(ApiError::bad_request(
                 "icon_too_large",
-                format!("图标不能超过 {} KB", MAX_ICON_BYTES / 1024),
+                format!(
+                    "图标不能超过 {} KB；可在「设置 → 外观主题 → 图标上传上限（KB）」调高",
+                    limit / 1024
+                ),
             ));
         }
         data = Some(bytes.to_vec());
@@ -183,7 +186,7 @@ pub async fn upload(
 ///
 /// 识别失败（空文件、超限、格式不支持）返回 `None`，由调用方退回默认卡片样式。
 pub(crate) async fn store_bytes(state: &AppState, bytes: &[u8]) -> Option<String> {
-    if bytes.is_empty() || bytes.len() > MAX_ICON_BYTES {
+    if bytes.is_empty() || bytes.len() > crate::prefs::icon_max_bytes(state).await {
         return None;
     }
     let (ext, _) = sniff(bytes)?;

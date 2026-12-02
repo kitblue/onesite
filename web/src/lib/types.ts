@@ -62,6 +62,21 @@ export interface SiteInfo {
 }
 
 /** 一条技术特征，由后端扫描站点目录得出。 */
+/** 删除站点后的磁盘资源清理结果（外链站点没有落盘资源，两个 removed 均为 false）。 */
+export interface SitePurgeResult {
+  site_dir: string | null;
+  site_dir_removed: boolean;
+  zip: string | null;
+  zip_removed: boolean;
+  errors: string[];
+}
+
+/** `DELETE /api/sites/{id}` 的返回体。 */
+export interface SiteDeleteResult {
+  deleted: number;
+  files: SitePurgeResult;
+}
+
 export interface TechTag {
   /** language / framework / build / database / standard / feature / kind */
   group: string;

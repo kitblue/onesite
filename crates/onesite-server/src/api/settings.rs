@@ -84,6 +84,10 @@ pub async fn put(
     let written = settings::put(&state.db, patch).await?;
     // 目录类设置可能变了，让下一次请求重新解析站点 / 包目录。
     state.invalidate_dirs();
+    // 日志上限是全局写入器的运行期参数，落库后立即同步。
+    if changed.iter().any(|key| key == "advanced.log_max_mb") {
+        crate::prefs::apply_log_settings(&state).await;
+    }
     record_audit(
         &state,
         Some(session.0.user.id),

@@ -72,8 +72,8 @@ fn parse_json<T>(payload: Result<Json<T>, JsonRejection>) -> Result<T, ApiError>
 }
 
 /// 代理场景下取真实客户端 IP；未开启 `trust_proxy_headers` 时忽略转发头。
-fn client_ip(headers: &HeaderMap, state: &AppState) -> Option<String> {
-    if !state.config.server.trust_proxy_headers {
+fn client_ip(headers: &HeaderMap, trust_proxy_headers: bool) -> Option<String> {
+    if !trust_proxy_headers {
         return None;
     }
     for key in ["x-forwarded-for", "x-real-ip"] {
@@ -128,14 +128,15 @@ pub async fn login(
     }
 
     let session_token = token::generate_token();
-    let ttl_secs = state.config.session_ttl_secs();
+    let security = crate::prefs::security(&state).await;
+    let ttl_secs = security.session_ttl_hours.saturating_mul(3600);
     let expires_at = sessions::create(
         &state.db,
         record.user.id,
         &session_token,
         ttl_secs,
         user_agent(&headers),
-        client_ip(&headers, &state),
+        client_ip(&headers, security.trust_proxy_headers),
     )
     .await?;
 
@@ -144,8 +145,13 @@ pub async fn login(
 
     info!(user_id = record.user.id, username = %record.user.username, "登录成功");
 
-    let cookie = set_cookie(&session_token, &state.config);
-    let (csrf_token, csrf_cookie) = csrf::issue(&state.config);
+    let cookie = set_cookie(
+        &session_token,
+        &state.config,
+        ttl_secs,
+        security.cookie_secure,
+    );
+    let (csrf_token, csrf_cookie) = csrf::issue(&state.config, ttl_secs, security.cookie_secure);
     Ok(with_cookies(
         vec![cookie, csrf_cookie],
         json!({ "ok": true, "data": LoginData { user: record.user, expires_at, csrf_token } }),

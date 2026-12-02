@@ -385,7 +385,7 @@
           {#if tab === 'overview'}
             <OverviewView onnavigate={(next) => go(next)} />
           {:else if tab === 'sites'}
-            <SitesView onchanged={bump} />
+            <SitesView onchanged={bump} onnavigate={(next) => go(next)} />
           {:else if tab === 'categories'}
             <CategoriesView onchanged={bump} />
           {:else if tab === 'users'}

@@ -4,12 +4,13 @@
 
 use axum::extract::rejection::JsonRejection;
 use axum::extract::{Path, Query, State};
-use axum::http::HeaderMap;
+use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use serde::Deserialize;
 use serde_json::{json, Value};
 
-use onesite_core::validate::Pagination;
+use onesite_core::model::Site;
+use onesite_core::validate::{self, Pagination};
 
 use crate::api::{ensure_admin, record_audit, require_csrf};
 use crate::auth::json_ok;
@@ -279,7 +280,11 @@ pub async fn reorder(
     Ok(json_ok(json!({ "updated": updated })))
 }
 
-/// `DELETE /api/sites/{id}`
+/// `DELETE /api/sites/{id}`：删除站点记录，并同步清理磁盘上的站点资源。
+///
+/// 托管站点的文件分两处：解压后的站点目录 `<data>/sites/<slug>/`，
+/// 以及导入时归档的原始包 `<data>/zips/<slug>.zip`。只删数据库记录会留下
+/// 孤儿文件——目录树里还能看到、磁盘空间也不回收，所以这里一并删除。
 pub async fn delete(
     State(state): State<AppState>,
     session: Session,
@@ -287,15 +292,107 @@ pub async fn delete(
     Path(id): Path<i64>,
 ) -> Result<Json<Value>, ApiError> {
     require_csrf(&headers, &state)?;
+    // 先取出站点（拿到 slug）再删记录：删完就查不到 slug，无法定位文件。
+    let site = sites::find(&state.db, id).await?.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::NOT_FOUND,
+            "site_not_found",
+            format!("站点 {id} 不存在，可能已被删除"),
+        )
+    })?;
     sites::delete(&state.db, id).await?;
+    // 记录已删除后再动磁盘：文件删除失败不影响站点从列表消失，只回报原因。
+    let purged = purge_site_files(&state, &site).await;
     record_audit(
         &state,
         Some(session.0.user.id),
         "site.delete",
         format!("site:{id}"),
-        "站点已删除".to_owned(),
+        format!(
+            "站点已删除；slug={};站点目录={};归档包={};异常={}",
+            site.slug.as_deref().unwrap_or("-"),
+            if purged.site_dir_removed {
+                "已删除"
+            } else {
+                "未删除"
+            },
+            if purged.zip_removed {
+                "已删除"
+            } else {
+                "未删除"
+            },
+            if purged.errors.is_empty() {
+                "无".to_owned()
+            } else {
+                purged.errors.join(" | ")
+            }
+        ),
         &headers,
     )
     .await;
-    Ok(json_ok(json!({ "deleted": id })))
+    Ok(json_ok(json!({
+        "deleted": id,
+        "files": {
+            "site_dir": purged.site_dir,
+            "site_dir_removed": purged.site_dir_removed,
+            "zip": purged.zip,
+            "zip_removed": purged.zip_removed,
+            "errors": purged.errors,
+        },
+    })))
+}
+
+/// 站点资源清理结果（`None` 表示该路径不适用，`false` 表示保留未删）。
+#[derive(Debug, Default)]
+struct PurgedFiles {
+    site_dir: Option<String>,
+    site_dir_removed: bool,
+    zip: Option<String>,
+    zip_removed: bool,
+    errors: Vec<String>,
+}
+
+/// 删除站点关联的磁盘资源：解压后的站点目录与归档 zip。
+///
+/// 只处理托管站点（`slug` 非空）：外链站点没有落盘资源，直接跳过。
+/// `slug` 虽然创建时已被 `validate::normalize_slug` 约束，这里再校验一次，
+/// 避免历史脏数据里的 `..`、`/`、`\` 等字符让删除越出数据目录。
+async fn purge_site_files(state: &AppState, site: &Site) -> PurgedFiles {
+    let mut out = PurgedFiles::default();
+    let Some(raw_slug) = site
+        .slug
+        .as_deref()
+        .map(str::trim)
+        .filter(|value| !value.is_empty())
+    else {
+        return out;
+    };
+    let slug = match validate::normalize_slug(raw_slug) {
+        Ok(slug) => slug,
+        Err(err) => {
+            out.errors
+                .push(format!("站点标识不合法，跳过文件清理：{err}"));
+            return out;
+        }
+    };
+
+    let dirs = crate::paths::resolve(state).await;
+    let site_dir = dirs.sites_dir.join(&slug);
+    let zip_file = dirs.zips_dir.join(format!("{slug}.zip"));
+    out.site_dir = Some(site_dir.to_string_lossy().to_string());
+    out.zip = Some(zip_file.to_string_lossy().to_string());
+
+    if tokio::fs::symlink_metadata(&site_dir).await.is_ok() {
+        match tokio::fs::remove_dir_all(&site_dir).await {
+            Ok(()) => out.site_dir_removed = true,
+            Err(err) => out.errors.push(format!("删除站点目录失败：{err}")),
+        }
+    }
+    if tokio::fs::symlink_metadata(&zip_file).await.is_ok() {
+        match tokio::fs::remove_file(&zip_file).await {
+            Ok(()) => out.zip_removed = true,
+            Err(err) => out.errors.push(format!("删除归档 zip 失败：{err}")),
+        }
+    }
+    out
 }

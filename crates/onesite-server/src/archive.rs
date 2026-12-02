@@ -22,6 +22,24 @@ pub const MAX_TOTAL_SIZE: u64 = 2 * 1024 * 1024 * 1024;
 /// 参与引用路径改写的单文件大小上限（字节），超过则原样保留。
 const MAX_REWRITE_SIZE: u64 = 4 * 1024 * 1024;
 
+/// 解压限制（来自后台设置，`None` 表示不限制）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ExtractLimits {
+    pub max_entries: Option<usize>,
+    pub max_entry_size: Option<u64>,
+    pub max_total_size: Option<u64>,
+}
+
+impl Default for ExtractLimits {
+    fn default() -> Self {
+        Self {
+            max_entries: Some(MAX_ENTRIES),
+            max_entry_size: Some(MAX_ENTRY_SIZE),
+            max_total_size: Some(MAX_TOTAL_SIZE),
+        }
+    }
+}
+
 /// 一律跳过的可执行 / 脚本类扩展名（站点只需静态资源，不需要任何可执行内容）。
 ///
 /// 注意：`.wasm` / `.pck` / `.data` / `.unityweb` / `.mem` 等 WebAssembly 与游戏引擎资源
@@ -48,11 +66,11 @@ pub enum ArchiveError {
     /// 不是合法的 zip 包。
     NotZip,
     /// 条目数超限。
-    TooManyEntries(usize),
+    TooManyEntries { count: usize, limit: usize },
     /// 单条目解压后超限。
-    EntryTooLarge(String),
+    EntryTooLarge { name: String, limit: u64 },
     /// 解压总量超限。
-    ArchiveTooLarge(u64),
+    ArchiveTooLarge { bytes: u64, limit: u64 },
     /// 条目路径不安全（穿越 / 绝对路径 / 盘符）。
     UnsafePath(String),
     /// 缺少入口文件。
@@ -66,14 +84,22 @@ impl std::fmt::Display for ArchiveError {
         match self {
             Self::Empty => write!(f, "压缩包内没有可用的静态文件"),
             Self::NotZip => write!(f, "文件不是有效的 zip 压缩包"),
-            Self::TooManyEntries(n) => {
-                write!(f, "压缩包条目过多（{n}，上限 {MAX_ENTRIES}）")
+            Self::TooManyEntries { count, limit } => {
+                write!(f, "压缩包条目过多（{count}，上限 {limit}）")
             }
-            Self::EntryTooLarge(name) => {
-                write!(f, "压缩包内文件 `{name}` 解压后超过 256MB 上限")
+            Self::EntryTooLarge { name, limit } => {
+                write!(
+                    f,
+                    "压缩包内文件 `{name}` 解压后超过 {} MB 上限",
+                    limit / (1024 * 1024)
+                )
             }
-            Self::ArchiveTooLarge(n) => {
-                write!(f, "压缩包解压总量超过 2GB 上限（已累计 {n} 字节）")
+            Self::ArchiveTooLarge { bytes, limit } => {
+                write!(
+                    f,
+                    "压缩包解压总量超过 {} MB 上限（已累计 {bytes} 字节）",
+                    limit / (1024 * 1024)
+                )
             }
             Self::UnsafePath(name) => {
                 write!(f, "压缩包内路径不安全，已拒绝：{name}")
@@ -361,18 +387,35 @@ fn extension(path: &Path) -> Option<String> {
 ///
 /// `prefix` 形如 `/s/{slug}`，`index_file` 为站点入口文件（通常 `index.html`）。
 /// 调用方需保证 `dest` 是刚创建的临时目录，失败时自行清理。
+/// 使用内置默认限制；后台可配置的限制走 [`extract_with_limits`]。
 pub fn extract<R: Read + Seek>(
     reader: R,
     dest: &Path,
     prefix: &str,
     index_file: &str,
 ) -> Result<ExtractReport, ArchiveError> {
+    extract_with_limits(reader, dest, prefix, index_file, ExtractLimits::default())
+}
+
+/// 与 [`extract`] 相同，但按调用方给定的限制执行。
+pub fn extract_with_limits<R: Read + Seek>(
+    reader: R,
+    dest: &Path,
+    prefix: &str,
+    index_file: &str,
+    limits: ExtractLimits,
+) -> Result<ExtractReport, ArchiveError> {
     let mut zip = zip::ZipArchive::new(reader).map_err(|_| ArchiveError::NotZip)?;
     if zip.is_empty() {
         return Err(ArchiveError::Empty);
     }
-    if zip.len() > MAX_ENTRIES {
-        return Err(ArchiveError::TooManyEntries(zip.len()));
+    if let Some(limit) = limits.max_entries {
+        if zip.len() > limit {
+            return Err(ArchiveError::TooManyEntries {
+                count: zip.len(),
+                limit,
+            });
+        }
     }
 
     // 第一轮：规划条目（只读元信息，不落盘）。
@@ -406,8 +449,13 @@ pub fn extract<R: Read + Seek>(
                 continue;
             }
             declared_total = declared_total.saturating_add(file.size());
-            if declared_total > MAX_TOTAL_SIZE {
-                return Err(ArchiveError::ArchiveTooLarge(declared_total));
+            if let Some(limit) = limits.max_total_size {
+                if declared_total > limit {
+                    return Err(ArchiveError::ArchiveTooLarge {
+                        bytes: declared_total,
+                        limit,
+                    });
+                }
             }
             planned.push((index, rel, file.size()));
         }
@@ -453,11 +501,13 @@ pub fn extract<R: Read + Seek>(
         }
         let mut out = fs::File::create(&out_path)?;
         let entry_name = entry.name().to_owned();
-        let written = copy_entry(&mut entry, &mut out, &entry_name)?;
+        let written = copy_entry(&mut entry, &mut out, &entry_name, limits.max_entry_size)?;
         out.flush()?;
         bytes = bytes.saturating_add(written);
-        if bytes > MAX_TOTAL_SIZE {
-            return Err(ArchiveError::ArchiveTooLarge(bytes));
+        if let Some(limit) = limits.max_total_size {
+            if bytes > limit {
+                return Err(ArchiveError::ArchiveTooLarge { bytes, limit });
+            }
         }
         keys.insert(path_key(&target_rel));
         written_files.push(target_rel);
@@ -767,8 +817,12 @@ fn copy_entry<R: Read, W: Write>(
     src: &mut R,
     dst: &mut W,
     name: &str,
+    max_size: Option<u64>,
 ) -> Result<u64, ArchiveError> {
-    let mut limited = src.take(MAX_ENTRY_SIZE + 1);
+    let cap = max_size
+        .map(|limit| limit.saturating_add(1))
+        .unwrap_or(u64::MAX);
+    let mut limited = src.take(cap);
     let mut buf = vec![0u8; 64 * 1024];
     let mut total: u64 = 0;
     loop {
@@ -777,8 +831,13 @@ fn copy_entry<R: Read, W: Write>(
             break;
         }
         total = total.saturating_add(read as u64);
-        if total > MAX_ENTRY_SIZE {
-            return Err(ArchiveError::EntryTooLarge(name.to_owned()));
+        if let Some(limit) = max_size {
+            if total > limit {
+                return Err(ArchiveError::EntryTooLarge {
+                    name: name.to_owned(),
+                    limit,
+                });
+            }
         }
         dst.write_all(&buf[..read])?;
     }

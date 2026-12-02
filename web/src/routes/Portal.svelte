@@ -59,16 +59,18 @@
           : `${categoryName(Number(activeFilter.slice(4)))} · ${filteredSites.length} 个`
   );
 
-  /** 面包屑与页头共用的当前视图名。 */
-  const currentTitle = $derived(
-    searchResults
-      ? '搜索结果'
-      : activeFilter === 'pinned'
-        ? '常用站点'
-        : activeFilter === 'all'
-          ? '所有站点'
-          : categoryName(Number(activeFilter.slice(4)))
-  );
+  function greeting(): string {
+    const hour = new Date().getHours();
+    if (hour < 6) return '夜深了';
+    if (hour < 11) return '早上好';
+    if (hour < 14) return '中午好';
+    if (hour < 18) return '下午好';
+    return '晚上好';
+  }
+
+  function formatCount(value: number): string {
+    return value.toLocaleString('zh-CN');
+  }
 
   function categoryName(id: number): string {
     return categories.find((item) => item.id === id)?.name ?? '未分类';
@@ -171,7 +173,7 @@
     if (!handled.includes(event.key)) return;
 
     const cards = Array.from(
-      gridEl?.querySelectorAll<HTMLAnchorElement>('a.site-card') ?? []
+      gridEl?.querySelectorAll<HTMLAnchorElement>('a.pt-card') ?? []
     );
     if (cards.length === 0) return;
 
@@ -260,109 +262,127 @@
 
 <a class="skip-link" href="#main">跳到主内容</a>
 
-<!-- 顶部命令栏 -->
-<header class="wb-topbar">
-  <div class="wb-topbar__inner">
-    <nav class="wb-crumbs" aria-label="当前位置">
-      <span class="wb-crumbs__root">工作台</span>
-      <span class="wb-crumbs__sep" aria-hidden="true">/</span>
-      <span class="wb-crumbs__current" aria-current="page">{currentTitle}</span>
-    </nav>
-
-    <div class="wb-search">
-      <Icon name="search" size={16} cssClass="wb-search__icon" />
-      <input
-        class="wb-search__input"
-        type="search"
-        placeholder="搜索站点名称、描述或域名"
-        aria-label="搜索站点"
-        autocomplete="off"
-        spellcheck="false"
-        bind:this={searchEl}
-        bind:value={keyword}
-        onkeydown={(event) => {
-          if (event.key === 'Escape' && keyword) {
-            event.stopPropagation();
-            clearSearch();
-          }
-          if (event.key === 'Enter' && filteredSites.length > 0) {
-            openSite(filteredSites[0]);
-          }
-        }}
-      />
-      {#if keyword}
-        <button
-          type="button"
-          class="wb-search__clear"
-          aria-label="清除搜索"
-          onclick={clearSearch}
-        >
-          <Icon name="close" size={14} />
-        </button>
-      {:else}
-        <span class="wb-search__keys" aria-hidden="true">
-          <kbd>/</kbd>
-          <kbd>Ctrl</kbd><kbd>K</kbd>
+<div class="portal">
+  <header class="pt-topbar">
+    <div class="pt-topbar__inner">
+      <a class="pt-brand" href="/" aria-label={`${settings?.site_name || 'OneSite'} 首页`}>
+        <span class="pt-brand__mark" aria-hidden="true">OS</span>
+        <span class="pt-brand__text">
+          <span class="pt-brand__name">{settings?.site_name || 'OneSite'}</span>
+          <span class="pt-brand__sub">站点工作台</span>
         </span>
-      {/if}
-    </div>
-
-    <div class="wb-topbar__actions">
-      <button
-        type="button"
-        class="os-btn os-btn--ghost os-btn--icon"
-        aria-label={colorMode === 'dark' ? '切换到明亮主题' : '切换到暗黑主题'}
-        title={themeMode === 'auto' ? '主题：跟随系统（点击切换）' : '切换主题'}
-        onclick={cycleTheme}
-      >
-        <Icon name={colorMode === 'dark' ? 'sun' : 'moon'} size={17} />
-      </button>
-      <a
-        class="os-btn os-btn--secondary os-btn--sm wb-admin-btn"
-        href="/admin"
-        onclick={(event) => {
-          event.preventDefault();
-          navigate('/admin');
-        }}
-      >
-        <Icon name="sliders" size={15} />
-        <span>后台</span>
       </a>
-    </div>
-  </div>
-</header>
 
-<div class="wb-shell">
-  <!-- 左侧常驻导航 -->
-  <aside class="wb-sidebar" aria-label="主导航">
-    <div class="wb-sidebar__scroll">
-      <div class="wb-brand" title={settings?.site_description || ''}>
-        <span class="wb-brand__mark" aria-hidden="true">OS</span>
-        <span class="wb-brand__text">
-          <span class="wb-brand__name">{settings?.site_name || 'OneSite'}</span>
-          <span class="wb-brand__sub">站点工作台</span>
-        </span>
-      </div>
-
-      <nav class="wb-nav" aria-label="站点视图">
-        <p class="wb-nav__label">导航</p>
+      <div class="pt-topbar__actions">
         <button
           type="button"
-          class="wb-nav__item"
+          class="pt-iconbtn"
+          aria-label={colorMode === 'dark' ? '切换到明亮主题' : '切换到暗黑主题'}
+          title={themeMode === 'auto' ? '主题：跟随系统（点击切换）' : '切换主题'}
+          onclick={cycleTheme}
+        >
+          <Icon name={colorMode === 'dark' ? 'sun' : 'moon'} size={17} />
+        </button>
+        <a
+          class="pt-admin"
+          href="/admin"
+          onclick={(event) => {
+            event.preventDefault();
+            navigate('/admin');
+          }}
+        >
+          <Icon name="sliders" size={15} />
+          <span>管理后台</span>
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main id="main" tabindex="-1" class="pt-main">
+    <section class="pt-hero" aria-labelledby="pt-title">
+      <span class="pt-hero__glow" aria-hidden="true"></span>
+      <div class="pt-hero__inner">
+        <p class="pt-hero__eyebrow">
+          <span class="pt-hero__dot" aria-hidden="true"></span>
+          {settings?.site_name || 'OneSite'} · 站点导航
+        </p>
+        <h1 class="pt-hero__title" id="pt-title">
+          {greeting()}，<span class="pt-hero__accent">欢迎回来</span>
+        </h1>
+        <p class="pt-hero__desc">
+          {settings?.site_description || '把常用站点、工具与 Web 应用收进同一个入口，随时一键打开。'}
+        </p>
+
+        <div class="pt-search">
+          <Icon name="search" size={18} cssClass="pt-search__icon" />
+          <input
+            class="pt-search__input"
+            type="search"
+            placeholder="搜索站点名称、描述或地址"
+            aria-label="搜索站点"
+            autocomplete="off"
+            spellcheck="false"
+            bind:this={searchEl}
+            bind:value={keyword}
+            onkeydown={(event) => {
+              if (event.key === 'Escape' && keyword) {
+                event.stopPropagation();
+                clearSearch();
+              }
+              if (event.key === 'Enter' && filteredSites.length > 0) {
+                openSite(filteredSites[0]);
+              }
+            }}
+          />
+          {#if keyword}
+            <button type="button" class="pt-search__clear" aria-label="清除搜索" onclick={clearSearch}>
+              <Icon name="close" size={14} />
+            </button>
+          {:else}
+            <span class="pt-search__keys" aria-hidden="true">
+              <kbd>/</kbd>
+              <kbd>Ctrl</kbd><kbd>K</kbd>
+            </span>
+          {/if}
+        </div>
+
+        {#if settings?.show_stats !== false}
+          <dl class="pt-stats">
+            <div class="pt-stat">
+              <dt>收录站点</dt>
+              <dd>{loading ? '—' : formatCount(stats.total_sites)}</dd>
+            </div>
+            <div class="pt-stat">
+              <dt>累计访问</dt>
+              <dd>{loading ? '—' : formatCount(stats.total_clicks)}</dd>
+            </div>
+            <div class="pt-stat">
+              <dt>今日点击</dt>
+              <dd>{loading ? '—' : formatCount(stats.today_clicks)}</dd>
+            </div>
+          </dl>
+        {/if}
+      </div>
+    </section>
+
+    <section class="pt-toolbar" aria-label="站点筛选与视图">
+      <div class="pt-chips" role="group" aria-label="站点筛选">
+        <button
+          type="button"
+          class="pt-chip"
           aria-pressed={activeFilter === 'all' && !searchResults}
           onclick={() => {
             activeFilter = 'all';
             clearSearch();
           }}
         >
-          <Icon name="grid" size={16} />
-          <span class="wb-nav__text">全部</span>
-          <span class="wb-nav__count">{allSites.length}</span>
+          <Icon name="grid" size={14} />
+          <span>全部</span>
+          <span class="pt-chip__count">{allSites.length}</span>
         </button>
-
         <button
           type="button"
-          class="wb-nav__item"
+          class="pt-chip"
           aria-pressed={activeFilter === 'pinned' && !searchResults}
           title="仅显示标记为置顶的站点"
           onclick={() => {
@@ -370,691 +390,651 @@
             clearSearch();
           }}
         >
-          <Icon name="star" size={16} />
-          <span class="wb-nav__text">置顶</span>
-          <span class="wb-nav__count">{pinnedCount}</span>
+          <Icon name="star" size={14} />
+          <span>置顶</span>
+          <span class="pt-chip__count">{pinnedCount}</span>
         </button>
-      </nav>
-
-      {#if !loading && !loadError && categories.length > 0}
-        <nav class="wb-nav" aria-label="分类">
-          <p class="wb-nav__label">分类</p>
-          {#each categories as category (category.id)}
-            <button
-              type="button"
-              class="wb-nav__item"
-              aria-pressed={activeFilter === `cat:${category.id}` && !searchResults}
-              onclick={() => {
-                activeFilter = `cat:${category.id}`;
-                clearSearch();
-              }}
-            >
-              {#if categoryIcon(category.icon)}
-                <Icon name={categoryIcon(category.icon) as IconName} size={16} />
-              {:else}
-                <Icon name="folder" size={16} />
-              {/if}
-              <span class="wb-nav__text">{category.name}</span>
-              <span class="wb-nav__count">{category.site_count}</span>
-            </button>
-          {/each}
-        </nav>
-      {/if}
-
-      {#if settings?.show_stats !== false}
-        <section class="wb-overview" aria-label="概览">
-          <p class="wb-nav__label">概览</p>
-          <dl class="wb-overview__list">
-            <div class="wb-overview__row">
-              <dt><Icon name="database" size={14} /> 收录站点</dt>
-              <dd>{loading ? '—' : stats.total_sites}</dd>
-            </div>
-            <div class="wb-overview__row">
-              <dt><Icon name="eye" size={14} /> 累计访问</dt>
-              <dd>{loading ? '—' : stats.total_clicks}</dd>
-            </div>
-            <div class="wb-overview__row">
-              <dt><Icon name="clock" size={14} /> 今日点击</dt>
-              <dd>{loading ? '—' : stats.today_clicks}</dd>
-            </div>
-          </dl>
-        </section>
-      {/if}
-    </div>
-
-    <div class="wb-sidebar__foot">
-      <a
-        href="/admin"
-        class="wb-sidebar__admin"
-        onclick={(event) => {
-          event.preventDefault();
-          navigate('/admin');
-        }}
-      >
-        <Icon name="sliders" size={15} />
-        <span>管理后台</span>
-        <Icon name="arrowRight" size={14} />
-      </a>
-    </div>
-  </aside>
-
-  <div class="wb-body">
-    <main id="main" tabindex="-1" class="wb-main">
-      <!-- 页头：标题 / 结果计数 / 视图切换 -->
-      <section class="wb-pagehead" aria-labelledby="wb-page-title">
-        <div class="wb-pagehead__text">
-          <h1 class="wb-pagehead__title" id="wb-page-title">{currentTitle}</h1>
-          <p class="wb-pagehead__count" aria-live="polite">
-            {searching ? '检索中…' : resultLabel}
-          </p>
-        </div>
-        <div class="wb-viewtoggle" role="group" aria-label="视图切换">
+        {#each categories as category (category.id)}
           <button
             type="button"
-            class="wb-viewtoggle__btn"
+            class="pt-chip"
+            aria-pressed={activeFilter === `cat:${category.id}` && !searchResults}
+            onclick={() => {
+              activeFilter = `cat:${category.id}`;
+              clearSearch();
+            }}
+          >
+            {#if categoryIcon(category.icon)}
+              <Icon name={categoryIcon(category.icon) as IconName} size={14} />
+            {:else}
+              <Icon name="folder" size={14} />
+            {/if}
+            <span>{category.name}</span>
+            <span class="pt-chip__count">{category.site_count}</span>
+          </button>
+        {/each}
+      </div>
+
+      <div class="pt-toolbar__meta">
+        <span class="pt-result" aria-live="polite">{searching ? '检索中…' : resultLabel}</span>
+        <div class="pt-view" role="group" aria-label="视图切换">
+          <button
+            type="button"
+            class="pt-view__btn"
             aria-pressed={viewMode === 'grid'}
             onclick={() => (viewMode = 'grid')}
           >
-            <Icon name="grid" size={15} />
+            <Icon name="grid" size={14} />
             <span>网格</span>
           </button>
           <button
             type="button"
-            class="wb-viewtoggle__btn"
+            class="pt-view__btn"
             aria-pressed={viewMode === 'list'}
             onclick={() => (viewMode = 'list')}
           >
-            <Icon name="menu" size={15} />
+            <Icon name="menu" size={14} />
             <span>列表</span>
           </button>
         </div>
-      </section>
+      </div>
+    </section>
 
-      {#if loading}
-        <ul class="wb-skeleton" aria-hidden="true">
-          {#each Array(6) as _, index (index)}
-            <li class="wb-skeleton-card">
-              <Skeleton width="36px" height="36px" radius="var(--radius-sm)" />
-              <div class="wb-skeleton-card__lines">
-                <Skeleton width="60%" height="0.85rem" />
-                <Skeleton width="40%" height="0.7rem" />
-              </div>
-            </li>
-          {/each}
-        </ul>
-      {:else if loadError}
+    {#if loading}
+      <ul class="pt-skeleton" aria-hidden="true">
+        {#each Array(8) as _, index (index)}
+          <li class="pt-skeleton-card">
+            <Skeleton width="64px" height="64px" radius="var(--radius-md)" />
+            <div class="pt-skeleton-card__lines">
+              <Skeleton width="58%" height="0.85rem" />
+              <Skeleton width="42%" height="0.7rem" />
+              <Skeleton width="76%" height="0.68rem" />
+            </div>
+          </li>
+        {/each}
+      </ul>
+    {:else if loadError}
+      <EmptyState icon="alert" title="门户数据加载失败" description={loadError}>
+        {#snippet action()}
+          <button type="button" class="os-btn os-btn--primary" onclick={() => void load()}>
+            <Icon name="refresh" size={16} />
+            重新加载
+          </button>
+        {/snippet}
+      </EmptyState>
+    {:else if filteredSites.length === 0}
+      {#if searchResults}
         <EmptyState
-          icon="alert"
-          title="门户数据加载失败"
-          description={loadError}
+          icon="search"
+          title="没有匹配的站点"
+          description={`没有找到包含“${keyword.trim()}”的站点，换个关键词试试。`}
         >
           {#snippet action()}
-            <button type="button" class="os-btn os-btn--primary" onclick={() => void load()}>
-              <Icon name="refresh" size={16} />
-              重新加载
+            <button type="button" class="os-btn os-btn--secondary" onclick={clearSearch}>
+              清空搜索
             </button>
           {/snippet}
         </EmptyState>
-      {:else if filteredSites.length === 0}
-        {#if searchResults}
-          <EmptyState
-            icon="search"
-            title="没有匹配的站点"
-            description={`没有找到包含“${keyword.trim()}”的站点，换个关键词试试。`}
-          >
-            {#snippet action()}
-              <button type="button" class="os-btn os-btn--secondary" onclick={clearSearch}>
-                清空搜索
-              </button>
-            {/snippet}
-          </EmptyState>
-        {:else if activeFilter === 'pinned'}
-          <EmptyState
-            icon="star"
-            title="还没有常用站点"
-            description="在后台把常访问的站点标记为置顶，它们会出现在这里。"
-          />
-        {:else}
-          <EmptyState
-            icon="inbox"
-            title="这个分类还没有站点"
-            description="去后台添加第一个站点，或者切换到其他分类看看。"
-          >
-            {#snippet action()}
-              <button
-                type="button"
-                class="os-btn os-btn--primary"
-                onclick={() => navigate('/admin')}
-              >
-                <Icon name="plus" size={16} />
-                去后台添加
-              </button>
-            {/snippet}
-          </EmptyState>
-        {/if}
+      {:else if activeFilter === 'pinned'}
+        <EmptyState
+          icon="star"
+          title="还没有常用站点"
+          description="在后台把常访问的站点标记为置顶，它们会出现在这里。"
+        />
       {:else}
-        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <ul
-          class={viewMode === 'list' ? 'site-grid site-grid--list' : 'site-grid'}
-          bind:this={gridEl}
-          onkeydown={handleGridKey}
+        <EmptyState
+          icon="inbox"
+          title="这个分类还没有站点"
+          description="去后台添加第一个站点，或者切换到其他分类看看。"
         >
-          {#each filteredSites as site (site.id)}
-            <li>
-              <a
-                class="site-card"
-                href={sitePath(site)}
-                target="_blank"
-                rel="noopener noreferrer"
-                onclick={(event) => {
-                  event.preventDefault();
-                  openSite(site);
-                }}
-              >
-                <span class="site-card__top">
-                  <span class="site-card__icon">
-                    {#if site.icon_url}
-                      <img src={site.icon_url} alt="" width="26" height="26" loading="lazy" />
-                    {:else}
-                      <span class="site-card__letter" aria-hidden="true">{initialOf(site.title)}</span>
-                    {/if}
-                  </span>
-                  <span class="site-card__identity">
-                    <span class="site-card__title" title={site.title}>{site.title}</span>
-                    <span class="site-card__address" title={site.url}>{siteAddress(site)}</span>
-                  </span>
-                  {#if site.is_pinned}
-                    <span class="site-card__pin" title="常用站点">
-                      <Icon name="star" size={13} label="常用站点" />
-                    </span>
+          {#snippet action()}
+            <button type="button" class="os-btn os-btn--primary" onclick={() => navigate('/admin')}>
+              <Icon name="plus" size={16} />
+              去后台添加
+            </button>
+          {/snippet}
+        </EmptyState>
+      {/if}
+    {:else}
+      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+      <ul
+        class={viewMode === 'list' ? 'pt-grid pt-grid--list' : 'pt-grid'}
+        bind:this={gridEl}
+        onkeydown={handleGridKey}
+      >
+        {#each filteredSites as site (site.id)}
+          <li>
+            <a
+              class="pt-card"
+              href={sitePath(site)}
+              target="_blank"
+              rel="noopener noreferrer"
+              onclick={(event) => {
+                event.preventDefault();
+                openSite(site);
+              }}
+            >
+              <span class="pt-card__top">
+                <span class="pt-card__icon">
+                  {#if site.icon_url}
+                    <img src={site.icon_url} alt="" width="52" height="52" loading="lazy" />
+                  {:else}
+                    <span class="pt-card__letter" aria-hidden="true">{initialOf(site.title)}</span>
                   {/if}
                 </span>
-
-                {#if site.description && site.description.trim()}
-                  <span class="site-card__desc" title={site.description}>
-                    {site.description}
+                <span class="pt-card__identity">
+                  <span class="pt-card__title" title={site.title}>{site.title}</span>
+                  <span class="pt-card__address" title={site.url}>{siteAddress(site)}</span>
+                </span>
+                {#if site.is_pinned}
+                  <span class="pt-card__pin" title="常用站点">
+                    <Icon name="star" size={13} label="常用站点" />
                   </span>
                 {/if}
+              </span>
 
-                <span class="site-card__meta">
-                  <span class="site-card__category">
-                    {categoryName(site.category_id ?? -1)}
-                  </span>
-                  <span class="site-card__clicks">{site.click_count} 次访问</span>
-                </span>
-                <Icon name="arrowRight" size={15} cssClass="site-card__arrow" />
-              </a>
-            </li>
-          {/each}
-        </ul>
-      {/if}
+              {#if site.description && site.description.trim()}
+                <span class="pt-card__desc" title={site.description}>{site.description}</span>
+              {/if}
 
-      <!-- 主内容区底部状态栏 -->
-      <div class="wb-statusbar">
-        <span class="wb-statusbar__dot" aria-hidden="true"></span>
-        <span class="wb-statusbar__name">{settings?.site_name || 'OneSite'}</span>
-        <span class="wb-statusbar__sep" aria-hidden="true">·</span>
-        <span class="wb-statusbar__meta">
-          {#if payload}数据更新于 {formatTime(payload.generated_at)}{:else}数据加载中{/if}
-        </span>
+              <span class="pt-card__meta">
+                <span class="pt-card__category">{categoryName(site.category_id ?? -1)}</span>
+                <span class="pt-card__clicks">{formatCount(site.click_count)} 次访问</span>
+              </span>
+              <Icon name="arrowRight" size={15} cssClass="pt-card__go" />
+            </a>
+          </li>
+        {/each}
+      </ul>
+    {/if}
+  </main>
+
+  <footer class="pt-footer">
+    <div class="pt-footer__inner">
+      <p class="pt-footer__text">{settings?.footer || 'OneSite · 自托管站点导航'}</p>
+      <p class="pt-footer__meta">
+        {#if settings?.icp}
+          <span>{settings.icp}</span>
+          <span aria-hidden="true">·</span>
+        {/if}
+        {#if payload}
+          <span>数据更新于 {formatTime(payload.generated_at)}</span>
+          <span aria-hidden="true">·</span>
+        {/if}
         <a
-          class="wb-statusbar__link"
           href="/admin"
           onclick={(event) => {
             event.preventDefault();
             navigate('/admin');
           }}>管理后台</a
         >
-      </div>
-    </main>
-
-    <footer class="footer">
-      <div class="footer__inner">
-        <p class="footer__text">
-          {settings?.footer || 'OneSite · 自托管站点导航'}
-        </p>
-        <p class="footer__meta">
-          {#if settings?.icp}
-            <span class="footer__icp">{settings.icp}</span>
-            <span aria-hidden="true">·</span>
-          {/if}
-          {#if payload}
-            <span>数据更新于 {formatTime(payload.generated_at)}</span>
-            <span aria-hidden="true">·</span>
-          {/if}
-          <a
-            href="/admin"
-            onclick={(event) => {
-              event.preventDefault();
-              navigate('/admin');
-            }}>管理后台</a
-          >
-        </p>
-      </div>
-    </footer>
-  </div>
+      </p>
+    </div>
+  </footer>
 </div>
 
 <style>
   /* ======================================================================
-     工作台外壳：平实表面 + 1px 边框 + 小圆角 + 紧凑行高
-     颜色全部取自 tokens.css，明暗主题自动适配
+     门户启动台：品牌顶栏 + 欢迎 Hero + 大搜索 + 分类胶囊 + 站点卡片
+     视觉取自“安静工作台”：青绿强调色、细边框、克制的光感
      ====================================================================== */
 
-  /* ---------- 顶部命令栏 ---------- */
-  .wb-topbar {
+  .portal {
+    min-height: 100dvh;
+    display: flex;
+    flex-direction: column;
+    background: var(--bg);
+  }
+
+  /* ---------- 顶栏 ---------- */
+  .pt-topbar {
     position: sticky;
     top: 0;
     z-index: var(--z-sticky);
-    height: var(--topbar-h);
-    background: var(--surface);
-    border-bottom: 1px solid var(--border);
+    background: var(--surface-glass);
+    border-bottom: 1px solid color-mix(in srgb, var(--border) 72%, transparent);
+    backdrop-filter: blur(18px) saturate(1.2);
+    -webkit-backdrop-filter: blur(18px) saturate(1.2);
   }
 
-  .wb-topbar__inner {
-    display: grid;
-    grid-template-columns: minmax(120px, auto) minmax(0, 1fr) auto;
+  .pt-topbar__inner {
+    display: flex;
     align-items: center;
     gap: var(--space-4);
-    height: 100%;
-    padding-inline: var(--space-5);
+    height: var(--topbar-h);
+    max-width: var(--container-max);
+    margin-inline: auto;
+    padding-inline: var(--space-6);
   }
 
-  .wb-crumbs {
+  .pt-brand {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
-    min-width: 0;
-    font-size: var(--text-sm);
-    white-space: nowrap;
-  }
-
-  .wb-crumbs__root {
-    color: var(--text-muted);
-  }
-
-  .wb-crumbs__sep {
-    color: var(--border-strong);
-  }
-
-  .wb-crumbs__current {
+    gap: var(--space-3);
     min-width: 0;
     color: var(--text);
-    font-weight: var(--weight-medium);
+  }
+
+  .pt-brand:hover {
+    color: var(--text);
+  }
+
+  .pt-brand__mark {
+    display: grid;
+    place-items: center;
+    width: 34px;
+    height: 34px;
+    border-radius: var(--radius-md);
+    background: var(--accent-gradient);
+    color: var(--accent-contrast);
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-bold);
+    letter-spacing: var(--tracking-wide);
+    box-shadow: var(--shadow-accent);
+  }
+
+  .pt-brand__text {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    line-height: 1.2;
+  }
+
+  .pt-brand__name {
+    font-size: var(--text-sm);
+    font-weight: var(--weight-semibold);
+    white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .wb-search {
-    position: relative;
+  .pt-brand__sub {
+    font-size: 10px;
+    color: var(--text-muted);
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+
+  .pt-topbar__actions {
     display: flex;
     align-items: center;
     gap: var(--space-2);
-    height: 34px;
-    width: 100%;
-    max-width: 480px;
-    justify-self: center;
-    padding: 0 var(--space-3);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
+    margin-left: auto;
+  }
+
+  .pt-iconbtn {
+    display: grid;
+    place-items: center;
+    width: 36px;
+    height: 36px;
     border-radius: var(--radius-md);
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text-secondary);
     transition:
+      color var(--duration-fast) var(--ease-out),
       border-color var(--duration-fast) var(--ease-out),
-      box-shadow var(--duration-fast) var(--ease-out),
       background-color var(--duration-fast) var(--ease-out);
   }
 
-  .wb-search:hover {
+  .pt-iconbtn:hover {
+    color: var(--text);
     border-color: var(--border-strong);
+    background: var(--surface-hover);
   }
 
-  .wb-search:focus-within {
-    border-color: var(--accent-500);
-    background: var(--surface);
-    box-shadow: var(--focus-ring);
+  .pt-admin {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    height: 36px;
+    padding: 0 var(--space-4);
+    border-radius: var(--radius-md);
+    background: var(--accent-600);
+    color: var(--accent-contrast);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    box-shadow: var(--shadow-sm);
+    transition:
+      background-color var(--duration-fast) var(--ease-out),
+      box-shadow var(--duration-fast) var(--ease-out);
   }
 
-  :global(.wb-search__icon) {
-    color: var(--text-muted);
+  .pt-admin:hover {
+    background: var(--accent-700);
+    color: var(--accent-contrast);
+    box-shadow: var(--shadow-accent);
   }
 
-  .wb-search__input {
+  /* ---------- 主内容 ---------- */
+  .pt-main {
     flex: 1;
-    min-width: 0;
-    border: none;
-    background: transparent;
-    outline: none;
-    font-size: var(--text-sm);
+    width: 100%;
+    max-width: var(--container-max);
+    margin-inline: auto;
+    padding: var(--space-3) var(--space-6) var(--space-10);
+  }
+
+  /* ---------- 欢迎 Hero ---------- */
+  .pt-hero {
+    position: relative;
+    overflow: hidden;
+    margin-top: var(--space-2);
+    border: 1px solid color-mix(in srgb, var(--accent-500) 12%, var(--border));
+    border-radius: var(--radius-2xl);
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--accent-500) 5%, var(--surface)), var(--surface) 62%);
+    box-shadow: var(--shadow-sm);
+  }
+
+  .pt-hero__glow {
+    position: absolute;
+    inset: -45% -10% auto;
+    height: 150%;
+    background: var(--hero-glow);
+    pointer-events: none;
+  }
+
+  .pt-hero::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: var(--dot-grid);
+    background-size: 22px 22px;
+    opacity: 0.55;
+    -webkit-mask-image: radial-gradient(ellipse 70% 80% at 50% 0%, #000 10%, transparent 72%);
+    mask-image: radial-gradient(ellipse 70% 80% at 50% 0%, #000 10%, transparent 72%);
+    pointer-events: none;
+  }
+
+  .pt-hero__inner {
+    position: relative;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: clamp(36px, 5vw, 56px) clamp(20px, 5vw, 64px) clamp(28px, 3.5vw, 40px);
+    text-align: center;
+  }
+
+  .pt-hero__eyebrow {
+    display: inline-flex;
+    align-items: center;
+    gap: var(--space-2);
+    padding: 5px 12px;
+    border: 1px solid var(--accent-line);
+    border-radius: var(--radius-pill);
+    background: var(--accent-soft);
+    color: var(--accent-text);
+    font-size: var(--text-2xs);
+    font-weight: var(--weight-semibold);
+    letter-spacing: var(--tracking-wide);
+  }
+
+  .pt-hero__dot {
+    width: 6px;
+    height: 6px;
+    border-radius: var(--radius-circle);
+    background: var(--accent-500);
+    box-shadow: 0 0 0 3px var(--accent-wash);
+  }
+
+  .pt-hero__title {
+    margin-top: var(--space-4);
+    font-size: clamp(1.75rem, 3.6vw, 2.75rem);
+    font-weight: var(--weight-bold);
+    letter-spacing: -0.03em;
+    line-height: var(--leading-tight);
     color: var(--text);
   }
 
-  .wb-search__input::-webkit-search-cancel-button {
-    display: none;
+  .pt-hero__accent {
+    background: linear-gradient(
+      110deg,
+      var(--accent-aurora-2),
+      var(--accent-500) 52%,
+      var(--accent-aurora-1)
+    );
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
   }
 
-  .wb-search__input::placeholder {
+  .pt-hero__desc {
+    max-width: 54ch;
+    margin-top: var(--space-3);
+    color: var(--text-secondary);
+    font-size: var(--text-base);
+    line-height: var(--leading-relaxed);
+  }
+
+  /* 大搜索 */
+  .pt-search {
+    display: flex;
+    align-items: center;
+    gap: var(--space-3);
+    width: min(620px, 100%);
+    height: 54px;
+    margin-top: var(--space-7);
+    padding: 0 var(--space-4);
+    background: var(--surface);
+    border: 1px solid color-mix(in srgb, var(--border) 70%, var(--border-strong));
+    border-radius: var(--radius-xl);
+    box-shadow: var(--shadow-md);
+    transition:
+      border-color var(--duration-fast) var(--ease-out),
+      box-shadow var(--duration-fast) var(--ease-out);
+  }
+
+  .pt-search:hover {
+    border-color: var(--border-strong);
+  }
+
+  .pt-search:focus-within {
+    border-color: var(--accent-500);
+    box-shadow: var(--focus-ring), var(--shadow-lg);
+  }
+
+  :global(.pt-search__icon) {
     color: var(--text-muted);
   }
 
-  .wb-search__keys {
+  .pt-search__input {
+    flex: 1;
+    min-width: 0;
+    height: 100%;
+    border: none;
+    background: transparent;
+    outline: none;
+    font-size: var(--text-base);
+    color: var(--text);
+  }
+
+  .pt-search__input::-webkit-search-cancel-button {
+    display: none;
+  }
+
+  .pt-search__input::placeholder {
+    color: var(--text-muted);
+  }
+
+  .pt-search__keys {
     display: inline-flex;
     align-items: center;
-    gap: 2px;
+    gap: 3px;
     flex: none;
   }
 
-  .wb-search__keys kbd {
-    min-width: 20px;
-    height: 19px;
-    padding: 0 5px;
+  .pt-search__keys kbd {
+    min-width: 22px;
+    height: 21px;
+    padding: 0 6px;
     display: inline-grid;
     place-items: center;
     font-family: var(--font-mono);
     font-size: var(--text-2xs);
     color: var(--text-muted);
-    background: var(--surface);
+    background: var(--surface-2);
     border: 1px solid var(--border);
     border-bottom-width: 2px;
     border-radius: var(--radius-xs);
   }
 
-  .wb-search__clear {
+  .pt-search__clear {
     display: grid;
     place-items: center;
-    width: 22px;
-    height: 22px;
+    width: 26px;
+    height: 26px;
     flex: none;
     border-radius: var(--radius-sm);
     color: var(--text-muted);
-    background: var(--surface);
+    background: var(--surface-2);
   }
 
-  .wb-search__clear:hover {
+  .pt-search__clear:hover {
     color: var(--text);
     background: var(--surface-3);
   }
 
-  .wb-topbar__actions {
+  /* 概览指标 */
+  .pt-stats {
     display: flex;
-    align-items: center;
-    gap: var(--space-2);
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 2px;
+    margin-top: var(--space-6);
+    padding: 6px;
+    background: var(--surface-glass);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-xs);
+    backdrop-filter: blur(10px);
   }
 
-  /* ---------- 外壳：左导航 + 右内容 ---------- */
-  .wb-shell {
-    display: grid;
-    grid-template-columns: var(--sidebar-w) minmax(0, 1fr);
-    align-items: start;
-    min-height: calc(100dvh - var(--topbar-h));
-  }
-
-  .wb-sidebar {
-    position: sticky;
-    top: var(--topbar-h);
-    align-self: start;
+  .pt-stat {
     display: flex;
     flex-direction: column;
-    justify-content: space-between;
-    height: calc(100dvh - var(--topbar-h));
-    background: var(--surface);
-    border-right: 1px solid var(--border);
-    overflow: hidden;
-  }
-
-  .wb-sidebar__scroll {
-    flex: 1;
-    min-height: 0;
-    overflow-y: auto;
-    padding: var(--space-4) var(--space-3);
-  }
-
-  .wb-sidebar__foot {
-    flex: none;
-    padding: var(--space-3);
-    border-top: 1px solid var(--border);
-  }
-
-  .wb-brand {
-    display: flex;
     align-items: center;
-    gap: var(--space-3);
-    min-width: 0;
-    padding: var(--space-1) var(--space-2) var(--space-5);
-  }
-
-  .wb-brand__mark {
-    display: grid;
-    place-items: center;
-    flex: none;
-    width: 32px;
-    height: 32px;
-    border: 1px solid var(--accent-line);
+    gap: 2px;
+    min-width: 112px;
+    padding: 6px var(--space-5);
     border-radius: var(--radius-md);
-    background: var(--accent-soft);
-    color: var(--accent-text);
-    font-size: var(--text-xs);
+  }
+
+  .pt-stat + .pt-stat {
+    border-left: 1px solid var(--divider);
+  }
+
+  .pt-stat dt {
+    font-size: var(--text-2xs);
+    color: var(--text-muted);
+    letter-spacing: var(--tracking-wide);
+  }
+
+  .pt-stat dd {
+    margin: 0;
+    font-size: var(--text-xl);
     font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-wide);
-  }
-
-  .wb-brand__text {
-    display: flex;
-    flex-direction: column;
-    min-width: 0;
-    line-height: 1.3;
-  }
-
-  .wb-brand__name {
-    font-size: var(--text-sm);
-    font-weight: var(--weight-semibold);
+    line-height: 1.15;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: var(--tracking-tight);
     color: var(--text);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
-  .wb-brand__sub {
-    font-size: var(--text-2xs);
-    color: var(--text-muted);
-    letter-spacing: var(--tracking-wide);
-  }
-
-  /* ---------- 侧栏分组导航 ---------- */
-  .wb-nav {
-    margin-bottom: var(--space-5);
-  }
-
-  .wb-nav__label {
-    padding: 0 var(--space-2);
-    margin-bottom: var(--space-2);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-semibold);
-    color: var(--text-muted);
-    letter-spacing: var(--tracking-wide);
-    text-transform: uppercase;
-  }
-
-  .wb-nav__item {
-    position: relative;
+  /* ---------- 筛选栏 ---------- */
+  .pt-toolbar {
     display: flex;
     align-items: center;
-    gap: var(--space-3);
-    width: 100%;
-    height: 34px;
-    padding: 0 var(--space-2);
-    border-radius: var(--radius-sm);
+    gap: var(--space-4);
+    flex-wrap: wrap;
+    margin: var(--space-5) 0 var(--space-4);
+  }
+
+  .pt-chips {
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    flex-wrap: wrap;
+    min-width: 0;
+  }
+
+  .pt-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 var(--space-3);
+    border: 1px solid transparent;
+    border-radius: var(--radius-pill);
     color: var(--text-secondary);
-    font-size: var(--text-sm);
-    text-align: left;
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
     transition:
       background-color var(--duration-fast) var(--ease-out),
+      border-color var(--duration-fast) var(--ease-out),
       color var(--duration-fast) var(--ease-out);
   }
 
-  .wb-nav__item:hover {
+  .pt-chip:hover {
     background: var(--surface-2);
     color: var(--text);
   }
 
-  .wb-nav__item[aria-pressed='true'] {
+  .pt-chip[aria-pressed='true'] {
     background: var(--accent-soft);
+    border-color: var(--accent-line);
     color: var(--accent-text);
-    font-weight: var(--weight-medium);
+    font-weight: var(--weight-semibold);
   }
 
-  .wb-nav__item[aria-pressed='true']::before {
-    content: '';
-    position: absolute;
-    left: 0;
-    top: 7px;
-    bottom: 7px;
-    width: 2px;
+  .pt-chip__count {
+    display: inline-grid;
+    place-items: center;
+    min-width: 18px;
+    height: 18px;
+    padding: 0 5px;
     border-radius: var(--radius-pill);
-    background: var(--accent-500);
-  }
-
-  .wb-nav__text {
-    flex: 1;
-    min-width: 0;
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
-  }
-
-  .wb-nav__count {
-    flex: none;
-    min-width: 22px;
-    padding: 0 var(--space-2);
-    text-align: center;
-    font-size: var(--text-2xs);
-    font-variant-numeric: tabular-nums;
+    background: color-mix(in srgb, var(--text) 7%, transparent);
     color: var(--text-muted);
-    background: var(--surface-2);
-    border-radius: var(--radius-pill);
+    font-size: 10.5px;
+    font-variant-numeric: tabular-nums;
   }
 
-  .wb-nav__item[aria-pressed='true'] .wb-nav__count {
-    color: var(--accent-text);
+  .pt-chip[aria-pressed='true'] .pt-chip__count {
     background: var(--accent-wash);
-  }
-
-  /* ---------- 侧栏概览面板 ---------- */
-  .wb-overview {
-    margin-bottom: var(--space-2);
-  }
-
-  .wb-overview__list {
-    display: flex;
-    flex-direction: column;
-    gap: var(--space-1);
-    padding: var(--space-3);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-  }
-
-  .wb-overview__row {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: var(--space-2);
-    font-size: var(--text-xs);
-  }
-
-  .wb-overview__row dt {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    color: var(--text-muted);
-  }
-
-  .wb-overview__row dd {
-    margin: 0;
-    color: var(--text);
-    font-weight: var(--weight-semibold);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .wb-sidebar__admin {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    height: 32px;
-    padding: 0 var(--space-2);
-    border-radius: var(--radius-sm);
-    color: var(--text-secondary);
-    font-size: var(--text-sm);
-  }
-
-  .wb-sidebar__admin:hover {
-    background: var(--surface-2);
     color: var(--accent-text);
   }
 
-  .wb-sidebar__admin span {
-    flex: 1;
-  }
-
-  /* ---------- 主内容区 ---------- */
-  .wb-body {
+  .pt-toolbar__meta {
     display: flex;
-    flex-direction: column;
-    min-width: 0;
-    min-height: calc(100dvh - var(--topbar-h));
+    align-items: center;
+    gap: var(--space-3);
+    margin-left: auto;
   }
 
-  .wb-main {
-    flex: 1;
-    min-width: 0;
-    width: 100%;
-    max-width: var(--container-max);
-    margin-inline: auto;
-    padding: var(--space-6) var(--space-6) var(--space-4);
-  }
-
-  .wb-pagehead {
-    display: flex;
-    align-items: flex-end;
-    justify-content: space-between;
-    gap: var(--space-4);
-    margin-bottom: var(--space-5);
-    padding-bottom: var(--space-4);
-    border-bottom: 1px solid var(--border);
-  }
-
-  .wb-pagehead__text {
-    min-width: 0;
-  }
-
-  .wb-pagehead__title {
-    font-size: var(--text-xl);
-    font-weight: var(--weight-semibold);
-    letter-spacing: var(--tracking-tight);
-  }
-
-  .wb-pagehead__count {
-    margin-top: var(--space-1);
+  .pt-result {
     font-size: var(--text-xs);
     color: var(--text-muted);
     font-variant-numeric: tabular-nums;
+    white-space: nowrap;
   }
 
-  .wb-viewtoggle {
+  .pt-view {
     display: inline-flex;
-    flex: none;
     gap: 2px;
-    padding: 2px;
+    padding: 3px;
     background: var(--surface-2);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
   }
 
-  .wb-viewtoggle__btn {
+  .pt-view__btn {
     display: inline-flex;
     align-items: center;
-    gap: var(--space-2);
+    gap: 6px;
     height: 28px;
-    padding: 0 var(--space-3);
+    padding: 0 10px;
     border-radius: var(--radius-sm);
     color: var(--text-muted);
     font-size: var(--text-xs);
@@ -1066,152 +1046,186 @@
       box-shadow var(--duration-fast) var(--ease-out);
   }
 
-  .wb-viewtoggle__btn:hover {
+  .pt-view__btn:hover {
     color: var(--text);
   }
 
-  .wb-viewtoggle__btn[aria-pressed='true'] {
+  .pt-view__btn[aria-pressed='true'] {
     background: var(--surface);
     color: var(--text);
     box-shadow: var(--shadow-xs);
   }
 
   /* ---------- 加载骨架 ---------- */
-  .wb-skeleton {
+  .pt-skeleton {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(224px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
     gap: var(--space-3);
   }
 
-  .wb-skeleton-card {
+  .pt-skeleton-card {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     gap: var(--space-3);
-    min-height: 68px;
-    padding: var(--space-3);
+    min-height: 104px;
+    padding: var(--space-4);
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
   }
 
-  .wb-skeleton-card__lines {
+  .pt-skeleton-card__lines {
     display: flex;
     flex: 1;
     min-width: 0;
     flex-direction: column;
     gap: var(--space-2);
+    padding-top: 2px;
   }
 
-  /* ---------- 站点卡片（网格视图：紧凑卡片） ---------- */
-  .site-grid {
+  /* ---------- 站点卡片（网格） ---------- */
+  .pt-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(224px, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
     gap: var(--space-3);
   }
 
-  .site-grid > li {
+  .pt-grid > li {
     display: flex;
-    flex-direction: column;
     min-width: 0;
   }
 
-  .site-card {
+  .pt-card {
     position: relative;
     display: flex;
     flex-direction: column;
     gap: var(--space-2);
+    width: 100%;
     height: 100%;
-    padding: var(--space-3);
+    padding: var(--space-4);
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     color: var(--text);
     transition:
-      border-color var(--duration-fast) var(--ease-out),
-      background-color var(--duration-fast) var(--ease-out),
-      box-shadow var(--duration-fast) var(--ease-out);
+      transform var(--duration-base) var(--ease-out),
+      border-color var(--duration-base) var(--ease-out),
+      box-shadow var(--duration-base) var(--ease-out),
+      background-color var(--duration-base) var(--ease-out);
   }
 
-  .site-card:hover {
-    border-color: var(--border-strong);
-    background: var(--surface-hover);
-    box-shadow: var(--shadow-sm);
+  .pt-card::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: linear-gradient(
+      135deg,
+      color-mix(in srgb, var(--accent-500) 7%, transparent),
+      transparent 46%
+    );
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity var(--duration-base) var(--ease-out);
   }
 
-  .site-card:focus-visible {
+  .pt-card:hover {
+    transform: translateY(-3px);
+    border-color: var(--accent-line);
+    box-shadow: var(--shadow-md);
+  }
+
+  .pt-card:hover::before {
+    opacity: 1;
+  }
+
+  .pt-card:focus-visible {
     outline: 2px solid var(--accent-500);
     outline-offset: 2px;
   }
 
-  .site-card__top {
+  .pt-card__top {
+    position: relative;
+    z-index: 1;
     display: grid;
-    grid-template-columns: 36px minmax(0, 1fr) auto;
+    grid-template-columns: 64px minmax(0, 1fr) auto;
     align-items: center;
     gap: var(--space-3);
     min-width: 0;
   }
 
-  .site-card__icon {
+  .pt-card__icon {
     display: grid;
     place-items: center;
-    width: 36px;
-    height: 36px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-sm);
-    background: var(--surface-2);
+    width: 64px;
+    height: 64px;
+    border: 1px solid color-mix(in srgb, var(--accent-500) 16%, var(--border));
+    border-radius: var(--radius-md);
+    background: linear-gradient(
+      160deg,
+      color-mix(in srgb, var(--accent-500) 11%, var(--surface)),
+      var(--surface-2)
+    );
+    color: var(--accent-text);
     overflow: hidden;
   }
 
-  .site-card__icon img {
-    width: 24px;
-    height: 24px;
+  .pt-card__icon img {
+    width: 52px;
+    height: 52px;
     object-fit: contain;
   }
 
-  .site-card__letter {
-    font-size: var(--text-sm);
+  .pt-card__letter {
+    font-size: var(--text-xl);
     font-weight: var(--weight-bold);
-    color: var(--accent-text);
   }
 
-  .site-card__identity {
+  .pt-card__identity {
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 3px;
     min-width: 0;
   }
 
-  .site-card__title {
+  .pt-card__title {
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+    overflow: hidden;
+    white-space: normal;
+    overflow-wrap: anywhere;
     font-size: var(--text-sm);
     font-weight: var(--weight-semibold);
     line-height: var(--leading-snug);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
   }
 
-  .site-card__address {
+  .pt-card__address {
     font-family: var(--font-mono);
-    font-size: var(--text-2xs);
+    font-size: 10.5px;
     color: var(--text-muted);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .site-card__pin {
+  .pt-card__pin {
     display: grid;
     place-items: center;
-    width: 20px;
-    height: 20px;
+    width: 24px;
+    height: 24px;
     border-radius: var(--radius-sm);
     color: var(--warning-600);
     background: var(--warning-soft);
   }
 
-  .site-card__desc {
+  .pt-card__desc {
+    position: relative;
+    z-index: 1;
+    padding-right: var(--space-5);
     font-size: var(--text-xs);
-    line-height: 1.45;
+    line-height: 1.55;
     color: var(--text-secondary);
     display: -webkit-box;
     -webkit-line-clamp: 2;
@@ -1220,7 +1234,9 @@
     overflow: hidden;
   }
 
-  .site-card__meta {
+  .pt-card__meta {
+    position: relative;
+    z-index: 1;
     display: flex;
     align-items: center;
     gap: var(--space-2);
@@ -1233,193 +1249,141 @@
     white-space: nowrap;
   }
 
-  .site-card__category {
-    padding: 1px var(--space-2);
-    border-radius: var(--radius-sm);
+  .pt-card__category {
+    padding: 2px var(--space-2);
+    border-radius: var(--radius-pill);
     background: var(--surface-2);
     color: var(--text-secondary);
     overflow: hidden;
     text-overflow: ellipsis;
   }
 
-  .site-card__clicks {
+  .pt-card__clicks {
     margin-left: auto;
     font-variant-numeric: tabular-nums;
   }
 
-  :global(.site-card__arrow) {
+  :global(.pt-card__go) {
     position: absolute;
     right: var(--space-3);
     bottom: var(--space-3);
     color: var(--text-muted);
-    opacity: 0.5;
+    opacity: 0.4;
     transition:
       opacity var(--duration-fast) var(--ease-out),
-      color var(--duration-fast) var(--ease-out);
+      color var(--duration-fast) var(--ease-out),
+      transform var(--duration-fast) var(--ease-out);
   }
 
-  .site-card:hover :global(.site-card__arrow),
-  .site-card:focus-visible :global(.site-card__arrow) {
+  .pt-card:hover :global(.pt-card__go),
+  .pt-card:focus-visible :global(.pt-card__go) {
     opacity: 1;
     color: var(--accent-500);
+    transform: translateX(2px);
   }
 
-  /* ---------- 站点列表（列表视图：表格行式布局） ---------- */
-  .site-grid--list {
+  /* ---------- 列表视图 ---------- */
+  .pt-grid--list {
     display: flex;
     flex-direction: column;
     gap: 0;
     background: var(--surface);
     border: 1px solid var(--border);
-    border-radius: var(--radius-md);
+    border-radius: var(--radius-lg);
     box-shadow: var(--shadow-xs);
     overflow: hidden;
   }
 
-  .site-grid--list > li + li {
+  .pt-grid--list > li + li {
     border-top: 1px solid var(--divider);
   }
 
-  .site-grid--list .site-card {
+  .pt-grid--list .pt-card {
     display: grid;
-    grid-template-columns: 32px minmax(0, 1fr) 130px 84px 22px 18px;
+    grid-template-columns: 52px minmax(0, 1fr) 24px 118px 86px 18px;
     align-items: center;
     gap: var(--space-3);
-    min-height: 52px;
+    min-height: 58px;
     height: auto;
-    padding: var(--space-2) var(--space-3);
+    padding: var(--space-2) var(--space-4);
     border: none;
     border-radius: 0;
     background: transparent;
     box-shadow: none;
   }
 
-  .site-grid--list .site-card:hover {
-    border: none;
+  .pt-grid--list .pt-card::before {
+    display: none;
+  }
+
+  .pt-grid--list .pt-card:hover {
+    transform: none;
     background: var(--surface-2);
-    box-shadow: none;
   }
 
-  .site-grid--list .site-card:focus-visible {
-    outline: 2px solid var(--accent-500);
-    outline-offset: -2px;
-  }
-
-  /* 让顶层分组不生成盒子，子元素直接成为行内网格项 */
-  .site-grid--list .site-card__top,
-  .site-grid--list .site-card__meta {
+  /* 让分组不生成盒子，子元素直接作为网格项 */
+  .pt-grid--list .pt-card__top,
+  .pt-grid--list .pt-card__meta {
     display: contents;
   }
 
-  .site-grid--list .site-card__meta {
-    margin: 0;
-    padding: 0;
-    border: 0;
-    font-size: var(--text-xs);
-  }
-
-  .site-grid--list .site-card__icon {
+  .pt-grid--list .pt-card__icon {
     grid-column: 1;
-    width: 32px;
-    height: 32px;
+    width: 48px;
+    height: 48px;
   }
 
-  .site-grid--list .site-card__icon img {
-    width: 22px;
-    height: 22px;
+  .pt-grid--list .pt-card__icon img {
+    width: 36px;
+    height: 36px;
   }
 
-  .site-grid--list .site-card__identity {
+  .pt-grid--list .pt-card__identity {
     grid-column: 2;
   }
 
-  .site-grid--list .site-card__category {
+  .pt-grid--list .pt-card__pin {
     grid-column: 3;
+    justify-self: center;
+  }
+
+  .pt-grid--list .pt-card__desc {
+    display: none;
+  }
+
+  .pt-grid--list .pt-card__category {
+    grid-column: 4;
     justify-self: start;
     font-size: var(--text-xs);
   }
 
-  .site-grid--list .site-card__clicks {
-    grid-column: 4;
+  .pt-grid--list .pt-card__clicks {
+    grid-column: 5;
     justify-self: end;
     margin-left: 0;
     font-size: var(--text-xs);
   }
 
-  .site-grid--list .site-card__pin {
-    grid-column: 5;
-    justify-self: center;
-  }
-
-  .site-grid--list .site-card__desc {
-    display: none;
-  }
-
-  .site-grid--list :global(.site-card__arrow) {
+  .pt-grid--list :global(.pt-card__go) {
     grid-column: 6;
     position: static;
     justify-self: center;
-    opacity: 0.55;
-    transform: none;
+    opacity: 0.45;
   }
 
-  .site-grid--list .site-card:hover :global(.site-card__arrow) {
+  .pt-grid--list .pt-card:hover :global(.pt-card__go) {
     opacity: 1;
+    transform: none;
     color: var(--accent-500);
   }
 
-  /* ---------- 底部状态栏 ---------- */
-  .wb-statusbar {
-    display: flex;
-    align-items: center;
-    gap: var(--space-2);
-    margin-top: var(--space-5);
-    padding: var(--space-2) var(--space-3);
-    background: var(--surface-2);
-    border: 1px solid var(--border);
-    border-radius: var(--radius-md);
-    font-size: var(--text-xs);
-    color: var(--text-muted);
-  }
-
-  .wb-statusbar__dot {
-    flex: none;
-    width: 6px;
-    height: 6px;
-    border-radius: var(--radius-circle);
-    background: var(--success-500);
-  }
-
-  .wb-statusbar__name {
-    color: var(--text-secondary);
-    font-weight: var(--weight-medium);
-  }
-
-  .wb-statusbar__sep {
-    color: var(--border-strong);
-  }
-
-  .wb-statusbar__meta {
-    font-variant-numeric: tabular-nums;
-  }
-
-  .wb-statusbar__link {
-    margin-left: auto;
-    color: var(--text-secondary);
-  }
-
-  .wb-statusbar__link:hover {
-    color: var(--accent-text);
-  }
-
   /* ---------- 页脚 ---------- */
-  .footer {
+  .pt-footer {
     border-top: 1px solid var(--border);
-    padding: var(--space-3) var(--space-6);
     background: var(--surface);
   }
 
-  .footer__inner {
+  .pt-footer__inner {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
@@ -1428,183 +1392,155 @@
     width: 100%;
     max-width: var(--container-max);
     margin-inline: auto;
+    padding: var(--space-4) var(--space-6);
     font-size: var(--text-xs);
     color: var(--text-muted);
   }
 
-  .footer__meta {
+  .pt-footer__meta {
     display: inline-flex;
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
   }
 
-  .footer a {
+  .pt-footer a {
     color: var(--text-secondary);
   }
 
-  .footer a:hover {
+  .pt-footer a:hover {
     color: var(--accent-text);
   }
 
-  /* ---------- 响应式：<=960px 左导航变横向滚动条 ---------- */
+  /* ---------- 响应式 ---------- */
   @media (max-width: 960px) {
-    .wb-shell {
-      grid-template-columns: 1fr;
+    .pt-main {
+      padding: var(--space-2) var(--space-4) var(--space-8);
     }
 
-    .wb-sidebar {
-      position: static;
-      display: block;
-      height: auto;
-      border-right: none;
-      border-bottom: 1px solid var(--border);
-      overflow-x: auto;
-      overflow-y: hidden;
-      white-space: nowrap;
-      scrollbar-width: none;
-    }
-
-    .wb-sidebar::-webkit-scrollbar {
-      display: none;
-    }
-
-    .wb-sidebar__scroll {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      width: max-content;
-      min-width: 100%;
-      padding: var(--space-2) var(--space-4);
-      overflow: visible;
-    }
-
-    .wb-brand {
-      flex: none;
-      padding: 0 var(--space-4) 0 0;
-      margin-right: var(--space-1);
-      border-right: 1px solid var(--border);
-    }
-
-    .wb-brand__sub {
-      display: none;
-    }
-
-    .wb-nav {
-      display: flex;
-      align-items: center;
-      gap: var(--space-1);
-      flex: none;
-      margin: 0;
-    }
-
-    .wb-nav__label,
-    .wb-overview,
-    .wb-sidebar__foot {
-      display: none;
-    }
-
-    .wb-nav__item {
-      width: auto;
-      height: 30px;
-      flex: none;
-      padding: 0 var(--space-3);
-    }
-
-    .wb-nav__text {
-      flex: none;
-    }
-
-    .wb-nav__item[aria-pressed='true']::before {
-      display: none;
-    }
-
-    .wb-topbar__inner {
+    .pt-topbar__inner {
       padding-inline: var(--space-4);
     }
 
-    .wb-search {
-      max-width: none;
+    .pt-hero__inner {
+      padding: 36px var(--space-5) 30px;
     }
 
-    .wb-main {
-      padding: var(--space-5) var(--space-4) var(--space-4);
-    }
-
-    .footer {
-      padding-inline: var(--space-4);
-    }
-
-    .site-grid {
-      grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+    .pt-grid {
+      grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
     }
   }
 
-  /* ---------- 响应式：<=640px 单列 / 隐藏次要文字 / 快捷键 ---------- */
   @media (max-width: 640px) {
-    .wb-crumbs {
-      display: none;
-    }
-
-    .wb-topbar__inner {
-      grid-template-columns: minmax(0, 1fr) auto;
-      gap: var(--space-2);
+    .pt-topbar__inner {
       padding-inline: var(--space-3);
     }
 
-    .wb-search__keys {
+    .pt-brand__sub {
       display: none;
     }
 
-    .wb-topbar__actions .wb-admin-btn span {
+    .pt-admin span {
       display: none;
     }
 
-    .wb-topbar__actions .wb-admin-btn {
-      width: 32px;
+    .pt-admin {
+      width: 36px;
       padding: 0;
+      justify-content: center;
     }
 
-    .wb-main {
-      padding: var(--space-4) var(--space-3) var(--space-3);
+    .pt-main {
+      padding: var(--space-2) var(--space-3) var(--space-6);
     }
 
-    .wb-pagehead {
-      flex-direction: column;
+    .pt-hero {
+      border-radius: var(--radius-xl);
+    }
+
+    .pt-hero__inner {
+      padding: 30px var(--space-4) 24px;
+    }
+
+    .pt-hero__title {
+      font-size: 1.65rem;
+    }
+
+    .pt-hero__desc {
+      font-size: var(--text-sm);
+    }
+
+    .pt-search {
+      height: 48px;
+      margin-top: var(--space-5);
+      border-radius: var(--radius-lg);
+    }
+
+    .pt-search__keys {
+      display: none;
+    }
+
+    .pt-stats {
+      width: 100%;
+      margin-top: var(--space-5);
+    }
+
+    .pt-stat {
+      flex: 1;
+      min-width: 0;
+      padding: 6px var(--space-2);
+    }
+
+    .pt-stat dd {
+      font-size: var(--text-lg);
+    }
+
+    .pt-toolbar {
       align-items: flex-start;
       gap: var(--space-3);
     }
 
-    .wb-skeleton,
-    .site-grid {
+    .pt-chips {
+      flex-wrap: nowrap;
+      width: 100%;
+      overflow-x: auto;
+      padding-bottom: 2px;
+      scrollbar-width: none;
+    }
+
+    .pt-chips::-webkit-scrollbar {
+      display: none;
+    }
+
+    .pt-toolbar__meta {
+      width: 100%;
+      justify-content: space-between;
+      margin-left: 0;
+    }
+
+    .pt-grid,
+    .pt-skeleton {
       grid-template-columns: 1fr;
     }
 
-    .site-card__desc {
+    .pt-grid--list .pt-card {
+      grid-template-columns: 34px minmax(0, 1fr) 18px;
+    }
+
+    .pt-grid--list .pt-card__pin,
+    .pt-grid--list .pt-card__category,
+    .pt-grid--list .pt-card__clicks {
       display: none;
     }
 
-    .wb-brand__name {
-      max-width: 120px;
-    }
-
-    .site-grid--list .site-card {
-      grid-template-columns: 30px minmax(0, 1fr) 18px;
-    }
-
-    .site-grid--list .site-card__category,
-    .site-grid--list .site-card__clicks,
-    .site-grid--list .site-card__pin {
-      display: none;
-    }
-
-    .site-grid--list :global(.site-card__arrow) {
+    .pt-grid--list :global(.pt-card__go) {
       grid-column: 3;
     }
 
-    .footer__inner {
+    .pt-footer__inner {
       flex-direction: column;
       align-items: flex-start;
+      padding-inline: var(--space-4);
     }
   }
 </style>

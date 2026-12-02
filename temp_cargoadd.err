@@ -1,0 +1,10 @@
+    Updating `rsproxy-sparse` index
+      Adding pinyin v0.11.0 to dependencies
+             Features:
+             + compat
+             + heteronym
+             + plain
+             + with_tone
+             + with_tone_num
+             + with_tone_num_end
+warning: aborting add due to dry run

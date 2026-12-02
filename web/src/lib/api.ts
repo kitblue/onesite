@@ -15,6 +15,7 @@ import type {
   SearchPayload,
   SettingsPayload,
   Site,
+  SiteDeleteResult,
   StorageSummary,
   StorageTree,
   User
@@ -241,6 +242,22 @@ export interface IconUpload {
   size: number;
 }
 
+/** 站点图标候选：从站点托管目录里识别出的自带图标，index 用于预览与选用。 */
+export interface SiteIconCandidate {
+  index: number;
+  /** 来源说明，例如 manifest 里的路径或 favicon.ico。 */
+  label: string;
+  size: number;
+  /** 预览地址，直接当作 img 的 src 用（需登录态）。 */
+  url: string;
+}
+
+export interface SiteIconCandidates {
+  site_id: number;
+  count: number;
+  candidates: SiteIconCandidate[];
+}
+
 /** 分片上传会话：后端返回的分片大小与上限。 */
 export interface UploadTicket {
   upload_id: string;
@@ -437,8 +454,9 @@ export const api = {
     return send<Site>(`/api/sites/${id}`, 'PUT', input);
   },
 
-  deleteSite(id: number): Promise<unknown> {
-    return send<unknown>(`/api/sites/${id}`, 'DELETE');
+  /** 删除站点：返回站点记录与磁盘资源的清理结果（站点目录、归档 zip）。 */
+  deleteSite(id: number): Promise<SiteDeleteResult> {
+    return send<SiteDeleteResult>(`/api/sites/${id}`, 'DELETE');
   },
 
   /** 站点详情：返回单站点并附带技术指纹；refresh=true 时忽略后端缓存强制重扫。 */
@@ -448,6 +466,20 @@ export const api = {
 
   setSiteVisibility(id: number, visible: boolean): Promise<unknown> {
     return send<unknown>(`/api/sites/${id}/visibility`, 'POST', { visible });
+  },
+
+  /** 站点图标候选：从托管目录识别站点自带图标（manifest / <link rel=icon> / favicon 等）。 */
+  listSiteIconCandidates(id: number): Promise<SiteIconCandidates> {
+    return request<SiteIconCandidates>(`/api/sites/${id}/icon-candidates`);
+  },
+
+  /** 选用候选图标：后端复制进 icons/ 并返回可直接写入 icon_url 的地址。 */
+  applySiteIconCandidate(id: number, index: number): Promise<{ url: string; label: string }> {
+    return send<{ url: string; label: string }>(
+      `/api/sites/${id}/icon-candidates/${index}`,
+      'POST',
+      {}
+    );
   },
 
   reorderSites(ids: number[]): Promise<unknown> {

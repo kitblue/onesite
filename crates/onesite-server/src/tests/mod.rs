@@ -30,8 +30,14 @@ impl TempDir {
     fn new() -> Self {
         use std::sync::atomic::{AtomicU64, Ordering};
         static COUNTER: AtomicU64 = AtomicU64::new(0);
+        // 命名带上时间戳：残留目录（SQLite 句柄未释放时 Drop 删不掉）与复用 PID
+        // 撞名会让下一个用例拿到半初始化的旧库，迁移直接报错。
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|value| value.as_nanos())
+            .unwrap_or(0);
         let unique = format!(
-            "onesite-test-{}-{}",
+            "onesite-test-{}-{}-{stamp}",
             std::process::id(),
             COUNTER.fetch_add(1, Ordering::Relaxed)
         );

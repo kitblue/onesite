@@ -1,8 +1,8 @@
 /* ==========================================================================
    OneSite 3.0 设计令牌 (Design Tokens)
    - 明暗双主题：html[data-color-mode="light" | "dark"]
-   - 组件只消费变量；新增的派生色均由 --accent-500 与主题色实时计算，
-     后台自定义品牌色后无需改动组件即可整体生效。
+   - 视觉方向：安静工作台。前台启动台略带光感，后台以表面层次与细边框为主。
+   - 组件只消费变量；强调色由 --accent-500 实时派生，后台自定义品牌色后整体生效。
    ========================================================================== */
 
 :root {
@@ -38,6 +38,7 @@
   --tracking-tight: -0.02em;
   --tracking-normal: 0;
   --tracking-wide: 0.04em;
+  --tracking-caps: 0.08em;
 
   /* ---------- 间距（4px 基数） ---------- */
   --space-0: 0;
@@ -57,10 +58,11 @@
 
   /* ---------- 圆角 ---------- */
   --radius-xs: 4px;
-  --radius-sm: 6px;
-  --radius-md: 9px;
-  --radius-lg: 12px;
-  --radius-xl: 16px;
+  --radius-sm: 7px;
+  --radius-md: 10px;
+  --radius-lg: 14px;
+  --radius-xl: 20px;
+  --radius-2xl: 26px;
   --radius-pill: 999px;
   --radius-circle: 50%;
 
@@ -80,121 +82,123 @@
   --ease-spring: cubic-bezier(0.34, 1.4, 0.64, 1);
 
   /* ---------- 布局 ---------- */
-  --container-max: 1440px;
+  --container-max: 1360px;
   --container-pad: var(--space-6);
-  --topbar-h: 56px;
-  --sidebar-w: 232px;
+  --topbar-h: 60px;
+  --sidebar-w: 244px;
 
   /* ---------- 品牌强调色（可被后台设置覆盖 --accent-*） ---------- */
-  --accent-500: #4f6bed;
-  --accent-600: #3554d8;
-  --accent-700: #2741ae;
-  --accent-soft: rgba(79, 107, 237, 0.12);
+  --accent-500: #0f766e;
+  --accent-600: #0b5f59;
+  --accent-700: #084c47;
+  --accent-soft: rgba(15, 118, 110, 0.12);
   --accent-contrast: #ffffff;
-  --accent-ring: rgba(79, 107, 237, 0.38);
+  --accent-ring: rgba(15, 118, 110, 0.32);
 
   /* 派生色：随自定义主色变化，组件可以直接消费 */
-  --accent-tint: color-mix(in srgb, var(--accent-500) 7%, var(--surface));
+  --accent-tint: color-mix(in srgb, var(--accent-500) 6%, var(--surface));
   --accent-wash: color-mix(in srgb, var(--accent-500) 10%, transparent);
-  --accent-line: color-mix(in srgb, var(--accent-500) 32%, transparent);
-  --accent-glow: color-mix(in srgb, var(--accent-500) 24%, transparent);
+  --accent-line: color-mix(in srgb, var(--accent-500) 28%, transparent);
+  --accent-glow: color-mix(in srgb, var(--accent-500) 20%, transparent);
   --accent-gradient: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--accent-500) 92%, white),
-    var(--accent-600) 78%,
+    color-mix(in srgb, var(--accent-500) 88%, white),
+    var(--accent-600) 62%,
     var(--accent-700)
   );
+  --accent-aurora-1: color-mix(in srgb, var(--accent-500) 46%, #5eead4);
+  --accent-aurora-2: color-mix(in srgb, var(--accent-500) 32%, #22d3ee);
 
   /* ---------- 语义色 ---------- */
-  --success-500: #12a366;
-  --success-600: #0d8a55;
-  --success-soft: rgba(18, 163, 102, 0.12);
+  --success-500: #15803d;
+  --success-600: #166534;
+  --success-soft: rgba(21, 128, 61, 0.12);
   --warning-500: #b45309;
   --warning-600: #92400e;
-  --warning-soft: rgba(217, 119, 6, 0.14);
+  --warning-soft: rgba(180, 83, 9, 0.13);
   --danger-500: #dc2626;
   --danger-600: #b91c1c;
-  --danger-soft: rgba(220, 38, 38, 0.11);
+  --danger-soft: rgba(220, 38, 38, 0.1);
   --info-500: #0e7490;
-  --info-soft: rgba(14, 116, 144, 0.12);
+  --info-soft: rgba(14, 116, 144, 0.11);
 }
 
 /* ---------- 明亮主题 ---------- */
 html[data-color-mode='light'] {
   color-scheme: light;
 
-  --bg: #f6f7fb;
-  --bg-soft: #f0f2f7;
+  --bg: #f4f6f7;
+  --bg-soft: #eef1f3;
   --bg-elevated: #ffffff;
   --surface: #ffffff;
-  --surface-2: #f5f7fa;
-  --surface-3: #e9edf3;
-  --surface-hover: #f8fafc;
-  --surface-glass: rgba(255, 255, 255, 0.78);
+  --surface-2: #f4f7f7;
+  --surface-3: #e8eeed;
+  --surface-hover: #f8fbfa;
+  --surface-glass: rgba(255, 255, 255, 0.76);
   --surface-tint: color-mix(in srgb, var(--accent-500) 5%, var(--surface));
 
-  --border: #e4e8ef;
-  --border-strong: #ccd3de;
-  --divider: #edf0f5;
-  --hairline: rgba(15, 23, 42, 0.06);
+  --border: #e1e8e7;
+  --border-strong: #c5d1cf;
+  --divider: #ecf1f0;
+  --hairline: rgba(15, 40, 36, 0.06);
 
-  --text: #101828;
-  --text-secondary: #475467;
-  --text-muted: #7a869a;
+  --text: #1b2528;
+  --text-secondary: #53646a;
+  --text-muted: #7f9095;
   --text-inverse: #ffffff;
 
-  --shadow-xs: 0 1px 2px rgba(16, 24, 40, 0.04);
-  --shadow-sm: 0 1px 3px rgba(16, 24, 40, 0.06), 0 1px 2px rgba(16, 24, 40, 0.03);
-  --shadow-md: 0 6px 18px -6px rgba(16, 24, 40, 0.14), 0 2px 6px rgba(16, 24, 40, 0.05);
-  --shadow-lg: 0 18px 40px -16px rgba(16, 24, 40, 0.24), 0 4px 12px rgba(16, 24, 40, 0.06);
-  --shadow-xl: 0 30px 70px -24px rgba(16, 24, 40, 0.34);
-  --shadow-accent: 0 10px 24px -10px color-mix(in srgb, var(--accent-500) 65%, transparent);
+  --shadow-xs: 0 1px 2px rgba(16, 32, 30, 0.05);
+  --shadow-sm: 0 2px 6px -2px rgba(16, 32, 30, 0.09), 0 1px 2px rgba(16, 32, 30, 0.04);
+  --shadow-md: 0 14px 30px -16px rgba(16, 32, 30, 0.22), 0 4px 10px -4px rgba(16, 32, 30, 0.06);
+  --shadow-lg: 0 28px 60px -28px rgba(16, 32, 30, 0.3), 0 8px 18px -8px rgba(16, 32, 30, 0.08);
+  --shadow-xl: 0 40px 90px -32px rgba(16, 32, 30, 0.38);
+  --shadow-accent: 0 12px 26px -12px color-mix(in srgb, var(--accent-500) 55%, transparent);
 
   --hero-glow:
-    radial-gradient(900px 320px at 50% -180px, color-mix(in srgb, var(--accent-500) 20%, transparent), transparent 72%),
-    radial-gradient(420px 260px at 12% 20%, color-mix(in srgb, var(--accent-500) 8%, transparent), transparent 70%),
-    radial-gradient(380px 240px at 88% 30%, rgba(14, 116, 144, 0.08), transparent 70%);
-  --dot-grid: radial-gradient(rgba(15, 23, 42, 0.07) 1px, transparent 1px);
+    radial-gradient(920px 380px at 50% -220px, color-mix(in srgb, var(--accent-500) 16%, transparent), transparent 72%),
+    radial-gradient(520px 300px at 14% 18%, color-mix(in srgb, var(--accent-aurora-1) 14%, transparent), transparent 72%),
+    radial-gradient(460px 280px at 86% 12%, color-mix(in srgb, var(--accent-aurora-2) 12%, transparent), transparent 72%);
+  --dot-grid: radial-gradient(rgba(15, 40, 36, 0.07) 1px, transparent 1px);
   --skeleton-shine: rgba(255, 255, 255, 0.72);
-  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent-500) 22%, transparent);
-  --scrim: rgba(15, 23, 42, 0.42);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent-500) 20%, transparent);
+  --scrim: rgba(10, 24, 22, 0.4);
   --card-hover-border: var(--accent-line);
 
   /* 语义强调色：文字用途保证 WCAG AA（≥4.5:1） */
-  --accent-text: #2649c8;
-  --accent-text-strong: #1d3ba6;
+  --accent-text: #0d6b63;
+  --accent-text-strong: #084c47;
 }
 
 /* ---------- 暗黑主题 ---------- */
 html[data-color-mode='dark'] {
   color-scheme: dark;
 
-  --bg: #0b0e15;
-  --bg-soft: #0f131c;
-  --bg-elevated: #121722;
-  --surface: #151b26;
-  --surface-2: #1b2230;
-  --surface-3: #242d3c;
-  --surface-hover: #1e2634;
-  --surface-glass: rgba(21, 27, 38, 0.82);
-  --surface-tint: color-mix(in srgb, var(--accent-500) 9%, var(--surface));
+  --bg: #0a0f11;
+  --bg-soft: #0d1315;
+  --bg-elevated: #111a1c;
+  --surface: #131d20;
+  --surface-2: #172326;
+  --surface-3: #20302f;
+  --surface-hover: #182629;
+  --surface-glass: rgba(17, 26, 28, 0.82);
+  --surface-tint: color-mix(in srgb, var(--accent-500) 8%, var(--surface));
 
-  --border: #283141;
-  --border-strong: #3a4556;
-  --divider: #202835;
+  --border: #243335;
+  --border-strong: #35494a;
+  --divider: #1c292b;
   --hairline: rgba(255, 255, 255, 0.05);
 
-  --text: #eef2f8;
-  --text-secondary: #b9c3d2;
-  --text-muted: #8b97a9;
-  --text-inverse: #0b0e15;
+  --text: #eef5f3;
+  --text-secondary: #b6c6c4;
+  --text-muted: #8ba09d;
+  --text-inverse: #0a0f11;
 
-  --accent-500: #6b8cff;
-  --accent-600: #4f6bed;
-  --accent-700: #3554d8;
-  --accent-soft: rgba(107, 140, 255, 0.16);
-  --accent-contrast: #071022;
-  --accent-ring: rgba(107, 140, 255, 0.44);
+  --accent-500: #2dd4bf;
+  --accent-600: #14b8a6;
+  --accent-700: #0d9488;
+  --accent-soft: rgba(45, 212, 191, 0.14);
+  --accent-contrast: #04201d;
+  --accent-ring: rgba(45, 212, 191, 0.42);
 
   --success-500: #4ade80;
   --success-600: #22c55e;
@@ -206,26 +210,26 @@ html[data-color-mode='dark'] {
   --danger-600: #ef4444;
   --danger-soft: rgba(248, 113, 113, 0.13);
 
-  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
-  --shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.45);
-  --shadow-md: 0 8px 20px -6px rgba(0, 0, 0, 0.55);
-  --shadow-lg: 0 20px 44px -12px rgba(0, 0, 0, 0.65);
-  --shadow-xl: 0 32px 72px -20px rgba(0, 0, 0, 0.75);
-  --shadow-accent: 0 10px 26px -10px color-mix(in srgb, var(--accent-500) 60%, transparent);
+  --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.4);
+  --shadow-sm: 0 2px 6px -2px rgba(0, 0, 0, 0.5), 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-md: 0 16px 34px -18px rgba(0, 0, 0, 0.65), 0 4px 10px -4px rgba(0, 0, 0, 0.4);
+  --shadow-lg: 0 30px 64px -26px rgba(0, 0, 0, 0.75), 0 8px 18px -8px rgba(0, 0, 0, 0.5);
+  --shadow-xl: 0 44px 96px -30px rgba(0, 0, 0, 0.85);
+  --shadow-accent: 0 12px 28px -12px color-mix(in srgb, var(--accent-500) 45%, transparent);
 
   --hero-glow:
-    radial-gradient(900px 320px at 50% -180px, color-mix(in srgb, var(--accent-500) 22%, transparent), transparent 72%),
-    radial-gradient(420px 260px at 12% 20%, color-mix(in srgb, var(--accent-500) 10%, transparent), transparent 70%),
-    radial-gradient(380px 240px at 88% 30%, rgba(34, 197, 94, 0.07), transparent 70%);
+    radial-gradient(920px 380px at 50% -220px, color-mix(in srgb, var(--accent-500) 15%, transparent), transparent 72%),
+    radial-gradient(520px 300px at 14% 18%, color-mix(in srgb, var(--accent-aurora-1) 9%, transparent), transparent 72%),
+    radial-gradient(460px 280px at 86% 12%, color-mix(in srgb, var(--accent-aurora-2) 8%, transparent), transparent 72%);
   --dot-grid: radial-gradient(rgba(255, 255, 255, 0.06) 1px, transparent 1px);
-  --skeleton-shine: rgba(255, 255, 255, 0.1);
-  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent-500) 28%, transparent);
-  --scrim: rgba(2, 4, 8, 0.68);
+  --skeleton-shine: rgba(255, 255, 255, 0.08);
+  --focus-ring: 0 0 0 3px color-mix(in srgb, var(--accent-500) 26%, transparent);
+  --scrim: rgba(2, 8, 7, 0.7);
   --card-hover-border: var(--accent-line);
 
   /* 语义强调色：文字用途保证 WCAG AA（≥4.5:1） */
-  --accent-text: #9ab3ff;
-  --accent-text-strong: #c2d0ff;
+  --accent-text: #5eead4;
+  --accent-text-strong: #99f6e4;
 }
 
 /* ---------- 无障碍：尊重减弱动效偏好 ---------- */
