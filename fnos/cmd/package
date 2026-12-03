@@ -29,6 +29,62 @@ report_dirs() {
     print_log "默认账号 admin / 默认口令 123456，首次登录后必须先修改口令"
 }
 
+# 忘记后台口令时的找回通道：只有安装/升级向导里明确勾选才会执行，
+# 后台不提供任何未鉴权的重置入口。重置失败不阻断安装或升级。
+maybe_reset_admin() {
+    if [ "${wizard_reset_admin:-false}" != "true" ]; then
+        print_log "管理员账号保持现状：未勾选恢复默认管理员"
+        return 0
+    fi
+    if [ ! -x "${APP_BIN}" ]; then
+        print_log "跳过管理员恢复：找不到可执行文件 ${APP_BIN}"
+        return 0
+    fi
+    # 先停服务，避免重置会话时与运行中的进程抢写数据库
+    stop_all >/dev/null 2>&1 || true
+    new_password="${wizard_admin_password:-}"
+    if [ -n "${new_password}" ]; then
+        case "${new_password}" in
+            *[[:space:]]*)
+                print_log "自定义口令不能包含空白字符，改用默认口令 123456"
+                new_password=""
+                ;;
+        esac
+    fi
+    if [ -n "${new_password}" ] && [ "${#new_password}" -lt 8 ]; then
+        print_log "自定义口令少于 8 位，改用默认口令 123456"
+        new_password=""
+    fi
+    reset_output=$(
+        cd "${APP_HOME}" || exit 1
+        export ONESITE_HOME="${APP_HOME}"
+        export ONESITE_PORT="${APP_PORT}"
+        export ONESITE_BIND="${APP_BIND}"
+        if [ -n "${DATA_SHARE_PATHS}" ]; then
+            export TRIM_DATA_SHARE_PATHS="${DATA_SHARE_PATHS}"
+        fi
+        if [ -n "${DATA_ACCESSIBLE_PATHS}" ]; then
+            export TRIM_DATA_ACCESSIBLE_PATHS="${DATA_ACCESSIBLE_PATHS}"
+        fi
+        if [ -n "${new_password}" ]; then
+            export ONESITE_INITIAL_PASSWORD="${new_password}"
+        fi
+        "${APP_BIN}" --reset-admin 2>&1
+    )
+    reset_status=$?
+    printf '%s\n' "${reset_output}" | while IFS= read -r line; do
+        if [ -n "${line}" ]; then
+            print_log "reset-admin: ${line}"
+        fi
+    done
+    if [ "${reset_status}" -eq 0 ]; then
+        print_log "管理员已恢复：用 admin 与上面的口令登录后台，登录后必须立即修改口令"
+    else
+        print_log "管理员恢复失败（退出码 ${reset_status}），安装/升级继续；也可手动执行 ${APP_BIN} --reset-admin"
+    fi
+    return 0
+}
+
 install_init() {
     step_log "install_init"
     ensure_layout
@@ -37,6 +93,7 @@ install_init() {
 install_callback() {
     step_log "install_callback"
     ensure_layout
+    maybe_reset_admin
     report_dirs
 }
 
@@ -51,6 +108,7 @@ upgrade_init() {
 upgrade_callback() {
     step_log "upgrade_callback"
     ensure_layout
+    maybe_reset_admin
     report_dirs
     print_log "升级完成：数据库（data/onesite.db）与站点目录未做任何转换或备份"
     if [ -f "${APP_HOME}/onesite.settings" ]; then

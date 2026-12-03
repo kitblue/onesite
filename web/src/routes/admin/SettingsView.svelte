@@ -5,6 +5,7 @@
   import { pushToast } from '$lib/stores/toast';
   import { errorText } from '$lib/format';
   import IconPicker from '$lib/components/IconPicker.svelte';
+  import { ACCENT_PRESETS, applyAccent, type AccentPreset } from '$lib/theme';
 
   interface Props {
     onchanged?: () => void;
@@ -21,6 +22,8 @@
     hint?: string;
     placeholder?: string;
     options?: { value: string; label: string }[];
+    /** color 字段可选的预置色板，点击即写入并立即保存。 */
+    presets?: AccentPreset[];
   }
 
   interface GroupDef {
@@ -57,7 +60,13 @@
             { value: 'dark', label: '深色' }
           ]
         },
-        { key: 'appearance.accent', label: '主题主色', kind: 'color', hint: '十六进制颜色值，如 #3b82f6' },
+        {
+          key: 'appearance.accent',
+          label: '主题主色',
+          kind: 'color',
+          hint: '点预置色板一键套用，也可填十六进制颜色值，如 #3b82f6',
+          presets: ACCENT_PRESETS
+        },
         { key: 'appearance.logo', label: '站点 Logo', kind: 'icon', hint: '留空则使用默认图标' },
         {
           key: 'appearance.icon_max_kb',
@@ -302,7 +311,20 @@
 
   function setText(field: FieldDef, value: string): void {
     flat = { ...flat, [field.key]: value };
+    previewAccent(field, value);
     schedule(field.key, value);
+  }
+
+  /** 主色改动直接作用到 CSS 变量，选完立即能看到效果；落库仍走 save。 */
+  function previewAccent(field: FieldDef, value: string): void {
+    if (field.key === 'appearance.accent') applyAccent(value);
+  }
+
+  /** 点预置色板：立即写入并保存，不等输入防抖。 */
+  function pickPreset(field: FieldDef, value: string): void {
+    flat = { ...flat, [field.key]: value };
+    previewAccent(field, value);
+    flush(field.key);
   }
 
   function setSwitch(field: FieldDef): void {
@@ -421,6 +443,25 @@
                     onblur={() => flush(field.key)}
                   />
                 </div>
+                {#if field.presets?.length}
+                  <div class="ad-swatches" role="group" aria-label={`${field.label}：预置色板`}>
+                    {#each field.presets as preset (preset.value)}
+                      <button
+                        type="button"
+                        class="ad-swatch"
+                        class:is-active={(valueOf(field) || '').toLowerCase() === preset.value}
+                        style={`--swatch:${preset.value}`}
+                        title={`${preset.label} ${preset.value}`}
+                        aria-label={`${preset.label} ${preset.value}`}
+                        aria-pressed={(valueOf(field) || '').toLowerCase() === preset.value}
+                        onclick={() => pickPreset(field, preset.value)}
+                      >
+                        <span class="ad-swatch__dot"></span>
+                        <span class="ad-swatch__name">{preset.label}</span>
+                      </button>
+                    {/each}
+                  </div>
+                {/if}
               {:else}
                 <input
                   id={field.key}

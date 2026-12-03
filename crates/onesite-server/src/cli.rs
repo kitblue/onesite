@@ -4,6 +4,8 @@
 //! - `onesite-server [配置文件]`：正常启动，第一个非选项参数视为配置文件路径
 //!   （沿用 2.x 的约定，便于 fpk 里的 `cmd/service` 脚本平滑替换）；
 //! - `onesite-server --import-legacy <db.json 路径> [配置文件]`：只做 2.x 数据迁移后退出；
+//! - `onesite-server --reset-admin [配置文件]`：把管理员恢复到默认口令后退出
+//!   （由安装 / 升级向导调用，用于“忘了后台口令”找回）；
 //! - `onesite-server --help` / `--version`：打印用法。
 
 use std::ffi::OsString;
@@ -16,6 +18,8 @@ pub struct Args {
     pub config_path: Option<PathBuf>,
     /// 一次性迁移 2.x `db.json` 后退出。
     pub import_legacy: Option<PathBuf>,
+    /// 一次性把管理员恢复到默认口令后退出。
+    pub reset_admin: bool,
     /// 打印用法后退出。
     pub help: bool,
     /// 打印版本后退出。
@@ -29,9 +33,13 @@ OneSite 3.0 服务端
 用法：
   onesite-server [配置文件]
   onesite-server --import-legacy <db.json> [配置文件]
+  onesite-server --reset-admin [配置文件]
 
 选项：
   --import-legacy <路径>  从 2.x 的 data/db.json 导入数据后退出（导入前会备份为 db.json.bak-<时间戳>）
+  --reset-admin           把管理员账号恢复到默认口令（123456）后退出；重置后必须立即修改口令，
+                          旧会话会全部失效。安装 / 升级向导勾选“恢复管理员”时自动调用，
+                          也可在终端手动执行：onesite-server --reset-admin（建议先停服务，避免与运行中的进程抢写数据库）
   -h, --help              显示本帮助
   -V, --version           显示版本号
 
@@ -64,6 +72,7 @@ where
                 }
                 parsed.import_legacy = Some(PathBuf::from(value));
             }
+            "--reset-admin" => parsed.reset_admin = true,
             "-h" | "--help" => parsed.help = true,
             "-V" | "--version" => parsed.version = true,
             other if other.starts_with("--import-legacy=") => {
@@ -85,6 +94,9 @@ where
             "只接受一个配置文件路径，实际给了 {} 个",
             positional.len()
         ));
+    }
+    if parsed.reset_admin && parsed.import_legacy.is_some() {
+        return Err("--reset-admin 不能与 --import-legacy 同时使用".to_owned());
     }
     parsed.config_path = positional.into_iter().next();
     Ok(parsed)
@@ -122,6 +134,21 @@ mod tests {
             parsed.config_path,
             Some(PathBuf::from("/opt/onesite/config.toml"))
         );
+    }
+
+    #[test]
+    fn parses_reset_admin() {
+        let parsed = parse(args_of(&["--reset-admin"])).expect("应解析成功");
+        assert!(parsed.reset_admin);
+        assert!(parsed.config_path.is_none());
+        let with_config =
+            parse(args_of(&["--reset-admin", "/opt/onesite/config.toml"])).expect("应解析成功");
+        assert!(with_config.reset_admin);
+        assert_eq!(
+            with_config.config_path,
+            Some(PathBuf::from("/opt/onesite/config.toml"))
+        );
+        assert!(parse(args_of(&["--reset-admin", "--import-legacy", "db.json"])).is_err());
     }
 
     #[test]

@@ -1,4 +1,4 @@
-//! SQLite 连接与存储子模块。
+﻿//! SQLite 连接与存储子模块。
 //!
 //! 设计要点：
 //! - 单连接 + `Mutex`：本项目的写入量极小（站点元数据、点击统计），
@@ -7,6 +7,7 @@
 //!   不阻塞 tokio 工作线程；
 //! - 打开即启用 WAL、`busy_timeout`、外键约束。
 
+pub mod admin;
 pub mod audit;
 pub mod bootstrap;
 pub mod categories;

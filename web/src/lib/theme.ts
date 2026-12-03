@@ -72,3 +72,20 @@ export function applyAccent(accent: string): void {
   root.setProperty('--accent-soft', `color-mix(in srgb, ${value} 14%, transparent)`);
   root.setProperty('--accent-ring', `color-mix(in srgb, ${value} 45%, transparent)`);
 }
+
+/** 后台设置里的主题主色预设，value 写入 appearance.accent，label 仅作展示。 */
+export interface AccentPreset {
+  label: string;
+  value: string;
+}
+
+export const ACCENT_PRESETS: AccentPreset[] = [
+  { label: '经典蓝', value: '#3b82f6' },
+  { label: '靛青紫', value: '#6366f1' },
+  { label: '湖水青', value: '#14b8a6' },
+  { label: '松林绿', value: '#22c55e' },
+  { label: '琥珀橙', value: '#f59e0b' },
+  { label: '玫瑰红', value: '#f43f5e' },
+  { label: '紫罗兰', value: '#a855f7' },
+  { label: '石墨灰', value: '#64748b' }
+];

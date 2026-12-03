@@ -115,6 +115,36 @@ async fn main() -> ExitCode {
         };
     }
 
+    // `--reset-admin`：恢复完即退出，供安装 / 升级向导与终端手工找回口令使用。
+    if args.reset_admin {
+        return match onesite_server::reset_admin(&config).await {
+            Ok(outcome) => {
+                println!("管理员已恢复：{}", outcome.summary());
+                println!("登录账号：{}", outcome.username);
+                println!("登录口令：{}", outcome.temp_password);
+                println!("首次登录后必须先修改口令，改完才能进入后台。");
+                if !outcome.other_admins.is_empty() {
+                    println!(
+                        "注意：库里还有其它管理员（{}），本次未做任何改动。",
+                        outcome.other_admins.join(", ")
+                    );
+                }
+                info!(
+                    username = %outcome.username,
+                    action = outcome.action.as_str(),
+                    sessions_revoked = outcome.sessions_revoked,
+                    "管理员口令已恢复"
+                );
+                ExitCode::SUCCESS
+            }
+            Err(err) => {
+                eprintln!("恢复管理员失败：{err}");
+                error!(error = %err, "恢复管理员失败");
+                ExitCode::FAILURE
+            }
+        };
+    }
+
     match run(config).await {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {

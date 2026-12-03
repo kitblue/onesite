@@ -55,6 +55,8 @@
   /* ------------------------------ 上传 zip 建站 ------------------------------ */
   let importOpen = $state(false);
   let importFile = $state<File | null>(null);
+  /** 原生文件输入保持隐藏，由「选择本地 zip」按钮触发，与服务器目录选择的按钮风格一致。 */
+  let importFileEl = $state<HTMLInputElement | null>(null);
   let importTitle = $state('');
   let importDescription = $state('');
   let importCategoryId = $state<number | null>(null);
@@ -590,6 +592,13 @@
   }
 
   /** 放弃已选 zip，回到「直接填目录」导入。 */
+  /** 清除已选本地 zip，并重置文件输入，避免同名文件无法再次触发 change。 */
+  function clearImportFile(): void {
+    importFile = null;
+    importError = '';
+    if (importFileEl) importFileEl.value = '';
+  }
+
   function clearServerZip(): void {
     importPathInput = '';
     importPathIsZip = false;
@@ -1110,20 +1119,40 @@
                 }}>调整上限</button>
             {/if}
           </label>
-          <input
-            id="import-file"
-            class="ad-input"
-            type="file"
-            accept=".zip,application/zip,application/x-zip-compressed"
-            onchange={pickImportFile}
-            disabled={importing}
-          />
+          <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+            <input
+              id="import-file"
+              class="ad-input ad-input--path"
+              style="flex:1;min-width:220px"
+              readonly
+              value={importFile ? `${importFile.name}（${fmtBytes(importFile.size)}）` : ''}
+              placeholder="点「选择本地 zip」上传，或切到「服务器目录」直接读取服务器上的文件"
+              aria-describedby="import-file-hint"
+              disabled={importing}
+            />
+            <input
+              bind:this={importFileEl}
+              type="file"
+              accept=".zip,application/zip,application/x-zip-compressed"
+              onchange={pickImportFile}
+              disabled={importing}
+              style="display:none"
+            />
+            <button class="ad-btn" type="button" onclick={() => importFileEl?.click()} disabled={importing}>
+              <Icon name="archive" size={15} /> 选择本地 zip
+            </button>
+            {#if importFile}
+              <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={clearImportFile} disabled={importing}>
+                清除
+              </button>
+            {/if}
+          </div>
           {#if importFile}
-            <span class="ad-form__hint">
-              已选择 {importFile.name}（{fmtBytes(importFile.size)}）
+            <span class="ad-form__hint" id="import-file-hint">
+              已选择 {importFile.name}（{fmtBytes(importFile.size)}），提交后按「上传 zip 建站」解压部署。
             </span>
           {:else}
-            <span class="ad-form__hint">
+            <span class="ad-form__hint" id="import-file-hint">
               包内需含首页文件（默认 index.html），可执行文件与被引用的绝对路径会自动跳过或改写。
             </span>
           {/if}

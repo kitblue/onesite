@@ -553,6 +553,7 @@
       </div>
     </section>
 
+    <div class="pt-scroll">
     {#if loading}
       <ul class="pt-skeleton" aria-hidden="true">
         {#each Array(8) as _, index (index)}
@@ -642,6 +643,7 @@
         </ul>
       {/if}
     {/if}
+    </div>
   </main>
 
   <footer class="pt-footer">
@@ -675,9 +677,11 @@
      ====================================================================== */
 
   .portal {
-    min-height: 100dvh;
     display: flex;
     flex-direction: column;
+    height: 100dvh;
+    min-height: 0;
+    overflow: hidden;
     background: var(--bg);
   }
 
@@ -803,11 +807,31 @@
 
   /* ---------- 主内容 ---------- */
   .pt-main {
+    display: flex;
     flex: 1;
+    flex-direction: column;
     width: 100%;
     max-width: var(--container-max);
+    min-height: 0;
     margin-inline: auto;
-    padding: var(--space-3) var(--space-6) var(--space-10);
+    padding: var(--space-3) var(--space-6) 0;
+    overflow: hidden;
+  }
+
+  .pt-hero,
+  .pt-toolbar {
+    flex: 0 0 auto;
+  }
+
+  /* 站点卡片区域独立滚动：外层 Hero、筛选栏、页脚保持不动 */
+  .pt-scroll {
+    flex: 1 1 auto;
+    min-height: 0;
+    margin-inline: calc(var(--space-6) * -1);
+    padding: var(--space-1) var(--space-6) var(--space-8);
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior-y: contain;
   }
 
   /* ---------- 欢迎 Hero ---------- */
@@ -1547,6 +1571,7 @@
 
   /* ---------- 页脚 ---------- */
   .pt-footer {
+    flex: 0 0 auto;
     border-top: 1px solid var(--border);
     background: var(--surface);
   }
@@ -1583,7 +1608,12 @@
   /* ---------- 响应式 ---------- */
   @media (max-width: 960px) {
     .pt-main {
-      padding: var(--space-2) var(--space-4) var(--space-8);
+      padding: var(--space-2) var(--space-4) 0;
+    }
+
+    .pt-scroll {
+      margin-inline: calc(var(--space-4) * -1);
+      padding: var(--space-1) var(--space-4) var(--space-8);
     }
 
     .pt-topbar__inner {
@@ -1619,7 +1649,12 @@
     }
 
     .pt-main {
-      padding: var(--space-2) var(--space-3) var(--space-6);
+      padding: var(--space-2) var(--space-3) 0;
+    }
+
+    .pt-scroll {
+      margin-inline: calc(var(--space-3) * -1);
+      padding: var(--space-1) var(--space-3) var(--space-6);
     }
 
     .pt-hero {

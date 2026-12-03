@@ -90,8 +90,6 @@ struct Candidates {
     readme_heading: Option<String>,
     package_name: Option<String>,
     description: Option<String>,
-    /// README 首段摘要：页面没写 meta description 时作为站点介绍兜底。
-    readme_summary: Option<String>,
     entry_dir: Option<String>,
 }
 
@@ -153,7 +151,6 @@ pub fn from_zip<R: Read + Seek>(reader: R, stem: &str) -> WebIdentity {
             json_string_field(&json, "name").or_else(|| json_string_field(&json, "short_name"))
         }),
         readme_heading: readme_text.as_deref().and_then(extract_readme_heading),
-        readme_summary: readme_summary.clone(),
         package_name: package_json
             .as_deref()
             .and_then(|json| json_string_field(json, "name")),
@@ -206,7 +203,6 @@ pub fn from_dir(root: &Path, stem: &str) -> WebIdentity {
             json_string_field(&json, "name").or_else(|| json_string_field(&json, "short_name"))
         }),
         readme_heading: readme_text.as_deref().and_then(extract_readme_heading),
-        readme_summary: readme_summary.clone(),
         package_name: package_json
             .as_deref()
             .and_then(|json| json_string_field(json, "name")),

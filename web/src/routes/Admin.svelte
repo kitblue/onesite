@@ -8,7 +8,7 @@
   import { api, ApiError } from '$lib/api';
   import type { User } from '$lib/types';
   import { navigate } from '$lib/router';
-  import { getThemeMode, onThemeChange, setThemeMode, type ColorMode } from '$lib/theme';
+  import { applyAccent, getThemeMode, onThemeChange, setThemeMode, type ColorMode } from '$lib/theme';
   import {
     ADMIN_TABS,
     filteredAdminGroups,
@@ -103,6 +103,8 @@
       const payload = await api.bootstrap();
       const name = payload.settings?.site_name?.trim();
       if (name) siteName = name;
+      const accent = payload.settings?.accent?.trim();
+      if (accent) applyAccent(accent);
     } catch {
       /* 未登录或后端不可用时保留默认名称 */
     }
@@ -236,8 +238,11 @@
         {submitting ? '登录中…' : '登录'}
       </button>
       <p class="ad-login__hint">首次启动的管理员口令仅在启动日志中出现一次，登录后请及时更换。</p>
+      <p class="ad-login__hint">
+        忘记口令：在飞牛应用中心对该应用执行升级（勾选「恢复默认管理员」），或在终端执行
+        <code>onesite-server --reset-admin</code>，即可恢复为 admin / 123456，登录后须立即改密。
+      </p>
       <button class="ad-btn ad-btn--ghost" type="button" onclick={() => navigate('/')}>返回门户</button>
-      <p class="ad-login__ver">{appVersion ? `OneSite v${appVersion}` : 'OneSite'}</p>
     </form>
   </div>
 {:else}
@@ -304,7 +309,6 @@
       </nav>
 
       <div class="ad-side__foot">
-        <div class="ad-side__ver">{appVersion ? `OneSite v${appVersion}` : 'OneSite'} · Rust</div>
         <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={() => navigate('/')}>查看门户</button>
       </div>
     </aside>

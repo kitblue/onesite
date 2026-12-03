@@ -253,15 +253,6 @@
   line-height: 1.6;
 }
 
-/* 版本号：等宽数字，避免版本跳动时宽度抖动 */
-.ad-side__ver {
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-
 /* 桌面端图标条（rail）：移动端不启用 */
 @media (min-width: 961px) {
   .ad-shell.is-rail {
@@ -1040,6 +1031,53 @@
   flex: none;
   padding: 2px;
   cursor: pointer;
+}
+
+/* 预置主题色板：点击即套用并保存，选中项用色块描边标记。 */
+.ad-swatches {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+  margin-top: var(--space-2);
+}
+
+.ad-swatch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px 4px 4px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--bg-elevated);
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.ad-swatch:hover {
+  border-color: color-mix(in srgb, var(--swatch) 55%, var(--border));
+  color: var(--text);
+}
+
+.ad-swatch.is-active {
+  border-color: var(--swatch);
+  color: var(--text);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--swatch) 28%, transparent);
+}
+
+.ad-swatch__dot {
+  width: 16px;
+  height: 16px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--swatch);
+  box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+}
+
+.ad-swatch__name {
+  white-space: nowrap;
 }
 
 .ad-setting {
@@ -2133,16 +2171,6 @@ select.ad-browser__root:focus-visible {
   height: 40px;
   font-size: var(--text-sm);
   border-radius: var(--radius-md);
-}
-
-/* 登录卡片底部版本号：未登录也能确认当前部署的版本 */
-.ad-login__ver {
-  margin: 0;
-  text-align: center;
-  font-size: var(--text-2xs);
-  color: var(--text-muted);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.02em;
 }
 
 /* ---------- 响应式 ---------- */

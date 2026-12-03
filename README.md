@@ -88,6 +88,20 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 
 改密接口为 `POST /api/auth/password`，改密后默认口令即失效。部署到公网前请务必先完成改密。
 
+### 忘记管理员口令
+
+口令在库里是单向哈希，只能重置、不能反查。两条路任选其一：
+
+| 方式 | 做法 | 结果 |
+| --- | --- | --- |
+| 应用中心 | 对该应用执行「升级」或重装（保留数据），在向导的「管理员账号」一步选「恢复为默认管理员」 | 账号回到 `admin` / `123456`，旧登录会话全部失效 |
+| 终端 | 先停服务，再执行 `onesite-server --reset-admin`（可带配置文件路径） | 同上 |
+
+重置只动配置里的目标管理员：口令改回默认值并置 `must_change_password`，登录后必须先改密才能进后台；库里其它管理员账号不受影响。
+在飞牛上手工执行时沿用应用目录：`sudo <APPDEST>/bin/onesite-server --reset-admin`（`APPDEST/bin` 下即为服务端二进制，数据目录由 `ONESITE_HOME` 决定，可在 `var/onesite.env` 里确认）。
+
+需要换成自定口令时，重置前设置 `ONESITE_INITIAL_PASSWORD`（至少 8 位且不能是 `12345678`、`password` 之类的弱口令）；口令不合法时重置会直接失败退出，不会落库。
+
 ### 环境变量（优先级高于配置文件）
 
 `ONESITE_BIND`、`ONESITE_PORT`、`ONESITE_TRUST_PROXY_HEADERS`、`ONESITE_DB_PATH`、

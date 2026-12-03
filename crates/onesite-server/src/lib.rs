@@ -190,6 +190,18 @@ pub async fn import_legacy(
         .await
 }
 
+/// 一次性重置入口（`--reset-admin`）：打开数据库、补齐 schema、恢复管理员后返回结果，不启动服务。
+///
+/// 只处理配置里的 `auth.admin_username`，不动其它管理员；口令取
+/// `ONESITE_INITIAL_PASSWORD`，未设置时用默认口令兜底。
+pub async fn reset_admin(config: &Config) -> Result<store::admin::ResetOutcome, CoreError> {
+    let db = Db::open(&config.database.path, config.paths.data_dir.as_path())?;
+    db.run_blocking(store::migrations::migrate).await?;
+    let admin_username = config.auth.admin_username.clone();
+    db.run_blocking(move |conn| store::admin::reset_admin(conn, &admin_username, None))
+        .await
+}
+
 /// 构建完整路由（含静态资源与鉴权中间件）。
 pub fn build_router(state: AppState) -> axum::Router {
     api::router(state)

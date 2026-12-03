@@ -51,6 +51,21 @@ MANIFEST_DESC = (
 
 # 对齐 fnvault 的更新说明形态：每个版本一行 `x.y.z: 说明`，应用中心与商店按行展示
 MANIFEST_CHANGELOGS = [
+    "0.1.19: 忘记管理员口令可自助恢复与界面精简。① 新增 onesite-server --reset-admin："
+    "有既有管理员时直接改口令并置回 admin、强制下次登录改密、清空其登录会话，没有则按配置新建；"
+    "只影响配置里的目标管理员，其它管理员不动，口令优先级为显式参数 > ONESITE_INITIAL_PASSWORD "
+    "> 默认 123456，注入口令需通过强度校验。② 应用中心安装向导「管理员账号」步骤与升级向导"
+    "都可勾选「恢复默认管理员」，安装与升级回调里先停服务再执行，失败不阻断安装或升级。"
+    "③ 后台设置新增主题色预置色板，点一下即时保存并生效。④ 后台版本号只保留顶栏一处，"
+    "移除登录页与侧栏重复版本号；数据目录页去掉「根目录」浏览区；导入站点的本地 zip 选择改为"
+    "服务器目录风格；门户卡片区改为独立滚动，滚动卡片不再带动整页。",
+    "0.1.18: 版本号可见与界面留白优化。① 后台顶栏直接显示当前运行版本，取自 /api/healthz，"
+    "与实际安装包同源。② 后台内容区取消最大宽度限制，宽屏不再留白；表格单元格不换行，"
+    "长路径与长描述单行省略、悬浮看全文。③ 门户首屏压缩，搜索框高度由 54px 降到 48px。",
+    "0.1.17: 站点分类自动识别与门户优化。① 新建与导入站点按标题、描述、路径自动推断分类。"
+    "② 技术识别新增 ECharts、Leaflet、MapLibre/Mapbox、D3、Chart.js、Alpine.js、htmx，"
+    "缺简介与图标时回退 README 摘要与页面 logo。③ 站点列表新增「重识别」与「重识别当前页」。"
+    "④ 门户不再显示空分类，站点 18 个以上自动按分类分组，可切换默认顺序 / 最常访问 / 最近入库 / 名称排序。",
     "0.1.16: 复制按钮补齐与数据库位置固定。① API 令牌的复制按钮补齐兜底：局域网 http 访问时"
     "浏览器不提供剪贴板接口，复制原来点了没反应，现在自动退回选中复制并在失败时提示手动选中；"
     "列表每行也能直接复制，成功显示「已复制」。② 数据目录页路径复制同样生效并给出提示。"
@@ -343,6 +358,62 @@ report_dirs() {
     print_log "默认账号 admin / 默认口令 123456，首次登录后必须先修改口令"
 }
 
+# 忘记后台口令时的找回通道：只有安装/升级向导里明确勾选才会执行，
+# 后台不提供任何未鉴权的重置入口。重置失败不阻断安装或升级。
+maybe_reset_admin() {
+    if [ "${wizard_reset_admin:-false}" != "true" ]; then
+        print_log "管理员账号保持现状：未勾选恢复默认管理员"
+        return 0
+    fi
+    if [ ! -x "${APP_BIN}" ]; then
+        print_log "跳过管理员恢复：找不到可执行文件 ${APP_BIN}"
+        return 0
+    fi
+    # 先停服务，避免重置会话时与运行中的进程抢写数据库
+    stop_all >/dev/null 2>&1 || true
+    new_password="${wizard_admin_password:-}"
+    if [ -n "${new_password}" ]; then
+        case "${new_password}" in
+            *[[:space:]]*)
+                print_log "自定义口令不能包含空白字符，改用默认口令 123456"
+                new_password=""
+                ;;
+        esac
+    fi
+    if [ -n "${new_password}" ] && [ "${#new_password}" -lt 8 ]; then
+        print_log "自定义口令少于 8 位，改用默认口令 123456"
+        new_password=""
+    fi
+    reset_output=$(
+        cd "${APP_HOME}" || exit 1
+        export ONESITE_HOME="${APP_HOME}"
+        export ONESITE_PORT="${APP_PORT}"
+        export ONESITE_BIND="${APP_BIND}"
+        if [ -n "${DATA_SHARE_PATHS}" ]; then
+            export TRIM_DATA_SHARE_PATHS="${DATA_SHARE_PATHS}"
+        fi
+        if [ -n "${DATA_ACCESSIBLE_PATHS}" ]; then
+            export TRIM_DATA_ACCESSIBLE_PATHS="${DATA_ACCESSIBLE_PATHS}"
+        fi
+        if [ -n "${new_password}" ]; then
+            export ONESITE_INITIAL_PASSWORD="${new_password}"
+        fi
+        "${APP_BIN}" --reset-admin 2>&1
+    )
+    reset_status=$?
+    printf '%s\\n' "${reset_output}" | while IFS= read -r line; do
+        if [ -n "${line}" ]; then
+            print_log "reset-admin: ${line}"
+        fi
+    done
+    if [ "${reset_status}" -eq 0 ]; then
+        print_log "管理员已恢复：用 admin 与上面的口令登录后台，登录后必须立即修改口令"
+    else
+        print_log "管理员恢复失败（退出码 ${reset_status}），安装/升级继续；也可手动执行 ${APP_BIN} --reset-admin"
+    fi
+    return 0
+}
+
 install_init() {
     step_log "install_init"
     ensure_layout
@@ -351,6 +422,7 @@ install_init() {
 install_callback() {
     step_log "install_callback"
     ensure_layout
+    maybe_reset_admin
     report_dirs
 }
 
@@ -365,6 +437,7 @@ upgrade_init() {
 upgrade_callback() {
     step_log "upgrade_callback"
     ensure_layout
+    maybe_reset_admin
     report_dirs
     print_log "升级完成：数据库（data/onesite.db）与站点目录未做任何转换或备份"
     if [ -f "${APP_HOME}/onesite.settings" ]; then
@@ -446,7 +519,73 @@ WIZARD_INSTALL = [
                 ),
             }
         ],
-    }
+    },
+    {
+        "stepTitle": "管理员账号",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": (
+                    "重装时若选择了保留数据目录，旧的管理员账号会继续沿用。"
+                    "忘记后台口令时，可在这里选择恢复默认管理员（admin / 123456）。"
+                    "恢复会立刻让该账号的旧登录会话失效，登录后必须先改口令才能进后台；"
+                    "只想沿用现有账号时保持默认选项即可。"
+                ),
+            },
+            {
+                "type": "radio",
+                "field": "wizard_reset_admin",
+                "label": "是否恢复默认管理员账号（忘记后台口令时使用）",
+                "options": [
+                    {
+                        "label": "保持现状：沿用现有管理员账号与口令（推荐）",
+                        "value": "false",
+                    },
+                    {"label": "恢复为默认管理员：admin / 123456", "value": "true"},
+                ],
+                "rules": [{"required": True, "message": "请选择如何处理管理员账号"}],
+            },
+        ],
+    },
+]
+
+WIZARD_UPGRADE = [
+    {
+        "stepTitle": "升级说明",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": (
+                    "升级只替换程序本体：数据库、已部署站点、zip 包与图标全部原样保留，"
+                    "不做格式转换，也不生成备份文件。"
+                    "若已忘记后台口令，可在下一步选择恢复默认管理员（admin / 123456）；"
+                    "不需要时保持默认选项即可，账号与口令不会有任何变化。"
+                ),
+            }
+        ],
+    },
+    {
+        "stepTitle": "管理员账号",
+        "items": [
+            {
+                "type": "tips",
+                "helpText": (
+                    "仅在忘记后台口令时使用：恢复后该管理员账号的口令变回 123456，"
+                    "原有登录会话立即失效，登录后必须先改口令才能进后台。"
+                ),
+            },
+            {
+                "type": "radio",
+                "field": "wizard_reset_admin",
+                "label": "是否恢复默认管理员账号（忘记后台口令时使用）",
+                "options": [
+                    {"label": "保持现状：不动管理员账号与口令（推荐）", "value": "false"},
+                    {"label": "恢复为默认管理员：admin / 123456", "value": "true"},
+                ],
+                "rules": [{"required": True, "message": "请选择是否恢复默认管理员"}],
+            },
+        ],
+    },
 ]
 
 
@@ -501,6 +640,12 @@ def prepare_stage(version):
     write_script(
         os.path.join(STAGE, "wizard", "install"),
         json.dumps(WIZARD_INSTALL, ensure_ascii=False, indent=2) + "\n",
+    )
+    # 升级向导：只在框架支持 wizard/upgrade 时生效，用来提供「忘记口令」的找回入口。
+    # 不支持的框架会忽略该文件，升级行为与之前一致。
+    write_script(
+        os.path.join(STAGE, "wizard", "upgrade"),
+        json.dumps(WIZARD_UPGRADE, ensure_ascii=False, indent=2) + "\n",
     )
     # 不再生成 wizard/config：应用中心属性设置里不再出现运行参数项，
     # 站点目录、上传上限、登录有效期、反代/HTTPS 等全部移到 OneSite 后台「设置」。
