@@ -1,31 +1,44 @@
 {
   "schema_version": "2",
   "source_info": {
-    "name": "OneSite 应用源",
+    "name": "onesite 应用源",
     "author": "ike",
     "homepage": "http://192.168.31.112:3001/ike/onesite",
-    "description": "ike 自维护的飞牛 fnOS 第三方应用源"
+    "description": "onesite 的 fnOS 第三方应用索引，跟随 Release 实时更新。"
   },
   "apps": {
     "onesite": {
-      "display_name": "OneSite 静态建站",
-      "desc": "上传压缩包即自动建站上线，自动改写资源引用，静态站、SPA、Vue/React 产物与 H5 游戏都能跑；站点地址由系统自动生成，建好即进导航门户，支持搜索、分类、图标与点击统计；后台可看站点技术信息与存储路径。",
+      "display_name": "OneSite 导航",
+      "desc": "上传压缩包即可自动建站上线，自动改写包内资源引用，静态站、SPA、Vue/React 产物与 H5 游戏都能直接运行，上传上限可在设置中调整；站点建好自动进入导航门户，支持搜索、分类、图标与点击统计；后台可看站点技术信息、管理分类与用户、调整常规设置、查看存储路径；支持飞牛桌面图标一键进入。默认账号 admin，默认口令 123456，首次登录需修改口令。",
       "platform": [
         "x86"
       ],
       "categories": [
         "系统工具"
       ],
-      "icon_url": "http://192.168.31.112:3001/ike/onesite/raw/branch/main/store/icon.png",
+      "icon_url": "http://192.168.31.112:3001/ike/onesite/raw/branch/main/fnos/ICON_256.PNG",
       "maintainer": "ike",
       "maintainer_url": "http://192.168.31.112:3001/ike/onesite",
       "distributor": "ike",
       "distributor_url": "http://192.168.31.112:3001/ike/onesite",
       "run_as": "package",
-      "install_type": "",
+      "install_type": "root",
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.17": {
+          "updated_at": "2026-12-03T09:45:17+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.17: 站点分类自动识别与门户大规模优化。① 新建与导入站点自动按标题、描述、路径推断分类，不再手工选。② 技术识别新增 ECharts、Leaflet、MapLibre/Mapbox、D3、Chart.js、Alpine.js、htmx，标题自动去掉括号噪声与描述性尾巴，缺简介与图标时回退 README 摘要与页面 logo。③ 后台站点列表新增「重识别」与「重识别当前页」，一键按新规则刷新。④ 门户不再显示空分类，站点达到 18 个以上自动按分类分组，可切换默认顺序 / 最常访问 / 最近入库 / 按名称排序。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.17/onesite-0.1.17.fpk",
+              "sha256": "aa07177ee43f6f179c84c0ddad619c9f425d6b2c749c21ddfc92cbd4c9de083c",
+              "size": 6322420,
+              "updated_at": "2026-12-03T09:45:17+08:00"
+            }
+          }
+        },
         "0.1.16": {
           "updated_at": "2026-12-03T06:06:13+08:00",
           "os_min_version": "1.1.8",
@@ -131,58 +144,6 @@
               "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.7/onesite-0.1.7.fpk",
               "sha256": "47a9cc42bd1e70525cc2582abfe0d57dd1bf7a18aadadc598d47c914a24bb5ba",
               "size": 3098857
-            }
-          }
-        },
-        "0.1.6": {
-          "updated_at": "2026-12-02T02:23:33+08:00",
-          "os_min_version": "1.1.8",
-          "changelog": "0.1.6 升级自动重识别与目录可配置。\n① 升级后自动按新规则重扫既有站点：以前判为不支持、现在能跑的站点自动转为支持，同步刷新技术信息缓存，结论变化写入审计日志；规则未变则跳过，不重复扫盘。\n② 数据目录与备份目录可在后台设置，支持 ${VOL}、${APPSHARE} 变量，默认数据卷自动探测，不再写死 vol1。\n③ 站点列表新增「性质 / 运行 / 支持」，可识别站点形态与资源包类型（前端框架、游戏引擎、文档站、数据可视化等），并给出支持程度与处置提示。\n④ zip 建站自动命名：英文优先、纯中文转拼音、重名加序号；包内唯一入口目录自动提升，建好即根路径可访问。\n⑤ 路径改写按 HTML/CSS/JS 分治，JS 里 \"/\" 与 split(\"/\") 不再被误改。\n⑥ 上传放宽到单文件 256MB、总量 2GB，并补充模型、时序库、3D 模型、字幕等 MIME。\n⑦ 前台门户精简为图标、名称与简介。",
-          "packages": {
-            "x86": {
-              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.6/onesite-0.1.6.fpk",
-              "sha256": "102013ce6d43c65073f2ffc12152a5694c99967639ea926973c70741eb5cc4a0",
-              "size": 3094579,
-              "updated_at": "2026-12-02T02:23:33+08:00"
-            }
-          }
-        },
-        "0.1.5": {
-          "updated_at": "2026-12-01T13:35:18+08:00",
-          "os_min_version": "1.1.8",
-          "changelog": "0.1.5 静态站托管对齐 Web 服务器语义。\n① 响应头补齐 CORS（ACAO/ACAM/ACAH/ACEH/Max-Age）与 CORP，OPTIONS 预检返回 204，跨域站点与带 Range 的预检不再被浏览器拦截。\n② 新增设置项 hosting.cross_origin_isolation（默认关闭），开启后输出 COOP same-origin + COEP require-corp，满足 SharedArrayBuffer / WASM 多线程类 H5 游戏需求。\n③ 挂载 gzip + br 压缩层，文本资源自动压缩，206 分段、图片、模型、音视频等已压缩资源跳过。\n④ 缓存策略分级：html/json 等入口文件 no-cache，js/css/wasm 等指纹资源 3600s，图片字体等 604800s。\n⑤ 支持 If-Range（ETag 强校验与 HTTP-date 校验），资源变更后退回完整 200。\n⑥ 拦截 .git/.svn/.env/*.pem/*.key 等敏感路径，越权访问返回 404。\n⑦ 补充 wasm/glb/gltf/ktx2/pck/unityweb 等 MIME。\n⑧ 修复 If-Modified-Since 协商缓存：mtime 带亚秒导致回传同一秒 Last-Modified 仍判为已更新，现已按 HTTP-date 秒精度对齐。",
-          "packages": {
-            "x86": {
-              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.5/onesite-0.1.5.fpk",
-              "sha256": "d2343750b508160334a380d0341ce9b1ce8084457f08a2a6fe65cfd91e180d7c",
-              "size": 2934322,
-              "updated_at": "2026-12-01T13:35:18+08:00"
-            }
-          }
-        },
-        "0.1.4": {
-          "updated_at": "2026-11-28T02:11:12+08:00",
-          "os_min_version": "1.1.8",
-          "changelog": "0.1.4 建站地址全自动。\n① 站点地址由系统按站点名称自动生成，同名站点自动追加序号，后台新建与导入表单不再提供「托管路径」输入项。\n② 编辑站点不再改动已生效的访问地址，避免改名后 /s/{slug}/ 链接失效。\n③ 应用源索引修正为 V2 规范（schema_version、source_info、run_as、service_port、icon_url 等字段齐全），飞牛第三方应用源可直接识别。",
-          "packages": {
-            "x86": {
-              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.4/onesite-0.1.4.fpk",
-              "sha256": "3bf71df42d97203cb3aa91cb899183c6053bc13f312222c558868700815b0706",
-              "size": 2156953,
-              "updated_at": "2026-11-28T02:11:12+08:00"
-            }
-          }
-        },
-        "0.1.3": {
-          "updated_at": "2026-11-28T01:16:50+08:00",
-          "os_min_version": "1.1.8",
-          "changelog": "0.1.3 上传上限与站点能力完善。\n① 新增设置项 hosting.max_upload_mb（默认 4096，填 0 不限），不再硬编码 250MB，改完即时生效。\n② zip 建站成功后直接给出站点链接，可打开或复制，站点同时进入导航页。\n③ 站点详情新增技术信息（程序语言、框架、构建工具、数据库、标准、H5/3D 特征），支持一键重新探测。\n④ 扩充托管 MIME，完善静态站与 H5 游戏（wasm/pck/unityweb/glb/ktx2 等）支持。\n⑤ 新增 /api/storage/paths，可在后台查看站点、数据与上传的真实目录。\n⑥ 导入失败提示按连接中断、超限、未登录分别给出处置建议。",
-          "packages": {
-            "x86": {
-              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.3/onesite-0.1.3.fpk",
-              "sha256": "02b4acbe545fc80bf42130d3065395b4edd6c0b9b4a9dd269b422db906d0425f",
-              "size": 2156804,
-              "updated_at": "2026-11-28T01:16:50+08:00"
             }
           }
         }
