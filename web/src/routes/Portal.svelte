@@ -848,7 +848,8 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    padding: clamp(36px, 5vw, 56px) clamp(20px, 5vw, 64px) clamp(28px, 3.5vw, 40px);
+    /* 首屏只做入口，纵向留白压到最低，把高度让给下方站点区 */
+    padding: clamp(16px, 2.2vw, 24px) clamp(20px, 5vw, 64px) clamp(12px, 1.6vw, 18px);
     text-align: center;
   }
 
@@ -875,7 +876,7 @@
   }
 
   .pt-hero__title {
-    margin-top: var(--space-4);
+    margin-top: var(--space-2);
     font-size: clamp(1.75rem, 3.6vw, 2.75rem);
     font-weight: var(--weight-bold);
     letter-spacing: -0.03em;
@@ -897,7 +898,7 @@
 
   .pt-hero__desc {
     max-width: 54ch;
-    margin-top: var(--space-3);
+    margin-top: var(--space-2);
     color: var(--text-secondary);
     font-size: var(--text-base);
     line-height: var(--leading-relaxed);
@@ -909,8 +910,8 @@
     align-items: center;
     gap: var(--space-3);
     width: min(620px, 100%);
-    height: 54px;
-    margin-top: var(--space-7);
+    height: 48px;
+    margin-top: var(--space-4);
     padding: 0 var(--space-4);
     background: var(--surface);
     border: 1px solid color-mix(in srgb, var(--border) 70%, var(--border-strong));
@@ -997,8 +998,8 @@
     flex-wrap: wrap;
     justify-content: center;
     gap: 2px;
-    margin-top: var(--space-6);
-    padding: 6px;
+    margin-top: var(--space-4);
+    padding: 4px;
     background: var(--surface-glass);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg);
@@ -1010,9 +1011,9 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: 2px;
+    gap: 1px;
     min-width: 112px;
-    padding: 6px var(--space-5);
+    padding: 4px var(--space-4);
     border-radius: var(--radius-md);
   }
 
@@ -1042,7 +1043,7 @@
     align-items: center;
     gap: var(--space-4);
     flex-wrap: wrap;
-    margin: var(--space-5) 0 var(--space-4);
+    margin: var(--space-3) 0 var(--space-3);
   }
 
   .pt-chips {
@@ -1590,7 +1591,7 @@
     }
 
     .pt-hero__inner {
-      padding: 36px var(--space-5) 30px;
+      padding: 16px var(--space-5) 12px;
     }
 
     .pt-grid {
@@ -1626,7 +1627,7 @@
     }
 
     .pt-hero__inner {
-      padding: 30px var(--space-4) 24px;
+      padding: 14px var(--space-4) 10px;
     }
 
     .pt-hero__title {
@@ -1638,8 +1639,8 @@
     }
 
     .pt-search {
-      height: 48px;
-      margin-top: var(--space-5);
+      height: 46px;
+      margin-top: var(--space-3);
       border-radius: var(--radius-lg);
     }
 
@@ -1649,13 +1650,13 @@
 
     .pt-stats {
       width: 100%;
-      margin-top: var(--space-5);
+      margin-top: var(--space-3);
     }
 
     .pt-stat {
       flex: 1;
       min-width: 0;
-      padding: 6px var(--space-2);
+      padding: 4px var(--space-2);
     }
 
     .pt-stat dd {

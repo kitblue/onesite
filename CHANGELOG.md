@@ -13,6 +13,16 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.18] - 2026-12-03
+### 新增
+- **后台显示运行版本**：顶栏、侧栏底部与登录页现在直接显示当前运行版本号，数据取自 `GET /api/healthz`（后端 `CARGO_PKG_VERSION`，与安装包同源）。接口取不到时留空不显示，不给假版本。
+- **前端 API 层补充健康检查**：`web/src/lib/api.ts` 新增 `HealthPayload` 类型与 `api.healthz()`。
+
+### 变更
+- **后台内容区不再限宽**：`.ad-content` 由 `max-width: var(--container-max)` 改为 `max-width: none`，宽屏下表格与表单用满可用宽度；门户仍保留 `--container-max` 不受影响。
+- **后台表格不换行**：`.ad-table td` 增加 `white-space: nowrap`，列宽不足由 `.ad-table-wrap` 横向滚动承担；`.ad-cell-sub` 改为单行省略并以 `title` 悬浮显示全文（移除 `.ad-cell-sub--clamp`），站点列表的路径、性质、支持详情与审计表对象、详情列同步补充 `title`。
+- **门户首屏压缩**：`.pt-hero__inner` 上下内边距由 `clamp(36px,5vw,56px) / clamp(28px,3.5vw,40px)` 收紧为 `clamp(16px,2.2vw,24px) / clamp(12px,1.6vw,18px)`；标题、简介、统计条上间距下调；搜索框高度 54px → 48px；工具栏外边距与统计卡内边距同步压缩，`≤960px`、`≤640px` 断点保持一致。
+
 ## [0.1.17] - 2026-12-03
 ### 新增
 - **站点分类自动识别**：新建与导入站点时按标题、描述、访问路径打分推断分类，新增 `crates/onesite-server/src/categorize.rs`，描述命中权重高于名称权重，低于阈值不强行归类；覆盖导入保留原有分类。

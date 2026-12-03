@@ -27,7 +27,9 @@
 
 .ad-content {
   width: 100%;
-  max-width: var(--container-max);
+  /* 后台不限宽：站点表等宽表在 1360px 下会被挤到换行，这里铺满可用宽度，
+     超宽表格仍由 .ad-table-wrap 的横向滚动兜底；门户侧继续用 --container-max。 */
+  max-width: none;
   margin: 0 auto;
   padding: var(--space-6) var(--space-7) var(--space-8);
   display: flex;
@@ -251,6 +253,15 @@
   line-height: 1.6;
 }
 
+/* 版本号：等宽数字，避免版本跳动时宽度抖动 */
+.ad-side__ver {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
 /* 桌面端图标条（rail）：移动端不启用 */
 @media (min-width: 961px) {
   .ad-shell.is-rail {
@@ -351,6 +362,28 @@
   align-items: center;
   gap: var(--space-2);
   flex: none;
+}
+
+/* 顶栏版本徽标：侧栏收起为图标条时仍能看到当前版本 */
+.ad-version {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-pill);
+  background: var(--surface-2);
+  color: var(--text-muted);
+  font-size: var(--text-2xs);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+  white-space: nowrap;
+  user-select: all;
+}
+
+@media (max-width: 560px) {
+  .ad-version {
+    display: none;
+  }
 }
 
 /* 面包屑：分组 / 当前视图 */
@@ -1194,6 +1227,8 @@
   padding: 11px 16px;
   border-bottom: 1px solid var(--divider);
   vertical-align: middle;
+  /* 单元格默认不换行：列宽不够时整表由 .ad-table-wrap 横向滚动，而不是把文字挤成多行 */
+  white-space: nowrap;
 }
 
 .ad-table tbody tr {
@@ -1229,18 +1264,12 @@
 .ad-cell-sub {
   font-size: var(--text-2xs);
   color: var(--text-muted);
-  word-break: break-all;
-}
-
-.ad-cell-sub--clamp {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  line-clamp: 2;
+  /* 副标题（URL、路径、识别详情等）统一单行省略，完整内容靠 title 悬浮查看 */
+  max-width: 38ch;
+  white-space: nowrap;
   overflow: hidden;
-  max-width: 36ch;
-  white-space: normal;
-  word-break: break-word;
+  text-overflow: ellipsis;
+  word-break: normal;
 }
 
 /* ---------- 徽标 / 空态 / 提示 ---------- */
@@ -2104,6 +2133,16 @@ select.ad-browser__root:focus-visible {
   height: 40px;
   font-size: var(--text-sm);
   border-radius: var(--radius-md);
+}
+
+/* 登录卡片底部版本号：未登录也能确认当前部署的版本 */
+.ad-login__ver {
+  margin: 0;
+  text-align: center;
+  font-size: var(--text-2xs);
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
 }
 
 /* ---------- 响应式 ---------- */

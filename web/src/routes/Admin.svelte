@@ -35,6 +35,8 @@
   /** 960px 以下为抽屉模式，此时收起态需从无障碍树中移除。 */
   let isMobile = $state(false);
   let siteName = $state('OneSite');
+  /** 后端版本号（取自 /api/healthz），拿不到时留空即不展示。 */
+  let appVersion = $state('');
   let revision = $state(0);
 
   /** 侧栏导航筛选词。 */
@@ -156,6 +158,15 @@
 
     void (async () => {
       try {
+        const health = await api.healthz();
+        appVersion = health.version ?? '';
+      } catch {
+        /* 后端不可用或版本接口异常时保持留空，不影响后台使用 */
+      }
+    })();
+
+    void (async () => {
+      try {
         const result = await api.me();
         user = result.user;
         await loadSiteName();
@@ -226,6 +237,7 @@
       </button>
       <p class="ad-login__hint">首次启动的管理员口令仅在启动日志中出现一次，登录后请及时更换。</p>
       <button class="ad-btn ad-btn--ghost" type="button" onclick={() => navigate('/')}>返回门户</button>
+      <p class="ad-login__ver">{appVersion ? `OneSite v${appVersion}` : 'OneSite'}</p>
     </form>
   </div>
 {:else}
@@ -292,7 +304,7 @@
       </nav>
 
       <div class="ad-side__foot">
-        <div>OneSite 3.0 · Rust</div>
+        <div class="ad-side__ver">{appVersion ? `OneSite v${appVersion}` : 'OneSite'} · Rust</div>
         <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={() => navigate('/')}>查看门户</button>
       </div>
     </aside>
@@ -328,6 +340,9 @@
         </div>
 
         <div class="ad-top__actions">
+          {#if appVersion}
+            <span class="ad-version" title={`OneSite v${appVersion}`}>v{appVersion}</span>
+          {/if}
           <button class="ad-icon-btn" type="button" aria-label="切换深浅色" title="切换深浅色" onclick={toggleTheme}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <use href={colorMode === 'dark' ? '#i-sun' : '#i-moon'} />

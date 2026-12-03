@@ -446,7 +446,29 @@ async function uploadSiteZipInChunks(
   }
 }
 
+/** `GET /api/healthz` 的返回结构（该接口直接返回 JSON，不套 `{ok, data}` 信封）。 */
+export interface HealthPayload {
+  ok: boolean;
+  version: string;
+  name: string;
+  schema_version?: number;
+  sessions_active?: number;
+  uptime_secs?: number;
+}
+
 export const api = {
+  /** 读取后端版本号，供后台界面展示，避免前端硬编码版本。 */
+  async healthz(): Promise<HealthPayload> {
+    const response = await fetch('/api/healthz', {
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+    if (!response.ok) {
+      throw new ApiError(`http_${response.status}`, '无法读取后端版本号', response.status);
+    }
+    return (await response.json()) as HealthPayload;
+  },
+
   bootstrap(): Promise<BootstrapPayload> {
     return request<BootstrapPayload>('/api/portal/bootstrap');
   },

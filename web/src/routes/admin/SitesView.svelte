@@ -837,12 +837,12 @@
                   <tr>
                     <td>
                       <div class="ad-cell-title">{site.title}</div>
-                      <div class="ad-cell-sub">{sitePath(site)}</div>
+                      <div class="ad-cell-sub" title={sitePath(site)}>{sitePath(site)}</div>
                     </td>
                     <td>
                       <div class="ad-cell-title">{site.site_info?.kind_label ?? '—'}</div>
                       {#if kindSub(site.site_info)}
-                        <div class="ad-cell-sub">{kindSub(site.site_info)}</div>
+                        <div class="ad-cell-sub" title={kindSub(site.site_info)}>{kindSub(site.site_info)}</div>
                       {/if}
                     </td>
                     <td>{site.site_info?.runtime_label ?? '—'}</td>
@@ -855,7 +855,7 @@
                           {site.site_info.support_label}
                         </span>
                         {#if site.site_info.detail}
-                          <div class="ad-cell-sub ad-cell-sub--clamp">{site.site_info.detail}</div>
+                          <div class="ad-cell-sub" title={site.site_info.detail}>{site.site_info.detail}</div>
                         {/if}
                       {:else}
                         —

@@ -220,8 +220,8 @@
                 <td class="ad-table__num">{fmtTime(item.created_at)}</td>
                 <td>{actorLabel(item)}</td>
                 <td><span class="ad-badge ad-badge--accent">{item.action}</span></td>
-                <td class="ad-cell-sub">{item.target || '—'}</td>
-                <td class="ad-cell-sub">{item.detail || '—'}</td>
+                <td><div class="ad-cell-sub" title={item.target || ''}>{item.target || '—'}</div></td>
+                <td><div class="ad-cell-sub" title={item.detail || ''}>{item.detail || '—'}</div></td>
               </tr>
             {/each}
           </tbody>
