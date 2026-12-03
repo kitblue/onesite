@@ -15,7 +15,7 @@ use serde_json::{json, Value};
 /// 只要扩充了识别能力（新增资源包 / 框架 / 支持程度判定），就必须把这个数字加一：
 /// 升级启动时 `recognition` 会据此对既有站点重扫一遍，把「以前判为不支持、
 /// 现在其实能跑」的站点刷新出来；技术指纹缓存也会一并清空。
-pub const RULES_VERSION: u32 = 2;
+pub const RULES_VERSION: u32 = 3;
 
 /// 单站点扫描条目上限，避免大目录拖慢后台列表。
 const MAX_SCAN_ENTRIES: usize = 4_000;
@@ -513,6 +513,30 @@ fn detect_pack(scan: &Scan) -> (&'static str, &'static str) {
         return ("observable", "Observable 笔记本");
     }
 
+    // —— 纯前端可视化 / 图表库（手写静态站的主力技术栈）——
+    if scan.any("echarts.min.js") || scan.any("echarts.js") || head.contains("echarts") {
+        return ("echarts", "ECharts 可视化");
+    }
+    if scan.any("leaflet.js") || scan.any("leaflet-src.js") || head.contains("leaflet") {
+        return ("leaflet", "Leaflet 地图");
+    }
+    if scan.any("maplibre") || scan.any("mapbox-gl") {
+        return ("maplibre", "MapLibre / Mapbox 地图");
+    }
+    if scan.any("d3.v") || scan.any("d3.min.js") || head.contains("d3js.org") {
+        return ("d3", "D3 数据可视化");
+    }
+    if scan.any("chart.umd") || scan.any("chart.min.js") {
+        return ("chartjs", "Chart.js 图表");
+    }
+    // —— 轻量前端增强（几乎无构建产物特征）——
+    if head.contains("alpinejs") || scan.any("alpinejs") {
+        return ("alpine", "Alpine.js 站点");
+    }
+    if head.contains("htmx") || scan.any("htmx.min.js") {
+        return ("htmx", "htmx 站点");
+    }
+
     // —— 通用兜底 ——
     if scan.any("flutter.js") || scan.any("main.dart.js") {
         return ("flutter", "Flutter Web 应用");
@@ -600,6 +624,11 @@ fn pack_note(pack: &str) -> &'static str {
         "phaser" | "pixi" | "three" | "babylon" | "playcanvas" => {
             "基于 WebGL 的 H5 应用，无服务端依赖，可直接运行"
         }
+        "echarts" | "d3" | "chartjs" => "纯前端图表库渲染，图表数据随包携带，可离线浏览",
+        "leaflet" | "maplibre" => {
+            "地图库依赖瓦片底图：包内自带瓦片可离线浏览，使用在线底图时无网络会显示空白底图"
+        }
+        "alpine" | "htmx" => "轻量前端增强脚本，直接由静态资源驱动页面交互",
         "ruffle" => "Ruffle 在浏览器内运行 Flash 内容，需 ruffle.js 与 .swf 同目录",
         "next" | "nuxt" | "sveltekit" | "astro" | "gatsby" | "vite" | "vitepress" => {
             "前端构建产物，路由与静态资源前缀已按站点前缀改写；如出现 404 请确认导出时使用了相对路径（base: './'）"

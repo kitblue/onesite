@@ -1,4 +1,4 @@
-<script lang="ts">
+﻿<script lang="ts">
   import { onMount } from 'svelte';
   import Icon from '$lib/components/Icon.svelte';
   import Skeleton from '$lib/components/Skeleton.svelte';
@@ -19,6 +19,8 @@
   import { siteAddressText, sitePath } from '$lib/siteLink';
 
   type FilterKey = 'all' | 'pinned' | `cat:${number}`;
+  /** 站点排序方式：站点多了以后默认顺序不够用。 */
+  type SortKey = 'default' | 'hot' | 'new' | 'name';
 
   let payload = $state<BootstrapPayload | null>(null);
   let loading = $state(true);
@@ -30,14 +32,16 @@
   let themeMode = $state<ThemeMode>('auto');
   let colorMode = $state<ColorMode>('light');
   let viewMode = $state<'grid' | 'list'>('grid');
+  let sortKey = $state<SortKey>('default');
   let searchEl = $state<HTMLInputElement | null>(null);
-  let gridEl = $state<HTMLUListElement | null>(null);
+  let gridEl = $state<HTMLElement | null>(null);
 
   const settings = $derived(payload?.settings ?? null);
   const stats = $derived(
     payload?.stats ?? { total_sites: 0, total_clicks: 0, today_clicks: 0 }
   );
-  const categories = $derived(payload?.categories ?? []);
+  // 服务端已经只下发非空分类；这里再兜一层，避免旧缓存把空分类带出来。
+  const categories = $derived((payload?.categories ?? []).filter((item) => item.site_count > 0));
   const allSites = $derived(payload?.sites ?? []);
   const pinnedCount = $derived(allSites.filter((site) => site.is_pinned).length);
 
@@ -47,6 +51,62 @@
     if (activeFilter === 'pinned') return allSites.filter((site) => site.is_pinned);
     const categoryId = Number(activeFilter.slice(4));
     return allSites.filter((site) => site.category_id === categoryId);
+  });
+
+  /** 默认顺序沿用后台 sort_order；站点多了以后支持按热度/入库时间/名称重排。 */
+  const orderedSites = $derived.by((): Site[] => {
+    const base = filteredSites;
+    if (sortKey === 'default') return base;
+    const byName = (a: Site, b: Site): number => a.title.localeCompare(b.title, 'zh-CN');
+    const copy = [...base];
+    if (sortKey === 'hot') copy.sort((a, b) => b.click_count - a.click_count || byName(a, b));
+    else if (sortKey === 'new') copy.sort((a, b) => b.created_at - a.created_at || byName(a, b));
+    else copy.sort(byName);
+    return copy;
+  });
+
+  /** 站点达到这个数量后，「全部」视图自动按分类分组，避免一条长列表扫不到重点。 */
+  const AUTO_GROUP_MIN = 18;
+
+  interface SiteGroup {
+    key: string;
+    name: string;
+    icon: IconName | null;
+    sites: Site[];
+  }
+
+  const groupedSites = $derived.by((): SiteGroup[] | null => {
+    if (sortKey !== 'default' || activeFilter !== 'all') return null;
+    if (keyword.trim() || searchResults) return null;
+    if (orderedSites.length < AUTO_GROUP_MIN) return null;
+
+    const buckets = new Map<number | null, Site[]>();
+    for (const site of orderedSites) {
+      const key = site.category_id ?? null;
+      const list = buckets.get(key);
+      if (list) list.push(site);
+      else buckets.set(key, [site]);
+    }
+
+    // 分类按后台设定的顺序排，未分类兜到最后。
+    const groups: SiteGroup[] = [];
+    for (const category of categories) {
+      const list = buckets.get(category.id);
+      if (list && list.length > 0) {
+        groups.push({
+          key: `cat-${category.id}`,
+          name: category.name,
+          icon: categoryIcon(category.icon),
+          sites: list
+        });
+        buckets.delete(category.id);
+      }
+    }
+    const rest: Site[] = [];
+    for (const list of buckets.values()) rest.push(...list);
+    if (rest.length > 0) groups.push({ key: 'none', name: '未分类', icon: null, sites: rest });
+
+    return groups.length > 1 ? groups : null;
   });
 
   const resultLabel = $derived(
@@ -299,6 +359,50 @@
   </header>
 
   <main id="main" tabindex="-1" class="pt-main">
+  {#snippet siteCard(site: Site)}
+    <li>
+      <a
+        class="pt-card"
+        href={sitePath(site)}
+        target="_blank"
+        rel="noopener noreferrer"
+        onclick={(event) => {
+          event.preventDefault();
+          openSite(site);
+        }}
+      >
+        <span class="pt-card__top">
+          <span class="pt-card__icon">
+            {#if site.icon_url}
+              <img src={site.icon_url} alt="" width="52" height="52" loading="lazy" />
+            {:else}
+              <span class="pt-card__letter" aria-hidden="true">{initialOf(site.title)}</span>
+            {/if}
+          </span>
+          <span class="pt-card__identity">
+            <span class="pt-card__title" title={site.title}>{site.title}</span>
+            <span class="pt-card__address" title={site.url}>{siteAddress(site)}</span>
+          </span>
+          {#if site.is_pinned}
+            <span class="pt-card__pin" title="常用站点">
+              <Icon name="star" size={13} label="常用站点" />
+            </span>
+          {/if}
+        </span>
+
+        {#if site.description && site.description.trim()}
+          <span class="pt-card__desc" title={site.description}>{site.description}</span>
+        {/if}
+
+        <span class="pt-card__meta">
+          <span class="pt-card__category">{categoryName(site.category_id ?? -1)}</span>
+          <span class="pt-card__clicks">{formatCount(site.click_count)} 次访问</span>
+        </span>
+        <Icon name="arrowRight" size={15} cssClass="pt-card__go" />
+      </a>
+    </li>
+  {/snippet}
+
     <section class="pt-hero" aria-labelledby="pt-title">
       <span class="pt-hero__glow" aria-hidden="true"></span>
       <div class="pt-hero__inner">
@@ -329,8 +433,8 @@
                 event.stopPropagation();
                 clearSearch();
               }
-              if (event.key === 'Enter' && filteredSites.length > 0) {
-                openSite(filteredSites[0]);
+              if (event.key === 'Enter' && orderedSites.length > 0) {
+                openSite(orderedSites[0]);
               }
             }}
           />
@@ -417,6 +521,15 @@
 
       <div class="pt-toolbar__meta">
         <span class="pt-result" aria-live="polite">{searching ? '检索中…' : resultLabel}</span>
+        <label class="pt-sort">
+          <span class="pt-sort__label">排序</span>
+          <select class="pt-sort__select" bind:value={sortKey} aria-label="站点排序方式">
+            <option value="default">默认顺序</option>
+            <option value="hot">最常访问</option>
+            <option value="new">最近入库</option>
+            <option value="name">按名称</option>
+          </select>
+        </label>
         <div class="pt-view" role="group" aria-label="视图切换">
           <button
             type="button"
@@ -496,56 +609,38 @@
         </EmptyState>
       {/if}
     {:else}
-      <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-      <ul
-        class={viewMode === 'list' ? 'pt-grid pt-grid--list' : 'pt-grid'}
-        bind:this={gridEl}
-        onkeydown={handleGridKey}
-      >
-        {#each filteredSites as site (site.id)}
-          <li>
-            <a
-              class="pt-card"
-              href={sitePath(site)}
-              target="_blank"
-              rel="noopener noreferrer"
-              onclick={(event) => {
-                event.preventDefault();
-                openSite(site);
-              }}
-            >
-              <span class="pt-card__top">
-                <span class="pt-card__icon">
-                  {#if site.icon_url}
-                    <img src={site.icon_url} alt="" width="52" height="52" loading="lazy" />
-                  {:else}
-                    <span class="pt-card__letter" aria-hidden="true">{initialOf(site.title)}</span>
-                  {/if}
-                </span>
-                <span class="pt-card__identity">
-                  <span class="pt-card__title" title={site.title}>{site.title}</span>
-                  <span class="pt-card__address" title={site.url}>{siteAddress(site)}</span>
-                </span>
-                {#if site.is_pinned}
-                  <span class="pt-card__pin" title="常用站点">
-                    <Icon name="star" size={13} label="常用站点" />
-                  </span>
-                {/if}
-              </span>
-
-              {#if site.description && site.description.trim()}
-                <span class="pt-card__desc" title={site.description}>{site.description}</span>
-              {/if}
-
-              <span class="pt-card__meta">
-                <span class="pt-card__category">{categoryName(site.category_id ?? -1)}</span>
-                <span class="pt-card__clicks">{formatCount(site.click_count)} 次访问</span>
-              </span>
-              <Icon name="arrowRight" size={15} cssClass="pt-card__go" />
-            </a>
-          </li>
-        {/each}
-      </ul>
+      {#if groupedSites}
+        <div class="pt-groups" bind:this={gridEl}>
+          {#each groupedSites as group (group.key)}
+            <section class="pt-group">
+              <header class="pt-group__head">
+                <h2 class="pt-group__title">
+                  {#if group.icon}<Icon name={group.icon} size={15} />{/if}
+                  <span>{group.name}</span>
+                </h2>
+                <span class="pt-group__count">{group.sites.length}</span>
+              </header>
+              <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+              <ul class={viewMode === 'list' ? 'pt-grid pt-grid--list' : 'pt-grid'}>
+                {#each group.sites as site (site.id)}
+                  {@render siteCard(site)}
+                {/each}
+              </ul>
+            </section>
+          {/each}
+        </div>
+      {:else}
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <ul
+          class={viewMode === 'list' ? 'pt-grid pt-grid--list' : 'pt-grid'}
+          bind:this={gridEl}
+          onkeydown={handleGridKey}
+        >
+          {#each orderedSites as site (site.id)}
+            {@render siteCard(site)}
+          {/each}
+        </ul>
+      {/if}
     {/if}
   </main>
 
@@ -1020,6 +1115,38 @@
     white-space: nowrap;
   }
 
+  .pt-sort {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 34px;
+    padding: 0 6px 0 10px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    white-space: nowrap;
+  }
+
+  .pt-sort__select {
+    height: 26px;
+    padding: 0 4px;
+    background: transparent;
+    border: 0;
+    color: var(--text);
+    font: inherit;
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+  }
+
+  .pt-sort__select:focus-visible {
+    outline: 2px solid var(--accent-500);
+    outline-offset: 1px;
+    border-radius: var(--radius-sm);
+  }
+
   .pt-view {
     display: inline-flex;
     gap: 2px;
@@ -1081,6 +1208,46 @@
     flex-direction: column;
     gap: var(--space-2);
     padding-top: 2px;
+  }
+
+  /* ---------- 分组浏览（站点多了以后按分类分段） ---------- */
+  .pt-groups {
+    display: flex;
+    flex-direction: column;
+    gap: var(--space-6);
+  }
+
+  .pt-group__head {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-3);
+    padding-bottom: var(--space-2);
+    border-bottom: 1px solid var(--border-subtle, var(--border));
+  }
+
+  .pt-group__title {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    margin: 0;
+    font-size: var(--text-md);
+    font-weight: var(--weight-semibold);
+    color: var(--text);
+  }
+
+  .pt-group__title :global(svg) {
+    color: var(--accent-text);
+  }
+
+  .pt-group__count {
+    padding: 1px 8px;
+    border-radius: 999px;
+    background: var(--surface-2);
+    border: 1px solid var(--border);
+    color: var(--text-muted);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
   }
 
   /* ---------- 站点卡片（网格） ---------- */

@@ -713,6 +713,20 @@ struct Finalized {
     replaced: bool,
 }
 
+/// 依据标题 / 简介 / 站点标识推断分类，看不出来时返回 `None`。
+async fn auto_category(
+    state: &AppState,
+    title: &str,
+    description: &str,
+    slug: &str,
+) -> Option<i64> {
+    let categories = crate::store::categories::list(&state.db).await.ok()?;
+    if categories.is_empty() {
+        return None;
+    }
+    crate::categorize::classify(title, description, slug, &categories).map(|hit| hit.id)
+}
+
 /// 从暂存目录识别资源包里的图标并落库，返回 `/icons/<name>`。
 async fn detect_icon(state: &AppState, dir: &Path) -> Option<String> {
     let probe = dir.to_path_buf();
@@ -792,6 +806,9 @@ async fn finalize_site(
         cleanup_dir(staging).await;
         return Err(ApiError::internal(format!("落盘站点目录失败：{err}")));
     }
+    // 分类过去只能人工挑，导入后新站点一律「未分类」。这里按标题 / 简介 / 标识
+    // 推断一个最贴近的既有分类，推断不出来就留空，等人工归位。
+    let category_id = auto_category(state, &title, &description, slug).await;
     let input = SiteInput {
         title,
         // 托管站点存站内路径：换域名、换端口或走反向代理后链接依然有效，
@@ -799,7 +816,7 @@ async fn finalize_site(
         url: format!("/s/{slug}/"),
         description,
         icon_url: icon_url.unwrap_or_default(),
-        category_id: None,
+        category_id,
         slug: Some(slug.to_owned()),
         sort_order: None,
         is_pinned: false,

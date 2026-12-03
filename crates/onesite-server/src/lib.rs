@@ -7,6 +7,7 @@ pub mod api;
 pub mod archive;
 pub mod assets;
 pub mod auth;
+pub mod categorize;
 pub mod cli;
 pub mod error;
 pub mod hosting;

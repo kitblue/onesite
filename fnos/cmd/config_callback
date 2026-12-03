@@ -1,0 +1,10 @@
+#!/bin/bash
+# 属性设置变更后回调：不再写设置文件、不再重启服务。
+# 后台设置改动由 OneSite 自身落库并即时生效，避免应用中心覆盖用户配置。
+DIR="$(cd "$(dirname "$0")" && pwd)"
+. "${DIR}/config"
+. "${DIR}/common"
+
+step_log "config_callback"
+print_log "属性设置无运行参数可保存；请在 OneSite 后台「设置」里调整站点目录、上传与安全选项"
+exit 0

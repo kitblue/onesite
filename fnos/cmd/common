@@ -1,0 +1,28 @@
+#!/bin/bash
+
+print_log() {
+    if [ -z "${SVC_QUIET}" ]; then
+        echo "$(date +'%Y-%m-%d %H:%M:%S') [${TRIM_APPNAME:-onesite}] $*" >&2
+    fi
+}
+
+step_log() {
+    print_log "step=$1 status=${TRIM_APP_STATUS:-unknown}"
+}
+
+rotate_log() {
+    log_file="$1"
+    [ -f "${log_file}" ] || return 0
+    size=$(wc -c <"${log_file}" 2>/dev/null || echo 0)
+    if [ "${size}" -gt 10485760 ]; then
+        mv -f "${log_file}" "${log_file}.1" 2>/dev/null || true
+    fi
+}
+
+check_layout() {
+    mkdir -p "${APP_HOME}" "${LOG_DIR}" "${APP_HOME}/data" "${APP_HOME}/tmp-unzip" 2>/dev/null || true
+    touch "${LOG_FILE}" 2>/dev/null || true
+    chmod 700 "${APP_HOME}" "${LOG_DIR}" 2>/dev/null || true
+    chmod 600 "${LOG_FILE}" 2>/dev/null || true
+}
+

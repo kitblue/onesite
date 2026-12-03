@@ -1,0 +1,13 @@
+[{
+  "stepTitle": "卸载 OneSite",
+  "items": [{
+    "type": "radio",
+    "field": "wizard_delete_data",
+    "label": "是否删除已部署站点、zip 包、导航数据库与日志等应用数据",
+    "options": [
+      {"label": "仅卸载应用，保留全部数据（重装可继续使用）", "value": "false"},
+      {"label": "同时删除已部署站点、zip 包与导航数据", "value": "true"}
+    ],
+    "rules": [{"required": true, "message": "请选择是否保留应用数据"}]
+  }]
+}]

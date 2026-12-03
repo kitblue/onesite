@@ -1,0 +1,83 @@
+#!/bin/bash
+. "$(dirname "$0")/config"
+. "$(dirname "$0")/common"
+
+ensure_layout() {
+    mkdir -p "${APP_HOME}" "${LOG_DIR}" "${APP_HOME}/data" "${APP_HOME}/data/icons" 2>/dev/null || true
+    chmod 700 "${APP_HOME}" "${LOG_DIR}" "${APP_HOME}/data" 2>/dev/null || true
+    if [ ! -f "${ENV_FILE}" ]; then
+        {
+            echo "# OneSite 运行参数，修改后重启应用生效"
+            echo "# ONESITE_BIND 监听地址，默认 0.0.0.0；ONESITE_LOG_LEVEL 临时调日志级别"
+            echo "ONESITE_BIND=${APP_BIND}"
+        } >"${ENV_FILE}"
+    fi
+    chmod 600 "${ENV_FILE}" 2>/dev/null || true
+}
+
+report_dirs() {
+    if [ -n "${DATA_SHARE_PATHS}" ]; then
+        print_log "share root from TRIM_DATA_SHARE_PATHS=${DATA_SHARE_PATHS}"
+    else
+        print_log "share root not provided by framework, fallback to app data dir"
+    fi
+    print_log "app data dir: ${APP_HOME}"
+    print_log "binary:       ${APP_BIN}"
+    print_log "portal:       http://<nas-ip>:${APP_PORT}/"
+    print_log "admin:        http://<nas-ip>:${APP_PORT}/admin"
+    print_log "站点目录、上传上限、登录有效期、反代/HTTPS、日志文件上限统一在后台「设置」里改，不写入应用中心属性设置"
+    print_log "默认账号 admin / 默认口令 123456，首次登录后必须先修改口令"
+}
+
+install_init() {
+    step_log "install_init"
+    ensure_layout
+}
+
+install_callback() {
+    step_log "install_callback"
+    ensure_layout
+    report_dirs
+}
+
+upgrade_init() {
+    step_log "upgrade_init"
+    stop_all >/dev/null 2>&1 || true
+}
+
+# 升级只替换程序本体：/vol<n>/@appcenter/onesite 整体换新，
+# ${APPDATA}、${APPHOME} 与共享目录原样保留。这里刻意不做数据迁移、
+# 不生成备份文件、不改写数据库，只确保目录存在并打印现状。
+upgrade_callback() {
+    step_log "upgrade_callback"
+    ensure_layout
+    report_dirs
+    print_log "升级完成：数据库（data/onesite.db）与站点目录未做任何转换或备份"
+    if [ -f "${APP_HOME}/onesite.settings" ]; then
+        print_log "检测到旧版设置文件 ${APP_HOME}/onesite.settings：新版本已不再读取，可自行删除；若曾在那里改过站点目录，请在后台「设置」重新填写"
+    fi
+}
+
+uninstall_init() {
+    step_log "uninstall_init"
+    stop_all >/dev/null 2>&1 || true
+}
+
+uninstall_callback() {
+    step_log "uninstall_callback"
+    stop_all >/dev/null 2>&1 || true
+    if [ "${wizard_delete_data:-false}" = "true" ]; then
+        if [ -n "${APP_HOME}" ] && [ -d "${APP_HOME}" ]; then
+            rm -rf "${APP_HOME}"
+            print_log "application data removed: ${APP_HOME}"
+        fi
+        if [ -n "${DATA_SHARE_PATHS}" ]; then
+            for d in $(echo "${DATA_SHARE_PATHS}" | tr ':' ' '); do
+                if [ -n "${d}" ] && [ -d "${d}" ]; then
+                    rm -rf "${d}"
+                    print_log "shared data removed: ${d}"
+                fi
+            done
+        fi
+    fi
+}

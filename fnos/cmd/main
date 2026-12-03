@@ -1,0 +1,19 @@
+#!/bin/bash
+set -u
+DIR="$(cd "$(dirname "$0")" && pwd)"
+. "${DIR}/config"
+. "${DIR}/common"
+. "${DIR}/service"
+
+action="${1:-}"
+case "${action}" in
+    start) start_all ;;
+    stop) stop_all ;;
+    restart) stop_all; sleep 1; start_all ;;
+    status) status_all ;;
+    *)
+        print_log "usage: main {start|stop|restart|status}"
+        exit 1
+        ;;
+esac
+exit $?

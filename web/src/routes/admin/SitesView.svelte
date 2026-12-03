@@ -47,6 +47,10 @@
   let formError = $state('');
   let pendingDelete = $state<Site | null>(null);
   let techBusy = $state(false);
+  /** 正在重识别元信息的站点 id；null 表示空闲。 */
+  let recognizingId = $state<number | null>(null);
+  /** 当前页批量重识别进行中。 */
+  let recognizingAll = $state(false);
 
   /* ------------------------------ 上传 zip 建站 ------------------------------ */
   let importOpen = $state(false);
@@ -635,6 +639,58 @@
     void load();
   }
 
+  /** 重新识别单个站点的标题/简介/分类：不覆盖已设置的分类，只补空缺。 */
+  async function recognizeSite(site: Site): Promise<void> {
+    if (recognizingId !== null || recognizingAll) return;
+    recognizingId = site.id;
+    flash = '';
+    error = '';
+    try {
+      const result = await api.recognizeSite(site.id, false);
+      const suggestion = result.suggestion;
+      const labels: Record<string, string> = { title: '标题', description: '简介', category: '分类' };
+      const changed = result.applied.map((key) => labels[key] ?? key);
+      const tail = suggestion.category_name
+        ? `建议分类「${suggestion.category_name}」`
+        : '未匹配到分类';
+      items = items.map((item) => (item.id === site.id ? result.site : item));
+      flash = changed.length
+        ? `已重新识别「${site.title}」：更新${changed.join('、')}`
+        : `「${site.title}」信息已是最新，${tail}`;
+      onchanged?.();
+    } catch (err) {
+      error = errorText(err, '重新识别站点信息失败');
+    } finally {
+      recognizingId = null;
+    }
+  }
+
+  /** 当前页批量重识别：站点重新部署、或识别规则升级后一次性补齐元信息。 */
+  async function recognizePage(): Promise<void> {
+    if (recognizingAll || recognizingId !== null || items.length === 0) return;
+    recognizingAll = true;
+    flash = '';
+    error = '';
+    let done = 0;
+    const failures: string[] = [];
+    try {
+      for (const site of items) {
+        try {
+          await api.recognizeSite(site.id, false);
+          done += 1;
+        } catch (err) {
+          failures.push(`${site.title}：${errorText(err, '失败')}`);
+        }
+      }
+      await load();
+      flash = `已重新识别当前页 ${done} 个站点${failures.length ? `，${failures.length} 个失败` : ''}`;
+      if (failures.length) error = failures.slice(0, 3).join('；');
+      onchanged?.();
+    } finally {
+      recognizingAll = false;
+    }
+  }
+
   let searchTimer: ReturnType<typeof setTimeout> | undefined;
 
   function onSearchInput(): void {
@@ -671,6 +727,13 @@
           void loadCategories();
         }}
       >刷新</button>
+      <button
+        class="ad-btn"
+        type="button"
+        title="对当前页站点依次重识别标题、简介与分类（不覆盖已有分类）"
+        disabled={recognizingAll || items.length === 0}
+        onclick={() => void recognizePage()}
+      >{recognizingAll ? '识别中…' : '重识别当前页'}</button>
       <button class="ad-btn" type="button" onclick={openImport}>导入站点</button>
       <button class="ad-btn ad-btn--primary" type="button" onclick={openCreate}>新增站点</button>
     </div>
@@ -815,6 +878,15 @@
                     <td>
                       <div class="ad-table__actions">
                         <button class="ad-btn ad-btn--sm" type="button" onclick={() => openEdit(site)}>编辑</button>
+                        <button
+                          class="ad-btn ad-btn--sm"
+                          type="button"
+                          title="按托管目录里的 title / README / package.json 重新识别标题、简介与分类"
+                          disabled={recognizingId === site.id || recognizingAll}
+                          onclick={() => void recognizeSite(site)}
+                        >
+                          {recognizingId === site.id ? '识别中…' : '重识别'}
+                        </button>
                         <button class="ad-btn ad-btn--sm" type="button" onclick={() => void copyLink(sitePath(site))}>复制链接</button>
                         <button class="ad-btn ad-btn--sm ad-btn--danger" type="button" onclick={() => (pendingDelete = site)}>
                           删除

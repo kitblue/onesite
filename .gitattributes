@@ -1,0 +1,14 @@
+﻿* text=auto eol=lf
+*.png binary
+*.PNG binary
+*.jpg binary
+*.ico binary
+*.fpk binary
+*.tgz binary
+*.wasm binary
+fnos/cmd/* text eol=lf
+fnos/config/* text eol=lf
+fnos/wizard/* text eol=lf
+fnos/ui/config text eol=lf
+fnos/ui/index.html text eol=lf
+fnos/manifest text eol=lf

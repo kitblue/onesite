@@ -1,0 +1,23 @@
+#!/bin/bash
+# OneSite 运行参数：只保留启动必需品与框架下发变量。
+# 站点目录、上传上限、登录有效期、反代/HTTPS、日志文件上限一律在 OneSite 后台「设置」里维护，
+# 应用中心不再提供这些配置项，也不再往应用数据目录写设置文件。
+APPDEST="${TRIM_APPDEST:-$(cd "$(dirname "$0")/.." && pwd)}"
+APP_HOME="${TRIM_PKGVAR:-${APPDEST}/var}"
+APP_BIN="${APPDEST}/bin/onesite-server"
+APP_PID_FILE="${APP_HOME}/onesite.pid"
+LOG_DIR="${APP_HOME}/logs"
+LOG_FILE="${LOG_DIR}/onesite.log"
+ENV_FILE="${APP_HOME}/onesite.env"
+APP_PORT="${TRIM_SERVICE_PORT:-8790}"
+APP_BIND="${ONESITE_BIND:-0.0.0.0}"
+# 共享目录由 config/resource 的 data-share 声明，框架通过 TRIM_DATA_SHARE_PATHS 下发；
+# 应用设置页「授权目录」的结果经 TRIM_DATA_ACCESSIBLE_PATHS 下发（同 fnvault 口径）
+DATA_SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}"
+DATA_ACCESSIBLE_PATHS="${TRIM_DATA_ACCESSIBLE_PATHS:-}"
+# 共享目录根（形如 /vol1/@appshare/OneSite）：后台默认数据目录即 ${APPSHARE}
+DATA_SHARE_ROOT="${DATA_SHARE_PATHS%%:*}"
+SVC_QUIET=""
+# 仅保留排查用途：临时调日志级别可在启动环境里给 ONESITE_LOG_LEVEL
+ONESITE_LOG_LEVEL="${ONESITE_LOG_LEVEL:-}"
+export ONESITE_LOG_LEVEL

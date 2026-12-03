@@ -258,6 +258,132 @@ pub async fn set_visibility(
     Ok(json_ok(site))
 }
 
+/// 重新识别请求体：默认直接写回，`overwrite_category` 允许覆盖已有分类。
+#[derive(Debug, Default, Deserialize)]
+pub struct RecognizeRequest {
+    /// 缺省为 `true`：识别结果直接写入站点。
+    #[serde(default)]
+    pub apply: Option<bool>,
+    /// 缺省为 `false`：站点已有分类时保留人工选择。
+    #[serde(default)]
+    pub overwrite_category: Option<bool>,
+}
+
+/// `POST /api/sites/{id}/recognize`
+///
+/// 对站点托管目录重跑一次元数据识别（标题 / 简介 / 分类），用于：
+/// - 识别规则升级后，把既有站点的旧标题刷新成新规则的结果；
+/// - 手工改过标题又想要回自动识别值。
+///
+/// 图标不在本接口处理，避免覆盖用户自定义图标（候选仍走 `/icon-candidates`）。
+pub async fn recognize_info(
+    State(state): State<AppState>,
+    session: Session,
+    headers: HeaderMap,
+    Path(id): Path<i64>,
+    payload: Result<Json<RecognizeRequest>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    require_csrf(&headers, &state)?;
+    let request = payload.map(|Json(value)| value).unwrap_or_default();
+    let site = sites::find(&state.db, id).await?.ok_or_else(|| {
+        ApiError::new(
+            StatusCode::NOT_FOUND,
+            "site_not_found",
+            format!("站点 {id} 不存在，可能已被删除"),
+        )
+    })?;
+    let Some(slug) = site.slug.clone().filter(|value| !value.is_empty()) else {
+        return Err(ApiError::bad_request(
+            "site_not_hosted",
+            "该站点没有托管目录，无法识别".to_owned(),
+        ));
+    };
+
+    let dirs = crate::paths::resolve(&state).await;
+    let site_dir = dirs.sites_dir.join(&slug);
+    if !site_dir.is_dir() {
+        return Err(ApiError::bad_request(
+            "site_dir_missing",
+            format!("站点目录不存在：{}", site_dir.display()),
+        ));
+    }
+
+    // 目录探测要读文件，放阻塞线程里跑，避免卡住异步运行时。
+    let probe_dir = site_dir.clone();
+    let probe_slug = slug.clone();
+    let identity =
+        tokio::task::spawn_blocking(move || crate::naming::from_dir(&probe_dir, &probe_slug))
+            .await
+            .map_err(|err| ApiError::internal(format!("识别任务失败：{err}")))?;
+
+    let description = identity.description.clone().unwrap_or_default();
+    let categories = crate::store::categories::list(&state.db).await?;
+    let matched = crate::categorize::classify(&identity.title, &description, &slug, &categories);
+
+    let mut applied: Vec<&'static str> = Vec::new();
+    let mut updated = site.clone();
+    if request.apply.unwrap_or(true) {
+        let category_id = if request.overwrite_category.unwrap_or(false) {
+            matched.as_ref().map(|hit| hit.id).or(site.category_id)
+        } else {
+            site.category_id.or_else(|| matched.as_ref().map(|hit| hit.id))
+        };
+        let input = SiteInput {
+            title: identity.title.clone(),
+            url: site.url.clone(),
+            description: description.clone(),
+            icon_url: site.icon_url.clone(),
+            category_id,
+            slug: Some(slug.clone()),
+            sort_order: Some(site.sort_order),
+            is_pinned: site.is_pinned,
+            is_visible: site.is_visible,
+        };
+        if !identity.title.is_empty() && identity.title != site.title {
+            applied.push("title");
+        }
+        if !description.is_empty() && description != site.description {
+            applied.push("description");
+        }
+        if category_id != site.category_id {
+            applied.push("category");
+        }
+        updated = sites::update(&state.db, id, input).await?;
+    }
+
+    record_audit(
+        &state,
+        Some(session.0.user.id),
+        "site.recognize",
+        format!("site:{id}"),
+        format!(
+            "title={};applied={:?};category={}",
+            identity.title,
+            applied,
+            matched
+                .as_ref()
+                .map(|hit| hit.name.clone())
+                .unwrap_or_else(|| "-".to_owned())
+        ),
+        &headers,
+    )
+    .await;
+
+    Ok(json_ok(json!({
+        "suggestion": {
+            "title": identity.title,
+            "description": description,
+            "name_source": identity.source.as_str(),
+            "entry_dir": identity.entry_dir,
+            "category_id": matched.as_ref().map(|hit| hit.id),
+            "category_name": matched.as_ref().map(|hit| hit.name.clone()),
+            "category_score": matched.as_ref().map(|hit| hit.score),
+        },
+        "applied": applied,
+        "site": updated,
+    })))
+}
+
 /// `POST /api/sites/reorder`
 pub async fn reorder(
     State(state): State<AppState>,

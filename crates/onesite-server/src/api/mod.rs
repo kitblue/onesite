@@ -87,6 +87,7 @@ pub fn router(state: AppState) -> Router {
             get(sites::detail).put(sites::update).delete(sites::delete),
         )
         .route("/api/sites/{id}/visibility", post(sites::set_visibility))
+        .route("/api/sites/{id}/recognize", post(sites::recognize_info))
         // 站点图标候选：从托管目录里识别站点自带图标，后台图标控件一键选用
         .route(
             "/api/sites/{id}/icon-candidates",

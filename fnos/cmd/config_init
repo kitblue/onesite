@@ -1,0 +1,10 @@
+#!/bin/bash
+# 属性设置变更前回调：OneSite 不再暴露运行设置项，这里只记录日志，不动任何数据
+DIR="$(cd "$(dirname "$0")" && pwd)"
+. "${DIR}/config"
+. "${DIR}/common"
+
+step_log "config_init"
+mkdir -p "${APP_HOME}" "${LOG_DIR}" 2>/dev/null || true
+print_log "属性设置变更：运行参数统一由 OneSite 后台「设置」维护，本次不写入任何配置"
+exit 0

@@ -42,3 +42,4 @@ __pycache__/
 /web/probe.ts
 /web/temp_check.cjs
 /web/temp_newviews/
+/bin/

@@ -338,9 +338,12 @@ async fn portal_bootstrap_and_search_hide_invisible_sites() {
     let sites = data["sites"].as_array().expect("应返回站点数组");
     assert_eq!(sites.len(), 1, "门户不得下发隐藏站点");
     assert_eq!(sites[0]["title"], json!("公开站点"));
+    let categories = data["categories"].as_array().expect("应返回分类数组");
     assert!(
-        data["categories"].as_array().unwrap().len() >= 6,
-        "应下发预置分类"
+        categories
+            .iter()
+            .all(|item| item["site_count"].as_i64().unwrap_or(0) > 0),
+        "门户不下发空分类"
     );
     assert_eq!(data["stats"]["total_sites"], json!(1));
     assert!(data["settings"]["site_name"].is_string());

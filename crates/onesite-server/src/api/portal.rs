@@ -35,7 +35,12 @@ pub async fn bootstrap(State(state): State<AppState>) -> Result<Json<Value>, Api
         .iter()
         .map(|site| serde_json::to_value(site).unwrap_or(Value::Null))
         .collect();
-    let category_list = categories::list(&state.db).await?;
+    // 门户只下发真的有站点的分类：空分类出现在筛选栏里只会让人以为筛坏了。
+    let category_list: Vec<_> = categories::list(&state.db)
+        .await?
+        .into_iter()
+        .filter(|category| category.site_count > 0)
+        .collect();
     let stats = sites::portal_stats(&state.db).await?;
     let flat = settings::load(&state.db).await?;
     let grouped = settings::group(&flat);

@@ -13,6 +13,15 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.17] - 2026-12-03
+### 新增
+- **站点分类自动识别**：新建与导入站点时按标题、描述、访问路径打分推断分类，新增 `crates/onesite-server/src/categorize.rs`，描述命中权重高于名称权重，低于阈值不强行归类；覆盖导入保留原有分类。
+- **站点信息识别加强**：技术指纹新增 ECharts、Leaflet、MapLibre / Mapbox GL、D3、Chart.js、Alpine.js、htmx（`RULES_VERSION` 升到 3）；标题清洗新增去括号噪声与去描述性尾巴；缺简介时回退 README 摘要，缺图标时回退页面 logo 链接。
+- **后台一键重识别**：站点列表新增单站「重识别」与「重识别当前页」，调用 `POST /api/sites/{id}/recognize` 按新规则刷新名称、简介、分类与技术信息，避免老站点停留在旧规则结果。
+
+### 变更
+- **门户适配站点较多的场景**：门户不再下发没有可见站点的空分类；站点达到 18 个以上时按分类自动分组；新增排序「默认顺序 / 最常访问 / 最近入库 / 按名称」；卡片摘要与网格渲染复用同一套逻辑。
+
 ## [0.1.16] - 2026-12-03
 ### 变更
 - **复制按钮补齐兜底**：后台常用局域网 http 地址访问（如 `http://192.168.31.112:8790`），这类非安全上下文里浏览器不提供 `navigator.clipboard`，复制按钮原来点了没有任何反应。现在统一走 `web/src/lib/clipboard.ts`：优先 Clipboard API，不可用时退回隐藏 textarea + `execCommand('copy')`，失败明确提示手动选中。

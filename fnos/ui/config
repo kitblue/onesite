@@ -1,0 +1,13 @@
+{
+    ".url": {
+        "onesite.Application": {
+            "title": "OneSite 导航",
+            "icon": "images/icon_{0}.png",
+            "protocol": "http",
+            "type": "url",
+            "port": "8790",
+            "url": "/",
+            "allUsers": true
+        }
+    }
+}

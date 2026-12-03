@@ -1,0 +1,8 @@
+#!/bin/bash
+DIR="$(cd "$(dirname "$0")" && pwd)"
+. "${DIR}/config"
+. "${DIR}/common"
+. "${DIR}/service"
+. "${DIR}/package"
+
+install_init >"${TRIM_TEMP_LOGFILE:-/dev/null}" 2>&1

@@ -37,6 +37,8 @@ const DIR_PROBE_DEPTH: usize = 1;
 const ICON_LIMIT: u64 = 512 * 1024;
 /// 自动提取的描述长度上限，与站点描述的存储上限一致。
 const DESCRIPTION_LIMIT: usize = 512;
+/// README 摘要的最短长度：太短说明只是标签或词语，不足以当介绍。
+const MIN_SUMMARY_CHARS: usize = 12;
 
 /// 名称来源，用于审计与前端提示。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -88,6 +90,8 @@ struct Candidates {
     readme_heading: Option<String>,
     package_name: Option<String>,
     description: Option<String>,
+    /// README 首段摘要：页面没写 meta description 时作为站点介绍兜底。
+    readme_summary: Option<String>,
     entry_dir: Option<String>,
 }
 
@@ -134,6 +138,9 @@ pub fn from_zip<R: Read + Seek>(reader: R, stem: &str) -> WebIdentity {
         .and_then(|(index, _)| read_zip_text(&mut zip, *index));
     let package_json = find_entry(&entries, base, &["package.json"])
         .and_then(|(index, _)| read_zip_text(&mut zip, index));
+    let readme_text = find_entry(&entries, base, &["readme.md"])
+        .and_then(|(index, _)| read_zip_text(&mut zip, index));
+    let readme_summary = readme_text.as_deref().and_then(extract_readme_summary);
     let candidates = Candidates {
         title_tag: index_html.as_deref().and_then(extract_title),
         manifest_name: find_entry(
@@ -145,9 +152,8 @@ pub fn from_zip<R: Read + Seek>(reader: R, stem: &str) -> WebIdentity {
         .and_then(|json| {
             json_string_field(&json, "name").or_else(|| json_string_field(&json, "short_name"))
         }),
-        readme_heading: find_entry(&entries, base, &["readme.md"])
-            .and_then(|(index, _)| read_zip_text(&mut zip, index))
-            .and_then(|md| extract_readme_heading(&md)),
+        readme_heading: readme_text.as_deref().and_then(extract_readme_heading),
+        readme_summary: readme_summary.clone(),
         package_name: package_json
             .as_deref()
             .and_then(|json| json_string_field(json, "name")),
@@ -159,7 +165,8 @@ pub fn from_zip<R: Read + Seek>(reader: R, stem: &str) -> WebIdentity {
                     .as_deref()
                     .and_then(|json| json_string_field(json, "description"))
             })
-            .and_then(|raw| sanitize_description(&raw)),
+            .and_then(|raw| sanitize_description(&raw))
+            .or_else(|| readme_summary.clone()),
         entry_dir: index_entry.and_then(|(_, name)| entry_dir_of(&name, base)),
     };
     resolve(stem, candidates)
@@ -186,6 +193,8 @@ pub fn from_dir(root: &Path, stem: &str) -> WebIdentity {
         find_dir_file(&base, &["index.html", "index.htm"]).and_then(|path| read_text_file(&path));
     let package_json =
         find_dir_file(&base, &["package.json"]).and_then(|path| read_text_file(&path));
+    let readme_text = find_dir_file(&base, &["readme.md"]).and_then(|path| read_text_file(&path));
+    let readme_summary = readme_text.as_deref().and_then(extract_readme_summary);
     let candidates = Candidates {
         title_tag: index_html.as_deref().and_then(extract_title),
         manifest_name: find_dir_file(
@@ -196,9 +205,8 @@ pub fn from_dir(root: &Path, stem: &str) -> WebIdentity {
         .and_then(|json| {
             json_string_field(&json, "name").or_else(|| json_string_field(&json, "short_name"))
         }),
-        readme_heading: find_dir_file(&base, &["readme.md"])
-            .and_then(|path| read_text_file(&path))
-            .and_then(|md| extract_readme_heading(&md)),
+        readme_heading: readme_text.as_deref().and_then(extract_readme_heading),
+        readme_summary: readme_summary.clone(),
         package_name: package_json
             .as_deref()
             .and_then(|json| json_string_field(json, "name")),
@@ -210,7 +218,8 @@ pub fn from_dir(root: &Path, stem: &str) -> WebIdentity {
                     .as_deref()
                     .and_then(|json| json_string_field(json, "description"))
             })
-            .and_then(|raw| sanitize_description(&raw)),
+            .and_then(|raw| sanitize_description(&raw))
+            .or_else(|| readme_summary.clone()),
         entry_dir: (base != root).then(|| {
             base.strip_prefix(root)
                 .ok()
@@ -436,10 +445,102 @@ fn sanitize_title(raw: &str) -> Option<String> {
     let unescaped = html_unescape(raw);
     let collapsed = unescaped.split_whitespace().collect::<Vec<_>>().join(" ");
     let trimmed = strip_noise_suffix(collapsed.trim());
+    let trimmed = strip_bracket_noise(trimmed);
+    let trimmed = strip_descriptive_tail(&trimmed);
+    let trimmed = trimmed.trim();
     if trimmed.is_empty() {
         return None;
     }
     Some(truncate_chars(trimmed, TITLE_LIMIT))
+}
+
+/// 括号内只有形态 / 版本说明时，连括号一起剥掉：`（源码版）`、`(离线版)`、`【演示】`。
+fn strip_bracket_noise(value: &str) -> String {
+    const NOISE: &[&str] = &[
+        "源码", "离线", "在线", "演示", "预览", "示例", "测试", "免费", "开源", "精简", "汉化",
+        "重制", "demo", "preview", "beta", "dev",
+    ];
+    let mut current = value.trim().to_owned();
+    // 至多剥三层，避免病态标题把整串吃空。
+    for _ in 0..3 {
+        let Some((open_at, close_at, open_ch)) = trailing_bracket(&current) else {
+            break;
+        };
+        let inner = &current[open_at + open_ch.len_utf8()..close_at];
+        let inner_lower = inner.to_lowercase();
+        let noisy = NOISE.iter().any(|word| inner_lower.contains(word))
+            || inner.trim().ends_with('版');
+        if !noisy {
+            break;
+        }
+        let head = current[..open_at].trim_end().to_owned();
+        if head.is_empty() {
+            break;
+        }
+        current = head;
+    }
+    current
+}
+
+/// 找出结尾的成对括号，返回（左括号位置、右括号位置、左括号字符）。
+fn trailing_bracket(text: &str) -> Option<(usize, usize, char)> {
+    let trimmed = text.trim_end();
+    let close = trimmed.chars().next_back()?;
+    let open = match close {
+        '）' => '（',
+        ')' => '(',
+        '】' => '【',
+        ']' => '[',
+        '」' => '「',
+        '》' => '《',
+        _ => return None,
+    };
+    let close_at = trimmed.len() - close.len_utf8();
+    let open_at = trimmed[..close_at].rfind(open)?;
+    Some((open_at, close_at, open))
+}
+
+/// 去掉标题末尾的描述性尾巴：
+/// `史前动物博物馆 | 给 2–6 岁孩子的免费 3D 恐龙博物馆` → `史前动物博物馆`。
+///
+/// 只在「首段本身像个完整名字」且「后续段明显是描述」时才截断，像
+/// `引力 · 太阳系模型` 这种两段都是名字的标题保持原样。
+fn strip_descriptive_tail(value: &str) -> String {
+    const SEPS: &[&str] = &[" | ", "｜", "|", " — ", " – ", " - ", "::", "·", " › ", " » "];
+    const DESCRIPTIVE_WORDS: &[&str] = &[
+        "免费", "离线", "在线", "源码", "开源", "下载", "官网", "支持", "可视化", "演示",
+        "体验", "分享", "示例", "教程", "地图", "time", "demo", "free", "online",
+        "download", "timeline", "atlas", "preview", "edition",
+    ];
+
+    let trimmed = value.trim();
+    let mut earliest: Option<(usize, &str)> = None;
+    for sep in SEPS {
+        if let Some(at) = trimmed.find(sep) {
+            if earliest.map(|(best, _)| at < best).unwrap_or(true) {
+                earliest = Some((at, sep));
+            }
+        }
+    }
+    let Some((at, sep)) = earliest else {
+        return trimmed.to_owned();
+    };
+
+    let head = trimmed[..at].trim();
+    let tail = trimmed[at + sep.len()..].trim();
+    if head.chars().count() < 2 || tail.is_empty() || is_boilerplate_title(head) {
+        return trimmed.to_owned();
+    }
+
+    let tail_lower = tail.to_lowercase();
+    let long_tail = tail.chars().count() > 10;
+    let marketing = DESCRIPTIVE_WORDS
+        .iter()
+        .any(|word| tail_lower.contains(word));
+    if !long_tail && !marketing {
+        return trimmed.to_owned();
+    }
+    head.to_owned()
 }
 
 /// 去掉 ` · GitHub`、` - 首页` 这类与项目名无关的后缀。
@@ -626,6 +727,8 @@ pub fn icon_candidates(root: &Path) -> Vec<(String, Vec<u8>)> {
     if let Some(index) = find_dir_file(root, &["index.html", "index.htm"]) {
         if let Some(html) = read_text_file(&index) {
             ordered.extend(html_icon_hrefs(&html));
+            // 没有 favicon 的站常用页面里的 logo 图当标识，排在图标之后当兜底。
+            ordered.extend(html_logo_hrefs(&html));
         }
     }
     for name in [
@@ -784,6 +887,39 @@ fn html_icon_hrefs(html: &str) -> Vec<String> {
     preferred
 }
 
+/// 页面里带 logo / brand 语义的 `<img>`，作为图标的兜底候选。
+fn html_logo_hrefs(html: &str) -> Vec<String> {
+    let lower = html.to_ascii_lowercase();
+    let mut out: Vec<String> = Vec::new();
+    let mut cursor = 0;
+    while let Some(rel) = lower[cursor..].find("<img") {
+        let start = cursor + rel;
+        let Some(end_rel) = lower[start..].find('>') else {
+            break;
+        };
+        let end = start + end_rel;
+        let tag_lower = &lower[start..end];
+        let branded = tag_lower.contains("logo")
+            || tag_lower.contains("brand")
+            || tag_lower.contains("site-mark");
+        if branded {
+            if let Some(src) = attr_value(&html[start..end], "src") {
+                let ext_ok = {
+                    let path = src.split(['?', '#']).next().unwrap_or(&src).to_ascii_lowercase();
+                    ["png", "svg", "jpg", "jpeg", "webp", "ico", "gif"]
+                        .iter()
+                        .any(|ext| path.ends_with(&format!(".{ext}")))
+                };
+                if ext_ok {
+                    out.push(src);
+                }
+            }
+        }
+        cursor = end + 1;
+    }
+    out
+}
+
 /// 取 JSON 片段里 `: "..."` 的字符串值（片段从键之后开始）。
 fn json_string_after_colon(rest: &str) -> Option<String> {
     let colon = rest.find(':')?;
@@ -827,6 +963,118 @@ fn extract_readme_heading(md: &str) -> Option<String> {
         }
     }
     None
+}
+
+/// 取 README 的首个自然段作为站点介绍。
+///
+/// 只认“像介绍”的行：跳过标题、徽章、图片、引用、表格、代码块与纯链接行，
+/// 让导入后的介绍不是仓库名重复，而是一句能看懂的话。
+fn extract_readme_summary(md: &str) -> Option<String> {
+    let mut paragraph: Vec<&str> = Vec::new();
+    let mut in_fence = false;
+    for line in md.lines() {
+        let trimmed = line.trim();
+        if trimmed.starts_with("```") || trimmed.starts_with("~~~") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        if trimmed.is_empty() {
+            if !paragraph.is_empty() {
+                break;
+            }
+            continue;
+        }
+        if is_readme_noise(trimmed) {
+            continue;
+        }
+        paragraph.push(trimmed);
+    }
+    if paragraph.is_empty() {
+        return None;
+    }
+    let cleaned = clean_markdown(&paragraph.join(" "));
+    if cleaned.chars().count() < MIN_SUMMARY_CHARS {
+        return None;
+    }
+    sanitize_description(&cleaned)
+}
+
+/// README 里不像介绍的行：标题、徽章、图片、引用、表格、分隔线、目录链接。
+fn is_readme_noise(line: &str) -> bool {
+    if line.starts_with('#')
+        || line.starts_with('>')
+        || line.starts_with('|')
+        || line.starts_with('<')
+        || line.starts_with("![")
+        || line.starts_with("[![")
+        || line.starts_with("---")
+        || line.starts_with("===")
+    {
+        return true;
+    }
+    if line.contains("shields.io") || line.contains("badge.svg") {
+        return true;
+    }
+    line.starts_with("- [") || line.starts_with("* [")
+}
+
+/// 去 Markdown 标记，只留正文。
+fn clean_markdown(raw: &str) -> String {
+    let no_images = strip_markdown_images(raw);
+    let no_links = strip_markdown_links(&no_images);
+    let no_code = no_links.replace('`', "");
+    let no_emphasis = no_code.replace("**", "").replace("__", "");
+    no_emphasis.trim().to_owned()
+}
+
+/// `![alt](url)` 整段丢弃。
+fn strip_markdown_images(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(pos) = rest.find("![") {
+        out.push_str(&rest[..pos]);
+        let tail = &rest[pos + 2..];
+        if let Some(close) = tail.find(']') {
+            let after = &tail[close + 1..];
+            if let Some(body) = after.strip_prefix('(') {
+                if let Some(end) = body.find(')') {
+                    rest = &body[end + 1..];
+                    continue;
+                }
+            }
+        }
+        out.push('!');
+        rest = &rest[pos + 1..];
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `[text](url)` 只留 `text`。
+fn strip_markdown_links(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    let mut rest = raw;
+    while let Some(pos) = rest.find('[') {
+        out.push_str(&rest[..pos]);
+        let tail = &rest[pos + 1..];
+        if let Some(close) = tail.find(']') {
+            let after = &tail[close + 1..];
+            if let Some(body) = after.strip_prefix('(') {
+                if let Some(end) = body.find(')') {
+                    out.push_str(&tail[..close]);
+                    rest = &body[end + 1..];
+                    continue;
+                }
+            }
+        }
+        out.push('[');
+        rest = tail;
+    }
+    out.push_str(rest);
+    out
 }
 
 /// 处理常见 HTML 实体，避免标题里出现 `&amp;`。
@@ -1027,6 +1275,63 @@ mod tests {
     }
 
     #[test]
+    fn readme_summary_fills_missing_description() {
+        let zip = build_zip(&[
+            (
+                "mammalia-tree-main/index.html",
+                "<html><head><title>哺乳动物演化树</title></head><body></body></html>",
+            ),
+            (
+                "mammalia-tree-main/README.md",
+                "# Mammalia-tree\n\n[![Deploy](https://img.shields.io/badge/build-passing-green)](https://example.com)\n\n![预览](./preview.png)\n\n基于 **Three.js** 的哺乳动物 2 亿年演化可视化，支持 3D 与 2D 两种浏览模式。\n\n## 用法\n\n打开即用。",
+            ),
+        ]);
+        let identity = from_zip(Cursor::new(zip), "Mammalia-tree-main");
+        let desc = identity.description.unwrap_or_default();
+        assert!(desc.contains("Three.js"), "{desc}");
+        assert!(desc.contains("2 亿年演化"), "{desc}");
+        assert!(!desc.contains("shields.io"), "{desc}");
+        assert!(!desc.contains("预览"), "{desc}");
+        assert!(!desc.contains('*'), "{desc}");
+    }
+
+    #[test]
+    fn logo_image_is_icon_fallback() {
+        let html = "<html><body><img class=\"site-logo\" src=\"./assets/logo-mark.svg\"><img src=\"./photo.jpg\"></body></html>";
+        let hrefs = html_logo_hrefs(html);
+        assert_eq!(hrefs, vec!["./assets/logo-mark.svg".to_owned()]);
+        // 外链与 data URI 交给 resolve_href 过滤，这里只保证带 logo 语义的本地图被认出。
+        let external = html_logo_hrefs("<img id=\"brand\" src=\"https://cdn.example.com/logo.png\">");
+        assert_eq!(external.len(), 1);
+    }
+
+    #[test]
+    fn meta_description_beats_readme_summary() {
+        let zip = build_zip(&[
+            (
+                "site-main/index.html",
+                "<html><head><title>时序</title><meta name=\"description\" content=\"页面自带的介绍\"></head></html>",
+            ),
+            ("site-main/README.md", "# 时序\n\nREADME 里的介绍文字，长度肯定够用。"),
+        ]);
+        let identity = from_zip(Cursor::new(zip), "site-main");
+        assert_eq!(identity.description.as_deref(), Some("页面自带的介绍"));
+    }
+
+    #[test]
+    fn readme_without_prose_has_no_description() {
+        let zip = build_zip(&[
+            ("site-main/index.html", "<html><head><title>时序</title></head></html>"),
+            (
+                "site-main/README.md",
+                "# 时序\n\n![shot](./a.png)\n\n- [文档](https://example.com)\n",
+            ),
+        ]);
+        let identity = from_zip(Cursor::new(zip), "site-main");
+        assert_eq!(identity.description, None);
+    }
+
+    #[test]
     fn title_beats_filename() {
         let zip = build_zip(&[
             (
@@ -1036,11 +1341,61 @@ mod tests {
             ("jiangshan-map-main/app.js", "console.log(1)"),
         ]);
         let identity = from_zip(Cursor::new(zip), "jiangshan-map-1.4.0.江山时序");
-        assert_eq!(identity.title, "江山时序 · 中国历史交互地图");
+        // 后半段是描述（含「地图」这类形态词），标题只留真正的名字。
+        assert_eq!(identity.title, "江山时序");
         assert_eq!(identity.source, NameSource::TitleTag);
         // 文件名可读时沿用文件名做标识，避免既有地址漂移。
         assert_eq!(identity.slug, "jiangshan-map-1-4-0");
         assert_eq!(identity.entry_dir, None);
+    }
+
+    #[test]
+    fn descriptive_tail_is_trimmed() {
+        let cases = [
+            (
+                "史前动物博物馆 | 给 2–6 岁孩子的免费 3D 恐龙博物馆",
+                "史前动物博物馆",
+            ),
+            ("古代诗词地图 · 诗人词家编年足迹 · 离线版", "古代诗词地图"),
+            ("中华历史图谱 · Chinese History Atlas", "中华历史图谱"),
+        ];
+        for (raw, expect) in cases {
+            assert_eq!(
+                sanitize_title(raw).as_deref(),
+                Some(expect),
+                "原始标题：{raw}"
+            );
+        }
+    }
+
+    #[test]
+    fn compound_name_is_kept_intact() {
+        // 两段都是名字、且第二段不长也不含形态词时不做截断。
+        assert_eq!(
+            sanitize_title("引力 · 太阳系模型").as_deref(),
+            Some("引力 · 太阳系模型")
+        );
+        assert_eq!(
+            sanitize_title("哺乳动物演化树").as_deref(),
+            Some("哺乳动物演化树")
+        );
+    }
+
+    #[test]
+    fn bracket_noise_is_stripped() {
+        assert_eq!(
+            sanitize_title("时间长河（源码版）").as_deref(),
+            Some("时间长河")
+        );
+        assert_eq!(
+            sanitize_title("江山时序 [离线版]").as_deref(),
+            Some("江山时序")
+        );
+        // 括号里是真名字的一部分时不剥离。
+        assert_eq!(
+            sanitize_title("华夏纪年（战国至现代）").as_deref(),
+            Some("华夏纪年（战国至现代）")
+        );
     }
 
     #[test]

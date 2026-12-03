@@ -263,6 +263,25 @@ export interface SiteIconCandidates {
   candidates: SiteIconCandidate[];
 }
 
+/** 站点元信息重识别的建议值：来自托管目录的 title / meta / README 与分类推断。 */
+export interface SiteRecognizeSuggestion {
+  title: string;
+  description: string;
+  /** 标题来源，如 title / manifest / readme / package。 */
+  name_source: string;
+  entry_dir: string;
+  category_id: number | null;
+  category_name: string | null;
+  category_score: number;
+}
+
+export interface SiteRecognizeResult {
+  /** 本次实际写回的字段，如 title / description / category；空数组表示没有变化。 */
+  applied: string[];
+  suggestion: SiteRecognizeSuggestion;
+  site: Site;
+}
+
 /** 分片上传会话：后端返回的分片大小与上限。 */
 export interface UploadTicket {
   upload_id: string;
@@ -489,6 +508,17 @@ export const api = {
 
   reorderSites(ids: number[]): Promise<unknown> {
     return send<unknown>('/api/sites/reorder', 'POST', { ids });
+  },
+
+  /**
+   * 重新识别站点元信息：从托管目录读 `<title>`、manifest、README、package.json，
+   * 顺带用主题词库推断分类。默认不覆盖已有分类，避免把人工整理的结果冲掉。
+   */
+  recognizeSite(id: number, overwriteCategory = false): Promise<SiteRecognizeResult> {
+    return send<SiteRecognizeResult>(`/api/sites/${id}/recognize`, 'POST', {
+      apply: true,
+      overwrite_category: overwriteCategory
+    });
   },
 
   /**
