@@ -36,13 +36,13 @@
 补充说明：
 
 - 该源索引只是仓库根目录下的一个静态 JSON，安装包直链指向 Gitea Release 资产，任何能访问这台 Gitea 的设备都可添加。
-- 目前源内登记的是 `x86` 平台的 0.1.4；其他架构需要另行出包。
+- 目前源内登记的是 `x86` 平台的 0.1.20；其他架构需要另行出包。
 - 源内容由仓库维护，改 `fnpack.json` 并提交 main 即生效，服务端不提供任何源接口。
 
 ## 目录结构
 
 ```
-v3/                              # 仓库根
+onesite/                         # 仓库根（原 v3 目录已提升为正式目录）
 ├── Cargo.toml                   # workspace 根（resolver 2，edition 2021）
 ├── config.toml                  # 运行配置示例（默认值即生产默认）
 ├── crates/
@@ -51,6 +51,7 @@ v3/                              # 仓库根
 │       ├── assets/              # 前端产物（npm run build 生成，编译期 rust-embed 嵌入）
 │       └── src/                 # main/lib/state/error/assets.rs、api/、auth/、store/（含版本化迁移）、tests/
 ├── web/                         # Svelte 5 + Vite 前端（scripts/sync-assets.mjs 同步产物）
+├── fnos/                        # fpk 骨架（manifest / ICON / cmd / config / wizard / ui），打包时只读复用
 ├── tools/build_fpk.py           # fpk 打包脚本（--version / --bin）
 └── dist/                        # fpk 产物目录（不入库）
 ```
@@ -73,7 +74,7 @@ v3/                              # 仓库根
 ## 运行
 
 ```powershell
-cd C:\Users\ike\Documents\我的工程\onesite\v3
+cd C:\Users\ike\Documents\我的工程\onesite
 cargo run --release                       # 读取 ./config.toml
 cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 ```
@@ -179,7 +180,7 @@ SQLite 开启 `WAL`、`busy_timeout=5000ms`、`foreign_keys=ON`；首启自动�
 前端产物不随仓库提交（`crates/onesite-server/assets/` 由脚本生成）：
 
 ```powershell
-cd C:\Users\ike\Documents\我的工程\onesite\v3\web
+cd C:\Users\ike\Documents\我的工程\onesite\web
 npm ci
 npm run build          # vite build + sync-assets：dist → crates/onesite-server/assets
 ```
@@ -197,7 +198,7 @@ cargo test --all
 ## 打包（fpk）
 
 ```powershell
-cd C:\Users\ike\Documents\我的工程\onesite\v3
+cd C:\Users\ike\Documents\我的工程\onesite
 # 1) musl 静态二进制（前端已 rust-embed 内嵌，无外部 assets）
 $env:CC_x86_64_unknown_linux_musl = "$PWD\tools\zigcc-musl.bat"
 $env:CARGO_TARGET_DIR = "C:\Users\ike\.cargo-target\onesite-v3"
@@ -221,7 +222,7 @@ python tools/build_fpk.py --version 1.2.3 --bin <onesite-server 路径>
 
 归档由 `tools/build_fpk.py` 内手写递归写入并按角色归一化权限（目录与 `cmd/` 下脚本 755、其余 644），不用 `tarfile` 的 `filter`——其复用 `TarInfo` 会产生成员名错位与重复条目；Windows 上 `os.chmod` 不产生 Unix 权限位，不归一化会让生命周期脚本丢失可执行位。
 
-模板静态资源只读复用 `../fpk/onesite`，不修改 2.x 目录；产物上限 8MB，当前约 2.0MB。
+打包静态资源只读复用仓库内 `fnos/` 骨架，不再依赖 2.x 模板目录；产物上限 8MB，当前约 6.3MB。
 出包前后各有一道门禁，口径与 fnvault 一致：
 
 - 写盘前 `validate_manifest`：必填键齐备、`source=thirdparty`、`platform∈{x86,arm,all}`、`install_type∈{"",root}`、`service_port` 为数字、`desc` 不换行、值不带引号（带引号会被装端按字面取到）、`desktop_applaunchname` 必须存在于 `ui/config` 的 `.url`。

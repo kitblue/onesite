@@ -8,7 +8,7 @@
     python tools/build_fpk.py --bin <onesite-server 路径>
 
 要点：
-    * 只读复用 2.x 模板目录 ../fpk/onesite（manifest / ICON / app-ui / config / wizard-uninstall），
+    * 只读复用项目内 fnos/ 骨架（manifest / ICON / ui / config / wizard / cmd），
       不修改模板本身；
     * cmd/config、cmd/service、cmd/package、cmd/config_init、cmd/config_callback、
       wizard/{install,config} 由本脚本重写；
@@ -30,7 +30,7 @@ import tarfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PROJ = os.path.dirname(HERE)
-TEMPLATE = os.path.join(os.path.dirname(PROJ), "fpk", "onesite")
+TEMPLATE = os.path.join(PROJ, "fnos")
 STAGE = os.path.join(PROJ, "build", "fpk")
 DIST = os.path.join(PROJ, "dist")
 DEFAULT_BIN = os.path.expanduser(
@@ -608,7 +608,7 @@ def copy_file(src, dst, mode=None):
 
 
 def prepare_stage(version):
-    """生成打包暂存目录：复用 2.x 模板的静态资源，重写 3.0 启动脚本。"""
+    """生成打包暂存目录：复用 fnos/ 骨架的静态资源，重写 3.0 启动脚本。"""
     if not os.path.isdir(TEMPLATE):
         raise SystemExit("模板目录不存在: %s" % TEMPLATE)
     os.makedirs(STAGE, exist_ok=True)
@@ -671,7 +671,7 @@ def build_ui():
     ui = os.path.join(STAGE, "_ui")
     img = os.path.join(ui, "images")
     os.makedirs(img, exist_ok=True)
-    src_dir = os.path.join(TEMPLATE, "app", "ui", "images")
+    src_dir = os.path.join(TEMPLATE, "ui", "images")
     copy_file(os.path.join(src_dir, "icon_64.png"), os.path.join(img, "icon_64.png"), 0o644)
     copy_file(os.path.join(src_dir, "icon_256.png"), os.path.join(img, "icon_256.png"), 0o644)
     # 飞牛按 icon_{0}.png 取图，另备 64/256 与 appname 命名的兜底文件名
@@ -684,7 +684,7 @@ def build_ui():
     with open(os.path.join(ui, "index.html"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write(html)
 
-    cfg_src = os.path.join(TEMPLATE, "app", "ui", "config")
+    cfg_src = os.path.join(TEMPLATE, "ui", "config")
     data = json.load(open(cfg_src, encoding="utf-8")) if os.path.isfile(cfg_src) else {".url": {}}
     app = data.setdefault(".url", {}).setdefault(DESKTOP_APP, {})
     app["title"] = UI_TITLE

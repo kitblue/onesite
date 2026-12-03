@@ -13,6 +13,14 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.20] - 2026-12-03
+### 变更
+- **仓库目录提升为正式版**：`v3/` 目录整体上移到 `onesite/` 根，仓库根即正式源码目录，不再保留版本目录层级；README 中的运行、前端与打包路径同步更新，目录结构图补入 `fnos/`。
+- **打包链路自包含**：`tools/build_fpk.py` 的模板来源由外部 2.x 目录 `../fpk/onesite` 改为仓库内 `fnos/`（manifest / ICON / ui / config / wizard / cmd），打包不再依赖历史版本目录，模板仍只读不改。
+
+### 移除
+- 删除 1.x / 2.x 遗留内容：旧 Java 源码 `src/`、旧构建脚本 `tools/`、旧模板与历史安装包 `fpk/`、编译产物 `build_check/`、空的 `dist/`，以及根目录旧 `README.md` 与 `temp_build205.txt`。
+
 ## [0.1.19] - 2026-12-03
 ### 新增
 - **忘记管理员口令可恢复**：新增 `onesite-server --reset-admin`。有既有管理员时改口令并置为 `admin`、强制下次登录改密、清空其登录会话；没有则按配置新建。口令来源优先级为显式参数 > `ONESITE_INITIAL_PASSWORD` > 默认 `123456`，注入口令必须通过强度校验，默认口令与首次安装口径一致。只处理配置里的目标管理员，其它管理员不受影响。
@@ -244,9 +252,10 @@ AIGC:
 
 ### 说明
 
-- 2.x（Java 版）源码与产物保留下级目录，本版本构建过程不读写其中任何文件；fpk 模板静态资源只读复用。
+- 2.x（Java 版）源码与产物已于 0.1.20 清理，仓库只保留单一 3.x 代码树；打包静态资源只读复用仓库内 `fnos/`。
 - 仓库不提交前端产物与本地构建日志，克隆后需先执行 `npm ci && npm run build`。
 
+[0.1.20]: http://192.168.31.112:3001/ike/onesite/releases/tag/v0.1.20
 [0.1.0]: http://192.168.31.112:3001/ike/onesite/releases/tag/v0.1.0
 *（内容由AI生成，仅供参考）*
 
