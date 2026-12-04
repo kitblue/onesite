@@ -72,7 +72,7 @@ pub async fn init(config: &Config) -> Result<(AppState, InitReport), CoreError> 
 
     // 首启引导不再依赖配置：管理员用户名固定 admin，初始口令取自环境变量或默认值。
     let bootstrap = db
-        .run_blocking(|conn| store::bootstrap::run(conn))
+        .run_blocking(store::bootstrap::run)
         .await?;
 
     if let Some(path) = config.database.path.to_str() {

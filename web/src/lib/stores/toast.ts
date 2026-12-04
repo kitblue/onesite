@@ -1,8 +1,8 @@
 import { writable } from 'svelte/store';
 
-export type ToastKind = 'info' | 'success' | 'warning' | 'error';
+type ToastKind = 'info' | 'success' | 'warning' | 'error';
 
-export interface ToastItem {
+interface ToastItem {
   id: number;
   kind: ToastKind;
   message: string;

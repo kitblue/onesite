@@ -71,7 +71,7 @@ pub async fn list(db: &Db) -> Result<Vec<ApiToken>, CoreError> {
             ))
             .db()?;
         let rows = stmt
-            .query_map([], |row| ApiToken::from_row(row))
+            .query_map([], ApiToken::from_row)
             .db()?
             .collect::<rusqlite::Result<Vec<_>>>()
             .db()?;

@@ -1,6 +1,6 @@
 /**
  * 主题管理：auto / light / dark 三态，localStorage 持久化，
- * 并把后台配置的品牌色注入 CSS 变量（派生 hover / soft / ring）。
+ * 并把后台配置的品牌色注入 CSS 变量（派生 hover / soft）。
  */
 
 export type ThemeMode = 'auto' | 'light' | 'dark';
@@ -21,7 +21,7 @@ function readStored(): ThemeMode {
   return 'auto';
 }
 
-export function resolveColor(mode: ThemeMode): ColorMode {
+function resolveColor(mode: ThemeMode): ColorMode {
   if (mode !== 'auto') return mode;
   return window.matchMedia(DARK_QUERY).matches ? 'dark' : 'light';
 }
@@ -70,7 +70,6 @@ export function applyAccent(accent: string): void {
   root.setProperty('--accent-600', `color-mix(in srgb, ${value} 84%, #000)`);
   root.setProperty('--accent-700', `color-mix(in srgb, ${value} 68%, #000)`);
   root.setProperty('--accent-soft', `color-mix(in srgb, ${value} 14%, transparent)`);
-  root.setProperty('--accent-ring', `color-mix(in srgb, ${value} 45%, transparent)`);
 }
 
 /** 后台设置里的主题主色预设，value 写入 appearance.accent，label 仅作展示。 */

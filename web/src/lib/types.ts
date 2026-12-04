@@ -1,6 +1,6 @@
 /** 前后端共享的数据结构（与 Rust 端 serde 输出保持一一对应）。 */
 
-export type Role = 'admin' | 'user';
+type Role = 'admin' | 'user';
 
 export interface User {
   id: number;
@@ -63,7 +63,7 @@ export interface SiteInfo {
 
 /** 一条技术特征，由后端扫描站点目录得出。 */
 /** 删除站点后的磁盘资源清理结果（外链站点没有落盘资源，两个 removed 均为 false）。 */
-export interface SitePurgeResult {
+interface SitePurgeResult {
   site_dir: string | null;
   site_dir_removed: boolean;
   zip: string | null;
@@ -93,7 +93,7 @@ export interface Page<T> {
   total_pages: number;
 }
 
-export interface PortalSettings {
+interface PortalSettings {
   site_name: string;
   site_description: string;
   icp: string;
@@ -105,7 +105,7 @@ export interface PortalSettings {
   default_view: string;
 }
 
-export interface PortalStats {
+interface PortalStats {
   total_sites: number;
   total_clicks: number;
   today_clicks: number;
@@ -166,7 +166,7 @@ export interface StorageEntry {
 }
 
 /** 后台「服务器目录」可浏览的一个根（站点目录 / 共享目录 / 飞牛授权目录）。 */
-export interface StorageRoot {
+interface StorageRoot {
   key: string;
   label: string;
   path: string;

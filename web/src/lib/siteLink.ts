@@ -25,10 +25,6 @@ export function absoluteUrl(url: string): string {
   }
 }
 
-export function siteAbsoluteUrl(site: LinkSite): string {
-  return absoluteUrl(sitePath(site));
-}
-
 /** 列表 / 卡片上的地址文案：托管站点显示站内路径，外链去掉协议。 */
 export function siteAddressText(site: LinkSite): string {
   if (site.slug) return `/s/${site.slug}/`;

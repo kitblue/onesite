@@ -46,24 +46,6 @@ pub const BACKUP_DIR_KEY: &str = "backup.dir";
 /// 默认文档设置键（站点运行探测与托管共用同一入口文件名）。
 pub const INDEX_FILE_KEY: &str = "hosting.index_file";
 
-/// 存储卷根变量。
-pub const VOL_VAR: &str = "${VOL}";
-
-/// 应用共享目录变量（飞牛 `data-share` 目录，安装后即实际路径）。
-pub const APPSHARE_VAR: &str = "${APPSHARE}";
-
-/// 卷内共享根变量（`${VOL}/@appshare`）。
-pub const APPSHARE_ROOT_VAR: &str = "${APPSHARE_ROOT}";
-
-/// 应用数据目录变量（`TRIM_PKGVAR`，升级保留）。
-pub const APPDATA_VAR: &str = "${APPDATA}";
-
-/// 应用安装目录变量（`TRIM_APPDEST`，升级整体替换）。
-pub const APPDEST_VAR: &str = "${APPDEST}";
-
-/// 用户数据目录变量（`TRIM_PKGHOME`，升级保留）。
-pub const APPHOME_VAR: &str = "${APPHOME}";
-
 /// 应用名，与 manifest 的 `appname` 一致：安装目录/数据目录为 `@appcenter|@appdata|@apphome/onesite`。
 pub const APP_NAME: &str = "onesite";
 

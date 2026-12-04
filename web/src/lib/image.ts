@@ -20,7 +20,7 @@ const RASTER_TYPES = new Set([
 ]);
 
 /** 归一化参数：长边上限、长边下限（避免小图被拉伸显示）。 */
-export interface NormalizeIconOptions {
+interface NormalizeIconOptions {
   /** 长边上限，默认 256（卡片按 64px 显示，2 倍图足够）。 */
   max?: number;
   /** 长边下限，默认 64；低于该值的图标会被放大到 64。 */
@@ -116,6 +116,3 @@ export async function normalizeIcon(file: File, options: NormalizeIconOptions = 
     }
   }
 }
-
-/** 说明性文案：给界面展示“已自动缩放到 Npx 以内”。 */
-export const ICON_MAX_EDGE = 256;

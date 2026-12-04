@@ -41,7 +41,7 @@ let csrfFromLogin = '';
  * 读取 CSRF 令牌：优先用登录响应下发值，其次读双提交 Cookie
  * （Cookie 名为「会话 Cookie 名 + _csrf」，刻意不加 HttpOnly 以便前端读取）。
  */
-export function readCsrfToken(): string {
+function readCsrfToken(): string {
   if (csrfFromLogin) return csrfFromLogin;
   const cookies = document.cookie ? document.cookie.split(';') : [];
   for (const raw of cookies) {
@@ -149,7 +149,7 @@ function importFailure(status: number, text: string): ApiError {
   return new ApiError(`http_${status}`, `上传失败（HTTP ${status}）`, status);
 }
 
-export interface SiteQuery {
+interface SiteQuery {
   page?: number;
   per_page?: number;
   keyword?: string;
@@ -182,7 +182,7 @@ export interface SiteImportInput {
 }
 
 /** 服务端解压统计：文件数、总字节、被改写的引用数、被跳过的条目。 */
-export interface SiteImportReport {
+interface SiteImportReport {
   files: number;
   bytes: number;
   rewritten: number;
@@ -196,7 +196,7 @@ export interface SiteImportReport {
   warnings?: string[];
 }
 
-export interface SiteImportResult {
+interface SiteImportResult {
   site: Site;
   import: SiteImportReport;
   /** 压缩包归档路径（关闭 `hosting.keep_zip` 时为 null）。 */
@@ -249,7 +249,7 @@ export interface StoragePaths {
 }
 
 /** 图标上传结果：url 可直接写进站点或设置的图标字段。 */
-export interface IconUpload {
+interface IconUpload {
   url: string;
   name: string;
   content_type: string;
@@ -266,14 +266,14 @@ export interface SiteIconCandidate {
   url: string;
 }
 
-export interface SiteIconCandidates {
+interface SiteIconCandidates {
   site_id: number;
   count: number;
   candidates: SiteIconCandidate[];
 }
 
 /** 站点元信息重识别的建议值：来自托管目录的 title / meta / README 与分类推断。 */
-export interface SiteRecognizeSuggestion {
+interface SiteRecognizeSuggestion {
   title: string;
   description: string;
   /** 标题来源，如 title / manifest / readme / package。 */
@@ -284,7 +284,7 @@ export interface SiteRecognizeSuggestion {
   category_score: number;
 }
 
-export interface SiteRecognizeResult {
+interface SiteRecognizeResult {
   /** 本次实际写回的字段，如 title / description / category；空数组表示没有变化。 */
   applied: string[];
   suggestion: SiteRecognizeSuggestion;
@@ -292,14 +292,14 @@ export interface SiteRecognizeResult {
 }
 
 /** 分片上传会话：后端返回的分片大小与上限。 */
-export interface UploadTicket {
+interface UploadTicket {
   upload_id: string;
   chunk_size: number;
   max_chunks: number;
   data_root?: string;
 }
 
-export interface CategoryInput {
+interface CategoryInput {
   name: string;
   icon?: string;
   sort_order?: number;
@@ -317,7 +317,7 @@ export interface CategoryInput {
 const CHUNKED_UPLOAD_THRESHOLD = 8 * 1024 * 1024;
 
 /** 分片上传期间可用于上报的进度回调。 */
-export interface UploadOptions {
+interface UploadOptions {
   onProgress?: (percent: number) => void;
   signal?: AbortSignal;
 }
@@ -506,7 +506,7 @@ export interface IconLibraryItem {
 }
 
 /** `GET /api/healthz` 的返回结构（该接口直接返回 JSON，不套 `{ok, data}` 信封）。 */
-export interface HealthPayload {
+interface HealthPayload {
   ok: boolean;
   version: string;
   name: string;

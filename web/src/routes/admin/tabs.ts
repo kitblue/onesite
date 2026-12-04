@@ -13,12 +13,12 @@ export type AdminTab =
   | 'settings';
 
 /** 专业工作台语义下的侧栏分组。 */
-export type AdminGroup = 'workbench' | 'content' | 'identity' | 'system';
+type AdminGroup = 'workbench' | 'content' | 'identity' | 'system';
 
 /** 分组展示顺序，同时决定 ADMIN_GROUPS 的排列。 */
-export const GROUP_ORDER: AdminGroup[] = ['workbench', 'content', 'identity', 'system'];
+const GROUP_ORDER: AdminGroup[] = ['workbench', 'content', 'identity', 'system'];
 
-export const GROUP_LABELS: Record<AdminGroup, string> = {
+const GROUP_LABELS: Record<AdminGroup, string> = {
   workbench: '工作台',
   content: '内容',
   identity: '身份与配置',
@@ -38,7 +38,7 @@ export interface TabMeta {
   keywords?: string[];
 }
 
-export interface AdminGroupMeta {
+interface AdminGroupMeta {
   group: AdminGroup;
   label: string;
   items: TabMeta[];
@@ -138,7 +138,7 @@ export const ADMIN_TABS: TabMeta[] = [
 ];
 
 /** 按分组顺序、组内 order 排序后的侧栏数据。 */
-export const ADMIN_GROUPS: AdminGroupMeta[] = GROUP_ORDER.map((group) => ({
+const ADMIN_GROUPS: AdminGroupMeta[] = GROUP_ORDER.map((group) => ({
   group,
   label: GROUP_LABELS[group],
   items: ADMIN_TABS.filter((item) => item.group === group).sort((a, b) => a.order - b.order)
@@ -159,7 +159,7 @@ export function filteredAdminGroups(query: string): AdminGroupMeta[] {
   })).filter((group) => group.items.length > 0);
 }
 
-export const TAB_KEYS = ADMIN_TABS.map((item) => item.key);
+const TAB_KEYS = ADMIN_TABS.map((item) => item.key);
 
 export function isAdminTab(value: string): value is AdminTab {
   return (TAB_KEYS as string[]).includes(value);

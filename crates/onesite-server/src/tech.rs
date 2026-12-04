@@ -12,7 +12,7 @@
 //! 探测结论是「证据 + 结论」成对的标签，前端不用再推导，也方便排查误判。
 
 use std::collections::hash_map::DefaultHasher;
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet};
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 
@@ -709,45 +709,6 @@ async fn ensure_inner(state: &AppState, site_id: i64, slug: &str, force: bool) -
             Vec::new()
         }
     }
-}
-
-/// 批量读取已缓存的标签（门户首屏用，不触发扫描）。
-pub async fn cached_many(db: &Db, ids: &[i64]) -> HashMap<i64, Vec<TechTag>> {
-    let mut out = HashMap::new();
-    if ids.is_empty() {
-        return out;
-    }
-    let ids = ids.to_vec();
-    let rows: Vec<(i64, String)> = match db
-        .run_blocking(move |conn| {
-            let placeholders = std::iter::repeat_n("?", ids.len())
-                .collect::<Vec<_>>()
-                .join(",");
-            let sql =
-                format!("SELECT site_id, payload FROM site_tech WHERE site_id IN ({placeholders})");
-            let mut stmt = conn.prepare(&sql).db()?;
-            let mut rows = stmt.query(rusqlite::params_from_iter(ids.iter())).db()?;
-            let mut out = Vec::new();
-            while let Some(row) = rows.next().db()? {
-                out.push((row.get(0).db()?, row.get(1).db()?));
-            }
-            Ok(out)
-        })
-        .await
-    {
-        Ok(rows) => rows,
-        Err(err) => {
-            tracing::warn!(error = %err, "读取技术指纹缓存失败");
-            return out;
-        }
-    };
-
-    for (site_id, payload) in rows {
-        if let Ok(tags) = serde_json::from_str::<Vec<TechTag>>(&payload) {
-            out.insert(site_id, tags);
-        }
-    }
-    out
 }
 
 /// 把标签挂到站点 JSON 上（对象才插入，其它形态原样返回）。

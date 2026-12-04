@@ -116,28 +116,6 @@ svg {
   top: var(--space-4);
 }
 
-/* 仅供读屏器 */
-.sr-only {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  padding: 0;
-  margin: -1px;
-  overflow: hidden;
-  clip: rect(0 0 0 0);
-  clip-path: inset(50%);
-  white-space: nowrap;
-  border: 0;
-}
-
-/* 布局容器 */
-.container {
-  width: 100%;
-  max-width: var(--container-max);
-  margin-inline: auto;
-  padding-inline: var(--container-pad);
-}
-
 /* 选中文本 */
 ::selection {
   background: color-mix(in srgb, var(--accent-500) 24%, transparent);
@@ -169,7 +147,7 @@ svg {
 
 /* 减少动效场景下禁用平滑滚动 */
 @media (prefers-reduced-motion: reduce) {
-  html {
+html {
     scroll-behavior: auto;
   }
 }
