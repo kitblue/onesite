@@ -18,11 +18,16 @@
 }
 
 /* 居中框架：侧栏与主区一起按 --container-max 限宽居中，
-   侧栏因此不再贴住窗口左边缘；rail 态通过 --ad-side-w 自动收窄 */
+   侧栏因此不再贴住窗口左边缘；rail 态通过 --ad-side-w 自动收窄。
+   --ad-frame-gutter 保证窗口宽度不足“内容 + 侧栏”时侧栏也不贴边，
+   max-width 同步加回两侧留白，避免限宽时把内容区挤窄。 */
 .ad-frame {
+  --ad-frame-gutter: clamp(0px, 1.2vw, 20px);
+
   width: 100%;
-  max-width: calc(var(--container-max) + var(--ad-side-w));
+  max-width: calc(var(--container-max) + var(--ad-side-w) + var(--ad-frame-gutter) * 2);
   margin: 0 auto;
+  padding-inline: var(--ad-frame-gutter);
   min-height: 100vh;
   display: grid;
   grid-template-columns: var(--ad-side-w) minmax(0, 1fr);
@@ -1989,6 +1994,10 @@ select.ad-browser__root:focus-visible {
 .ad-shell,
   .ad-shell.is-rail {
     grid-template-columns: minmax(0, 1fr);
+  }
+.ad-frame {
+    /* 窄屏侧栏为浮层抽屉，主区需要贴满可用宽度 */
+    --ad-frame-gutter: 0px;
   }
 .ad-side {
     position: fixed;
