@@ -27,6 +27,25 @@
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.22": {
+          "updated_at": "2026-12-04T18:49:38+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.22: 备份与恢复并入数据目录页。① 后台「数据目录」页新增「备份与恢复」卡片，统一管理备份目录（点「浏览」在服务器上选目录、界面显示解析后的真实路径、支持一键恢复默认跟随默认表达式）与备份导入上限（MB，填 0 不限制），保存后即时生效。② 设置页删除重复的「备份与恢复」分组、dir 字段类型与目录选择弹窗，配置键 backup.dir / backup.max_import_mb 及已保存的值保持不变。③ 备份页「超出导入上限」的提示改为指向「数据目录 → 备份与恢复 → 备份导入上限（MB）」，「数据目录」标签页的检索关键词补上备份相关词。④ 后台登录页说明精简为一句：默认密码为 onesite666，忘记密码在飞牛应用中心对该应用执行升级并勾选「恢复默认密码」即可，README 同步。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.22/onesite-0.1.22-x86.fpk",
+              "sha256": "907688f7553b368dc472eca333fb780b29b0aa05bc550af17763ca6f9b68116d",
+              "size": 6512962,
+              "updated_at": "2026-12-04T18:49:38+08:00"
+            },
+            "arm": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.22/onesite-0.1.22-arm.fpk",
+              "sha256": "6adf4b3c5dba99b4bfbbef9c8ca413c7f67e0081e30f4ba7c14068e235d905f4",
+              "size": 6418226,
+              "updated_at": "2026-12-04T18:49:38+08:00"
+            }
+          }
+        },
         "0.1.21": {
           "updated_at": "2026-12-04T12:38:53+08:00",
           "os_min_version": "1.1.8",

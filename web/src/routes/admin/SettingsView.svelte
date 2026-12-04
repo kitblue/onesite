@@ -2,8 +2,6 @@
   /** 站点设置：按分组渲染中文表单，所有改动只留在本地，点「保存修改」批量提交。 */
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
-  import type { StoragePaths } from '$lib/api';
-  import type { StorageTree, StorageEntry } from '$lib/types';
   import { pushToast } from '$lib/stores/toast';
   import { errorText } from '$lib/format';
   import { normalizeIcon } from '$lib/image';
@@ -23,7 +21,6 @@
     | 'select'
     | 'color'
     | 'number'
-    | 'dir'
     | 'image';
 
   interface FieldDef {
@@ -35,8 +32,6 @@
     options?: { value: string; label: string }[];
     /** color 字段可选的预置色板，点击后只写入表单，随保存按钮提交。 */
     presets?: AccentPreset[];
-    /** dir 字段：实际路径取自 `/api/storage/paths` 的哪个字段。 */
-    resolvedBy?: 'backup_dir';
   }
 
   interface GroupDef {
@@ -47,7 +42,7 @@
   }
 
   /**
-   * 设置分组：按「站点 → 外观 → 门户 → 建站 → 安全 → 备份 → 运维」的顺序排列，
+   * 设置分组：按「站点 → 外观 → 门户 → 建站 → 安全 → 运维」的顺序排列，
    * 同一分组内按使用频率从高到低排布，资深配置项一律放在末尾。
    * key 与后端设置键一一对应，重组只改变展示的名称与归属，不影响已保存的值。
    */
@@ -212,27 +207,6 @@
       ]
     },
     {
-      id: 'backup',
-      title: '备份与恢复',
-      desc: '数据库备份的存放位置与备份导入限制。',
-      fields: [
-        {
-          key: 'backup.dir',
-          label: '备份目录',
-          kind: 'dir',
-          resolvedBy: 'backup_dir',
-          hint: '点「浏览」在服务器上选目录，保存的是实际路径'
-        },
-        {
-          key: 'backup.max_import_mb',
-          label: '备份导入上限（MB）',
-          kind: 'text',
-          placeholder: '64',
-          hint: '导入备份文件的大小上限，填 0 表示不限制'
-        }
-      ]
-    },
-    {
       id: 'advanced',
       title: '日志与运维',
       desc: '运行日志的滚动策略，排障时才需要调整。',
@@ -272,7 +246,6 @@
       const payload = await api.getSettings();
       flat = { ...payload.flat };
       saved = { ...payload.flat };
-      void loadPaths();
     } catch (err) {
       loadError = errorText(err, '设置读取失败');
     } finally {
@@ -315,7 +288,6 @@
       saved = { ...saved, ...patch };
       flat = { ...flat, ...patch };
       pushToast(`已保存 ${keys.length} 项设置`, 'success');
-      void loadPaths();
       onchanged?.();
     } catch (err) {
       pushToast(`保存失败：${errorText(err, '未知错误')}`, 'error');
@@ -364,15 +336,6 @@
     flat = { ...flat, [field.key]: value };
   }
 
-  // ── 目录选择（备份目录等 dir 字段）───────────────────────────────
-  /** `/api/storage/paths`：各目录的真实绝对路径，用来把变量还原成实际路径。 */
-  let paths = $state<StoragePaths | null>(null);
-  /** 目录选择弹窗：目标字段与当前浏览位置。 */
-  let pickTarget = $state<FieldDef | null>(null);
-  let pickTree = $state<StorageTree | null>(null);
-  let pickLoading = $state(false);
-  let pickError = $state('');
-
   /** 图片类设置（如站点 Logo）：上传进数据库图标库，设置值只记 `/icon-library/<id>`。 */
   let logoInput = $state<HTMLInputElement | null>(null);
   let logoUploading = $state(false);
@@ -393,109 +356,6 @@
       logoUploading = false;
       if (logoInput) logoInput.value = '';
     }
-  }
-
-  async function loadPaths(): Promise<void> {
-    try {
-      paths = await api.storagePaths();
-    } catch {
-      paths = null;
-    }
-  }
-
-  /** 字段当前对应的实际路径：已是绝对路径就直接用，否则取服务端解析结果。 */
-  function dirResolved(field: FieldDef): string {
-    const raw = (flat[field.key] ?? '').trim();
-    if (raw && !raw.startsWith('${')) return raw;
-    if (field.resolvedBy === 'backup_dir') return paths?.backup_dir ?? '';
-    return raw;
-  }
-
-  /** 目录字段下方的说明：默认值、原始表达式或待保存提示。 */
-  function dirNote(field: FieldDef): string {
-    const raw = (flat[field.key] ?? '').trim();
-    if (!raw) {
-      const expr = field.resolvedBy === 'backup_dir' ? paths?.backup_expression : '';
-      return expr ? `当前使用默认目录（${expr}）` : '当前使用默认目录';
-    }
-    if (raw.startsWith('${')) return `原始表达式：${raw}`;
-    return '已选目录，点「保存修改」后生效';
-  }
-
-  /** 恢复默认：写空串，保存后按打包默认表达式重新解析。 */
-  function clearDir(field: FieldDef): void {
-    flat = { ...flat, [field.key]: '' };
-  }
-
-  async function openDirPicker(field: FieldDef): Promise<void> {
-    pickTarget = field;
-    pickError = '';
-    pickTree = null;
-    const tree = await loadTree('', '');
-    if (!tree) return;
-    // 尽量从当前备份目录所在位置进入，省得用户从头翻。
-    const abs = dirResolved(field).replace(/\/+$/, '');
-    if (!abs) return;
-    const roots = tree.roots ?? [];
-    const hit = roots.find((root) => {
-      const base = root.path.replace(/\/+$/, '');
-      return abs === base || abs.startsWith(`${base}/`);
-    });
-    if (!hit) return;
-    const rel = abs.slice(hit.path.replace(/\/+$/, '').length).replace(/^\/+/, '');
-    await loadTree(rel, hit.key);
-  }
-
-  async function loadTree(path: string, root: string): Promise<StorageTree | null> {
-    pickLoading = true;
-    pickError = '';
-    try {
-      const tree = await api.storageTree(path, root);
-      pickTree = tree;
-      return tree;
-    } catch (err) {
-      pickError = errorText(err, '目录读取失败');
-      return null;
-    } finally {
-      pickLoading = false;
-    }
-  }
-
-  function switchRoot(key: string): void {
-    void loadTree('', key);
-  }
-
-  /** 弹窗里当前浏览到的目录绝对路径。 */
-  function pickCurrentAbs(): string {
-    if (!pickTree) return '';
-    const base = pickTree.root.replace(/\/+$/, '');
-    const rel = pickTree.path;
-    return rel ? `${base}/${rel}` : base;
-  }
-
-  function pickEnter(entry: StorageEntry): void {
-    if (entry.kind !== 'dir') return;
-    void loadTree(entry.path, pickTree?.root_key ?? '');
-  }
-
-  function pickUp(): void {
-    if (!pickTree || pickTree.parent === null) return;
-    void loadTree(pickTree.parent, pickTree.root_key ?? '');
-  }
-
-  function pickChoose(): void {
-    const field = pickTarget;
-    const abs = pickCurrentAbs();
-    if (!field || !abs) return;
-    flat = { ...flat, [field.key]: abs };
-    pickTarget = null;
-    pickTree = null;
-  }
-
-  function pickCancel(): void {
-    pickTarget = null;
-    pickTree = null;
-    pickError = '';
   }
 
   const groupCount = $derived(GROUPS.filter((group) => group.fields.some((field) => field.key in flat)).length);
@@ -630,28 +490,6 @@
                 <div class="ad-form__hint" style="margin-top:6px">
                   图片直接存进数据库文件，数据目录里不会多出图片；{field.hint ?? ''}
                 </div>
-              {:else if field.kind === 'dir'}
-                <div style="display:flex;gap:8px;align-items:center;width:100%">
-                  <input
-                    id={field.key}
-                    class="ad-input"
-                    readonly
-                    value={dirResolved(field)}
-                    placeholder="读取中…"
-                    title={dirResolved(field)}
-                  />
-                  <div style="display:flex;gap:6px;flex:none">
-                    <button class="ad-btn ad-btn--sm" type="button" onclick={() => void openDirPicker(field)}
-                      >浏览…</button
-                    >
-                    {#if (flat[field.key] ?? '') !== ''}
-                      <button class="ad-btn ad-btn--sm" type="button" onclick={() => clearDir(field)}
-                        >恢复默认</button
-                      >
-                    {/if}
-                  </div>
-                </div>
-                <div class="ad-form__hint" style="margin-top:6px">{dirNote(field)}</div>
               {:else if field.kind === 'textarea'}
                 <textarea
                   id={field.key}
@@ -713,77 +551,3 @@
     {/each}
   {/if}
 </section>
-
-{#if pickTarget}
-  <div
-    style="position:fixed;inset:0;display:flex;align-items:center;justify-content:center;z-index:80"
-  >
-    <button
-      type="button"
-      aria-label="关闭目录选择"
-      style="position:absolute;inset:0;border:0;padding:0;background:rgba(0,0,0,.45);cursor:default"
-      onclick={pickCancel}
-    ></button>
-    <div
-      role="dialog"
-      aria-modal="true"
-      tabindex="-1"
-      aria-label="选择服务器目录"
-      style="position:relative;width:min(720px,92vw);max-height:82vh;display:flex;flex-direction:column;background:var(--bg-card,#fff);color:inherit;border-radius:12px;box-shadow:0 18px 48px rgba(0,0,0,.28);overflow:hidden"
-    >
-      <div style="padding:14px 16px;border-bottom:1px solid rgba(127,127,127,.22);font-weight:600">
-        选择{pickTarget.label}
-      </div>
-      <div style="padding:10px 16px;border-bottom:1px solid rgba(127,127,127,.14);display:flex;gap:8px;align-items:center;flex-wrap:wrap">
-        <button class="ad-btn ad-btn--sm" type="button" onclick={pickUp} disabled={!pickTree || pickTree.parent === null}
-          >上一级</button
-        >
-        {#each pickTree?.roots ?? [] as root (root.key)}
-          <button
-            class={pickTree?.root_key === root.key ? 'ad-btn ad-btn--sm ad-btn--primary' : 'ad-btn ad-btn--sm'}
-            type="button"
-            title={root.path}
-            onclick={() => switchRoot(root.key)}
-          >
-            {root.label}
-          </button>
-        {/each}
-      </div>
-      <div style="padding:8px 16px;font-family:ui-monospace,Consolas,monospace;font-size:12px;opacity:.72;word-break:break-all">
-        {pickCurrentAbs() || '—'}
-      </div>
-      <div style="padding:0 16px 8px;overflow:auto;flex:1;min-height:180px">
-        {#if pickError}
-          <div class="ad-flash ad-flash--err" role="alert">{pickError}</div>
-        {:else if pickLoading}
-          <div class="ad-empty">正在读取目录…</div>
-        {:else if (pickTree?.entries ?? []).filter((entry) => entry.kind === 'dir').length === 0}
-          <div class="ad-empty">该目录下没有子目录，可直接选择当前目录</div>
-        {:else}
-          {#each (pickTree?.entries ?? []).filter((entry) => entry.kind === 'dir') as entry (entry.path)}
-            <button
-              type="button"
-              style="display:flex;width:100%;gap:8px;align-items:center;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer;text-align:left"
-              onclick={() => pickEnter(entry)}
-            >
-              <span aria-hidden="true" style="opacity:.55">▸</span>
-              <span style="flex:1;word-break:break-all">{entry.name}</span>
-              <span style="opacity:.6;font-size:12px">{entry.child_count} 项</span>
-            </button>
-          {/each}
-        {/if}
-      </div>
-      <div style="padding:12px 16px;border-top:1px solid rgba(127,127,127,.22);display:flex;justify-content:flex-end;gap:8px">
-        <button class="ad-btn ad-btn--sm" type="button" onclick={pickCancel}>取消</button>
-        <button
-          class="ad-btn ad-btn--sm ad-btn--primary"
-          type="button"
-          onclick={pickChoose}
-          disabled={pickLoading || !pickTree}
-        >
-          选择此目录
-        </button>
-      </div>
-    </div>
-  </div>
-{/if}

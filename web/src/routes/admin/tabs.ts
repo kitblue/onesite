@@ -113,7 +113,7 @@ export const ADMIN_TABS: TabMeta[] = [
     group: 'system',
     groupLabel: GROUP_LABELS.system,
     order: 1,
-    keywords: ['数据目录', '存储', '文件', '托管', '路径', '目录']
+    keywords: ['数据目录', '存储', '文件', '托管', '路径', '目录', '备份', '备份目录', '导入上限']
   },
   {
     key: 'logs',

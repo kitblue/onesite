@@ -1,19 +1,27 @@
 <script lang="ts">
-  /** 数据目录：浏览托管根目录、查看体积与站点根标记。 */
+  /** 数据目录：浏览托管根目录、查看体积与站点根标记；备份与恢复设置也统一在这里管理。 */
   import { onMount } from 'svelte';
   import { api } from '$lib/api';
   import type { StoragePaths } from '$lib/api';
   import type { StorageSummary } from '$lib/types';
   import { copyText } from '$lib/clipboard';
   import { errorText, fmtBytes } from '$lib/format';
+  import DirPicker from '$lib/components/DirPicker.svelte';
 
   let summary = $state<StorageSummary | null>(null);
   let paths = $state<StoragePaths | null>(null);
   let dataRootInput = $state('');
-  let backupInput = $state('');
-  let saving = $state(false);
+  /** 备份目录：空串表示继续跟随打包默认表达式。 */
+  let backupValue = $state('');
+  /** 备份导入上限（MB），0 表示不限制。 */
+  let importLimitInput = $state('64');
+  let savingDirs = $state(false);
+  let savingBackup = $state(false);
   let flash = $state('');
   let saveError = $state('');
+  let backupFlash = $state('');
+  let backupError = $state('');
+  let pickBackup = $state(false);
 
   /** 目录真实路径行：标签 + 绝对路径。 */
   const pathRows = $derived.by(() => {
@@ -34,34 +42,81 @@
       : '—'
   );
 
-  /** 保存数据目录与备份目录（两者统一在本页设置）。 */
+  /** 备份目录当前生效的绝对路径：自定义值优先，否则用服务端解析结果。 */
+  const backupShown = $derived.by(() => {
+    const raw = backupValue.trim();
+    if (raw && !raw.startsWith('${')) return raw;
+    return paths?.backup_dir ?? '';
+  });
+
+  /** 备份目录下方的说明：默认目录、原始表达式或待保存提示。 */
+  const backupNote = $derived.by(() => {
+    const raw = backupValue.trim();
+    if (!raw) {
+      const expr = paths?.backup_expression ?? '';
+      return expr ? `当前使用默认目录（${expr}）` : '当前使用默认目录';
+    }
+    if (raw.startsWith('${')) return `原始表达式：${raw}`;
+    if (raw === (paths?.backup_value ?? '').trim()) return '自定义目录，已生效';
+    return '已选目录，点「保存备份设置」后生效';
+  });
+
+  /** 保存数据目录；与默认落点一致时回传空值，继续跟随默认表达式。 */
   async function saveDirs(): Promise<void> {
-    saving = true;
+    savingDirs = true;
     saveError = '';
     flash = '';
     try {
-      // 输入框默认展示真实路径，保存时若与当前默认落点一致则回传空值，继续跟随变量。
       const dataValue = dataRootInput.trim();
-      const backupValue = backupInput.trim();
       await api.putSettings({
-        'hosting.data_root': dataValue === (paths?.data_root ?? '') ? '' : dataValue,
-        'backup.dir': backupValue === (paths?.backup_dir ?? '') ? '' : backupValue
+        'hosting.data_root': dataValue === (paths?.data_root ?? '') ? '' : dataValue
       });
-      flash = '目录设置已保存';
+      flash = '数据目录已保存';
       await loadPaths();
       await loadSummary();
     } catch (err) {
       saveError = errorText(err, '目录设置保存失败');
     } finally {
-      saving = false;
+      savingDirs = false;
     }
   }
 
   function resetDirs(): void {
-    dataRootInput = paths?.data_root ?? '';
-    backupInput = paths?.backup_dir ?? '';
+    dataRootInput = paths?.data_root_value?.trim() || paths?.data_root || '';
     saveError = '';
     flash = '';
+  }
+
+  /** 保存备份目录与导入上限：备份目录留空表示跟随默认表达式。 */
+  async function saveBackup(): Promise<void> {
+    backupError = '';
+    backupFlash = '';
+    const limitRaw = importLimitInput.trim();
+    if (limitRaw !== '' && !/^\d+$/.test(limitRaw)) {
+      backupError = '备份导入上限只能填 0 或正整数（MB）';
+      return;
+    }
+    savingBackup = true;
+    try {
+      await api.putSettings({
+        'backup.dir': backupValue.trim(),
+        'backup.max_import_mb': limitRaw === '' ? '64' : limitRaw
+      });
+      backupFlash = '备份设置已保存';
+      await loadPaths();
+      await loadBackupSettings();
+    } catch (err) {
+      backupError = errorText(err, '备份设置保存失败');
+    } finally {
+      savingBackup = false;
+    }
+  }
+
+  function resetBackup(): void {
+    backupValue = '';
+    importLimitInput = '64';
+    backupError = '';
+    backupFlash = '';
   }
 
   /** 复制路径并给出反馈：局域网 http 下 Clipboard API 不可用，交给 copyText 兜底。 */
@@ -88,15 +143,28 @@
     try {
       paths = await api.storagePaths();
       dataRootInput = paths.data_root_value?.trim() || paths.data_root;
-      backupInput = paths.backup_value?.trim() || paths.backup_dir;
     } catch {
       paths = null;
+    }
+  }
+
+  /** 备份相关设置项：备份目录的原始值与导入上限都存在设置表里。 */
+  async function loadBackupSettings(): Promise<void> {
+    try {
+      const payload = await api.getSettings();
+      backupValue = (payload.flat['backup.dir'] ?? '').trim();
+      const limit = (payload.flat['backup.max_import_mb'] ?? '').trim();
+      importLimitInput = limit === '' ? '64' : limit;
+    } catch {
+      // 设置读取失败时保持默认展示，不打断目录信息。
+      backupValue = paths?.backup_value?.trim() ?? '';
     }
   }
 
   onMount(() => {
     void loadSummary();
     void loadPaths();
+    void loadBackupSettings();
     return () => undefined;
   });
 </script>
@@ -143,30 +211,76 @@
         <span class="ad-form__label">数据库类型</span>
         <div class="ad-form__hint" data-testid="storage-db-info">{dbInfo}</div>
       </div>
-      <div class="ad-form__row ad-form__row--wide">
-        <label class="ad-form__label" for="storage-backup-dir">
-          备份目录
-          {#if paths?.backup_is_default}<span class="ad-badge ad-badge--accent">默认</span>{/if}
-        </label>
-        <input
-          id="storage-backup-dir"
-          class="ad-input"
-          bind:value={backupInput}
-          placeholder={paths?.backup_dir ?? ''}
-          spellcheck="false"
-        />
-      </div>
     </div>
     <div class="ad-toolbar">
-      <button class="ad-btn ad-btn--primary ad-btn--sm" type="button" onclick={() => void saveDirs()} disabled={saving}>
-        {saving ? '保存中…' : '保存目录设置'}
+      <button class="ad-btn ad-btn--primary ad-btn--sm" type="button" onclick={() => void saveDirs()} disabled={savingDirs}>
+        {savingDirs ? '保存中…' : '保存目录设置'}
       </button>
-      <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={resetDirs} disabled={saving}>恢复默认</button>
+      <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={resetDirs} disabled={savingDirs}>恢复默认</button>
       <span class="ad-toolbar__spacer"></span>
       {#if flash}<span class="ad-badge ad-badge--ok">{flash}</span>{/if}
     </div>
     {#if saveError}
       <div class="ad-flash ad-flash--err" role="alert">{saveError}</div>
+    {/if}
+  </div>
+
+  <div class="ad-card">
+    <div class="ad-card__head">
+      <h3 class="ad-card__title">备份与恢复</h3>
+      <span class="ad-card__hint">数据库快照的存放位置与导入大小上限；创建、下载与恢复入口在「备份」页。</span>
+    </div>
+    <div class="ad-form ad-form--settings">
+      <div class="ad-form__row ad-form__row--wide">
+        <label class="ad-form__label" for="storage-backup-dir">
+          备份目录
+          {#if paths?.backup_is_default}<span class="ad-badge ad-badge--accent">默认</span>{/if}
+        </label>
+        <div style="display:flex;gap:8px;align-items:center;width:100%">
+          <input
+            id="storage-backup-dir"
+            class="ad-input"
+            bind:value={backupValue}
+            placeholder={paths?.backup_dir ?? '默认备份目录'}
+            title={backupShown}
+            spellcheck="false"
+          />
+          <div style="display:flex;gap:6px;flex:none">
+            <button class="ad-btn ad-btn--sm" type="button" onclick={() => (pickBackup = true)}>浏览…</button>
+            {#if backupValue.trim() !== ''}
+              <button class="ad-btn ad-btn--sm" type="button" onclick={() => (backupValue = '')}>恢复默认</button>
+            {/if}
+          </div>
+        </div>
+        <div class="ad-form__hint" style="margin-top:6px">
+          {backupNote}；也可直接填绝对路径或 <code>${'{'}APPSHARE{'}'}</code> 这类表达式，留空表示跟随默认
+        </div>
+      </div>
+      <div class="ad-form__row ad-form__row--wide">
+        <label class="ad-form__label" for="storage-import-limit">备份导入上限（MB）</label>
+        <input
+          id="storage-import-limit"
+          class="ad-input"
+          bind:value={importLimitInput}
+          inputmode="numeric"
+          placeholder="64"
+          spellcheck="false"
+        />
+        <div class="ad-form__hint" style="margin-top:6px">导入备份文件的大小上限，填 0 表示不限制</div>
+      </div>
+    </div>
+    <div class="ad-toolbar">
+      <button class="ad-btn ad-btn--primary ad-btn--sm" type="button" onclick={() => void saveBackup()} disabled={savingBackup}>
+        {savingBackup ? '保存中…' : '保存备份设置'}
+      </button>
+      <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={resetBackup} disabled={savingBackup}>
+        恢复默认
+      </button>
+      <span class="ad-toolbar__spacer"></span>
+      {#if backupFlash}<span class="ad-badge ad-badge--ok">{backupFlash}</span>{/if}
+    </div>
+    {#if backupError}
+      <div class="ad-flash ad-flash--err" role="alert">{backupError}</div>
     {/if}
   </div>
 
@@ -252,3 +366,15 @@
   </div>
 
 </section>
+
+{#if pickBackup}
+  <DirPicker
+    title="备份目录"
+    initialPath={backupShown}
+    onpicked={(abs) => {
+      backupValue = abs;
+      pickBackup = false;
+    }}
+    onclose={() => (pickBackup = false)}
+  />
+{/if}

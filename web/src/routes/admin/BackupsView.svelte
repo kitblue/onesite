@@ -81,7 +81,7 @@
     if (!importFile) return;
     if (maxImportMb > 0 && importFile.size > maxImportMb * 1024 * 1024) {
       pushToast(
-        `备份文件超过 ${maxImportMb} MB 上限，可在「设置 → 备份与恢复 → 备份导入上限（MB）」调高`,
+        `备份文件超过 ${maxImportMb} MB 上限，可在「数据目录 → 备份与恢复 → 备份导入上限（MB）」调高`,
         'warning'
       );
       return;

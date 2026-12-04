@@ -244,13 +244,7 @@
         {submitting ? '登录中…' : '登录'}
       </button>
       <p class="ad-login__hint">
-        后台只有唯一管理员，账号固定为 <code>admin</code>，无需填写；默认密码为 <code>onesite666</code>。
-        首次启动若通过 <code>ONESITE_INITIAL_PASSWORD</code> 指定过初始密码，则以启动日志中的口令为准。
-        登录后必须先修改密码才能进入后台。
-      </p>
-      <p class="ad-login__hint">
-        忘记密码：在飞牛应用中心对该应用执行升级（勾选「恢复默认密码」），或在终端执行
-        <code>onesite-server --reset-password</code>，即可把密码恢复为 <code>onesite666</code>（账号固定为 admin），登录后须立即改密。
+        默认密码为 onesite666。忘记密码：在飞牛应用中心对该应用执行升级（勾选「恢复默认密码」）即可。
       </p>
       <button class="ad-btn ad-btn--ghost" type="button" onclick={() => navigate('/')}>返回门户</button>
     </form>
