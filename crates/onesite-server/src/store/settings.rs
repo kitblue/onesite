@@ -21,6 +21,8 @@ pub const GROUPS: &[&str] = &[
     "portal",
     "security",
     "advanced",
+    // 打赏：后台设置的最后一个分组，门户据此决定是否显示打赏入口。
+    "donation",
 ];
 
 /// 内置默认值（键必须落在 [`GROUPS`] 之内）。
@@ -61,6 +63,11 @@ pub const DEFAULTS: &[(&str, &str)] = &[
     ("security.trust_proxy_headers", ""),
     // 单个日志文件的滚动上限（MB）。
     ("advanced.log_max_mb", "8"),
+    // 打赏：关闭后门户不再显示打赏入口；收款码图片存库（见 `store::donation`），
+    // 未上传时使用内置默认图，因此这里不需要图片路径类设置项。
+    ("donation.enabled", "true"),
+    ("donation.title", "打赏支持"),
+    ("donation.description", "如果这个项目帮到了你，欢迎扫码请我喝杯咖啡。"),
 ];
 
 /// 读取全部设置（默认值 + 数据库覆盖）。
@@ -179,6 +186,26 @@ fn validate_value(key: &str, value: &str) -> Result<(), CoreError> {
             return Err(CoreError::Validation(format!(
                 "`{key}` 需要留空或 true/false，实际为：{value}"
             )));
+        }
+        "donation.enabled"
+            if !matches!(
+                trimmed.to_ascii_lowercase().as_str(),
+                "1" | "0" | "true" | "false" | "yes" | "no" | "on" | "off"
+            ) =>
+        {
+            return Err(CoreError::Validation(format!(
+                "`{key}` 需要 true/false，实际为：{value}"
+            )));
+        }
+        "donation.title" if trimmed.chars().count() > 40 => {
+            return Err(CoreError::Validation(
+                "打赏标题请控制在 40 字以内".to_owned(),
+            ));
+        }
+        "donation.description" if trimmed.chars().count() > 300 => {
+            return Err(CoreError::Validation(
+                "打赏说明文字请控制在 300 字以内".to_owned(),
+            ));
         }
         _ => {}
     }

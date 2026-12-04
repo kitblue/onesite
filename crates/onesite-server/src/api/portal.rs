@@ -44,6 +44,8 @@ pub async fn bootstrap(State(state): State<AppState>) -> Result<Json<Value>, Api
     let stats = sites::portal_stats(&state.db).await?;
     let flat = settings::load(&state.db).await?;
     let grouped = settings::group(&flat);
+    // 收款码只是「有没有自有图片 + 版本号」，真正的字节走 /donation/qr。
+    let qr = crate::store::donation::meta(&state.db).await?;
 
     // 门户只下发展示相关的设置，避免把内部配置整包暴露给匿名访问者。
     let public_settings = json!({
@@ -76,6 +78,31 @@ pub async fn bootstrap(State(state): State<AppState>) -> Result<Json<Value>, Api
             .and_then(|group| group.get("default_view"))
             .cloned()
             .unwrap_or_else(|| "grid".to_owned()),
+        // 打赏：只下发展示所需字段，图片走只读地址 /donation/qr。
+        "donation": {
+            "enabled": grouped
+                .get("donation")
+                .and_then(|group| group.get("enabled"))
+                .map(|value| matches!(
+                    value.trim().to_ascii_lowercase().as_str(),
+                    "1" | "true" | "yes" | "on"
+                ))
+                .unwrap_or(true),
+            "title": grouped
+                .get("donation")
+                .and_then(|group| group.get("title"))
+                .cloned()
+                .unwrap_or_else(|| "打赏支持".to_owned()),
+            "description": grouped
+                .get("donation")
+                .and_then(|group| group.get("description"))
+                .cloned()
+                .unwrap_or_default(),
+            // 带上版本号，后台换图后门户无需清缓存也能拿到新图。
+            "image_url": crate::api::donation::qr_url(qr.updated_at),
+            "image_version": qr.updated_at,
+            "image_custom": qr.custom,
+        },
     });
 
     Ok(json_ok(json!({

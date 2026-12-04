@@ -80,7 +80,7 @@ pub struct AuthConfig {
     pub cookie_name: String,
     /// 是否只在 HTTPS 下发送 Cookie（HTTP 反代前置 TLS 时打开）。
     pub cookie_secure: bool,
-    /// 首次启动创建的管理员用户名。
+    /// 管理员用户名，固定为 `admin`，仅保留字段以兼容旧配置；填其它值会在校验时报错。
     pub admin_username: String,
 }
 
@@ -207,9 +207,6 @@ impl Config {
         if let Some(value) = lookup("ONESITE_COOKIE_SECURE") {
             self.auth.cookie_secure = parse_bool(&value, "ONESITE_COOKIE_SECURE")?;
         }
-        if let Some(value) = lookup("ONESITE_ADMIN_USERNAME") {
-            self.auth.admin_username = value;
-        }
         if let Some(value) = lookup("ONESITE_DATA_DIR") {
             self.paths.data_dir = PathBuf::from(value);
         }
@@ -252,8 +249,10 @@ impl Config {
                 self.auth.cookie_name
             )));
         }
-        if self.auth.admin_username.trim().is_empty() {
-            return Err(CoreError::Config("auth.admin_username 不能为空".to_owned()));
+        if self.auth.admin_username != DEFAULT_ADMIN_USERNAME {
+            return Err(CoreError::Config(format!(
+                "auth.admin_username 已固定为 {DEFAULT_ADMIN_USERNAME}，不允许自定义管理员用户名"
+            )));
         }
         Ok(())
     }

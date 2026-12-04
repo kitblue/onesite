@@ -11,6 +11,8 @@ pub mod admin;
 pub mod audit;
 pub mod bootstrap;
 pub mod categories;
+pub mod donation;
+pub mod icon_library;
 pub mod legacy;
 pub mod migrations;
 pub mod sessions;

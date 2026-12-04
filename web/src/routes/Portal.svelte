@@ -5,7 +5,7 @@
   import EmptyState from '$lib/components/EmptyState.svelte';
   import { api, ApiError } from '$lib/api';
   import type { BootstrapPayload, Site } from '$lib/types';
-  import { iconPaths, type IconName } from '$lib/icons';
+  import { iconPaths, customIconUrl, type IconName } from '$lib/icons';
   import {
     applyAccent,
     getThemeMode,
@@ -17,6 +17,7 @@
   import { navigate } from '$lib/router';
   import { pushToast } from '$lib/stores/toast';
   import { siteAddressText, sitePath } from '$lib/siteLink';
+  import builtinQr from '$lib/assets/donation_qr.webp';
 
   type FilterKey = 'all' | 'pinned' | `cat:${number}`;
   /** 站点排序方式：站点多了以后默认顺序不够用。 */
@@ -72,6 +73,8 @@
     key: string;
     name: string;
     icon: IconName | null;
+    /** 分类用了候选图标库里自有图标时的图片地址。 */
+    iconUrl: string | null;
     sites: Site[];
   }
 
@@ -97,6 +100,7 @@
           key: `cat-${category.id}`,
           name: category.name,
           icon: categoryIcon(category.icon),
+          iconUrl: customIconUrl(category.icon),
           sites: list
         });
         buckets.delete(category.id);
@@ -104,7 +108,7 @@
     }
     const rest: Site[] = [];
     for (const list of buckets.values()) rest.push(...list);
-    if (rest.length > 0) groups.push({ key: 'none', name: '未分类', icon: null, sites: rest });
+    if (rest.length > 0) groups.push({ key: 'none', name: '未分类', icon: null, iconUrl: null, sites: rest });
 
     return groups.length > 1 ? groups : null;
   });
@@ -207,6 +211,39 @@
     searchEl?.focus();
   }
 
+  // ── 打赏弹层：固定展示内置收款码，不读取后台配置 ─────────────────
+  let donationOpen = $state(false);
+  /** 收款码大图；点开弹层图片后叠一层全屏视图，方便手机凑近扫。 */
+  let donationZoom = $state(false);
+  /** 收款码加载状态：加载中/失败时给出文字提示，避免弹层出现空白。 */
+  let donationImgState = $state<'loading' | 'ready' | 'error'>('loading');
+  /** 加载失败后的重试计数，用于给图片地址追加随机参数击穿缓存。 */
+  let donationRetry = $state(0);
+
+  /** 收款码地址：内置图片，加载失败时追加重试参数，正常情况恒为 0。 */
+  const donationQrSrc = $derived(`${builtinQr}?r=${donationRetry}`);
+
+  /** 点图放大；若上次加载失败则先重试加载，不直接放大空白图。 */
+  function zoomDonation(): void {
+    if (donationImgState === 'error') {
+      donationImgState = 'loading';
+      donationRetry += 1;
+      return;
+    }
+    donationZoom = true;
+  }
+
+  function openDonation(): void {
+    donationZoom = false;
+    donationImgState = 'loading';
+    donationOpen = true;
+  }
+
+  function closeDonation(): void {
+    donationZoom = false;
+    donationOpen = false;
+  }
+
   function handleGlobalKey(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null;
     const typing =
@@ -215,6 +252,19 @@
         target.tagName === 'TEXTAREA' ||
         target.tagName === 'SELECT' ||
         target.isContentEditable);
+
+    if (event.key === 'Escape' && donationOpen) {
+      event.preventDefault();
+      // 先关大图，再关弹层，避免一次 Escape 直接退出整个打赏层
+      if (donationZoom) {
+        donationZoom = false;
+        return;
+      }
+      closeDonation();
+      return;
+    }
+    // 弹层打开时不要再让快捷键跳到搜索框
+    if (donationOpen) return;
 
     if (event.key.toLowerCase() === 'k' && (event.ctrlKey || event.metaKey)) {
       event.preventDefault();
@@ -334,6 +384,16 @@
       </a>
 
       <div class="pt-topbar__actions">
+        <button
+          type="button"
+          class="pt-donate"
+          aria-label="打赏支持"
+          title="打赏支持"
+          onclick={openDonation}
+        >
+          <Icon name="star" size={15} />
+          <span>打赏</span>
+        </button>
         <button
           type="button"
           class="pt-iconbtn"
@@ -508,7 +568,16 @@
               clearSearch();
             }}
           >
-            {#if categoryIcon(category.icon)}
+            {#if customIconUrl(category.icon)}
+              <img
+                src={customIconUrl(category.icon) as string}
+                alt=""
+                aria-hidden="true"
+                width="14"
+                height="14"
+                style="object-fit:contain;border-radius:3px"
+              />
+            {:else if categoryIcon(category.icon)}
               <Icon name={categoryIcon(category.icon) as IconName} size={14} />
             {:else}
               <Icon name="folder" size={14} />
@@ -616,7 +685,18 @@
             <section class="pt-group">
               <header class="pt-group__head">
                 <h2 class="pt-group__title">
-                  {#if group.icon}<Icon name={group.icon} size={15} />{/if}
+                  {#if group.iconUrl}
+                    <img
+                      src={group.iconUrl}
+                      alt=""
+                      aria-hidden="true"
+                      width="15"
+                      height="15"
+                      style="object-fit:contain;border-radius:3px"
+                    />
+                  {:else if group.icon}
+                    <Icon name={group.icon} size={15} />
+                  {/if}
                   <span>{group.name}</span>
                 </h2>
                 <span class="pt-group__count">{group.sites.length}</span>
@@ -668,6 +748,57 @@
       </p>
     </div>
   </footer>
+
+  {#if donationOpen}
+    <div
+      class="pt-donate-mask"
+      role="presentation"
+      onclick={(event) => {
+        if (event.target === event.currentTarget) closeDonation();
+      }}
+    >
+      <div class="pt-donate-card" role="dialog" aria-modal="true" aria-labelledby="pt-donate-title">
+        <button type="button" class="pt-donate-card__close" aria-label="关闭" onclick={closeDonation}>
+          <Icon name="close" size={16} />
+        </button>
+        <h2 class="pt-donate-card__title" id="pt-donate-title">打赏支持</h2>
+        <p class="pt-donate-card__desc">如果这个项目帮到了你，欢迎扫码请我喝杯咖啡。</p>
+        <button
+          type="button"
+          class="pt-donate-card__qrwrap"
+          aria-label="查看收款码大图"
+          title="点击查看大图"
+          onclick={zoomDonation}
+        >
+          <img
+            class="pt-donate-card__qr"
+            src={donationQrSrc}
+            alt="打赏收款码"
+            decoding="async"
+            onload={() => (donationImgState = 'ready')}
+            onerror={() => (donationImgState = 'error')}
+          />
+          {#if donationImgState !== 'ready'}
+            <span class="pt-donate-card__qrstate" role="status">
+              {donationImgState === 'error' ? '收款码加载失败，点此重试' : '收款码加载中…'}
+            </span>
+          {/if}
+        </button>
+        <p class="pt-donate-card__hint">点击图片可放大 · 微信扫一扫，感谢你的支持</p>
+      </div>
+    </div>
+    {#if donationZoom}
+      <div
+        class="pt-donate-zoom"
+        role="presentation"
+        onclick={() => (donationZoom = false)}
+        ondblclick={() => (donationZoom = false)}
+      >
+        <img class="pt-donate-zoom__img" src={donationQrSrc} alt="打赏收款码大图" />
+        <p class="pt-donate-zoom__hint">点击任意处或按 Esc 关闭</p>
+      </div>
+    {/if}
+  {/if}
 </div>
 
 <style>
@@ -1492,7 +1623,7 @@
 
   .pt-grid--list .pt-card {
     display: grid;
-    grid-template-columns: 52px minmax(0, 1fr) 24px 118px 86px 18px;
+    grid-template-columns: 52px minmax(0, 1fr) minmax(0, 1.5fr) 24px 118px 86px 18px;
     align-items: center;
     gap: var(--space-3);
     min-height: 58px;
@@ -1535,29 +1666,39 @@
   }
 
   .pt-grid--list .pt-card__pin {
-    grid-column: 3;
+    grid-column: 4;
     justify-self: center;
   }
 
   .pt-grid--list .pt-card__desc {
-    display: none;
+    display: block;
+    grid-column: 3;
+    min-width: 0;
+    padding-right: 0;
+    font-size: var(--text-xs);
+    line-height: 1.5;
+    color: var(--text-secondary);
+    -webkit-line-clamp: 1;
+    line-clamp: 1;
+    white-space: nowrap;
+    text-overflow: ellipsis;
   }
 
   .pt-grid--list .pt-card__category {
-    grid-column: 4;
+    grid-column: 5;
     justify-self: start;
     font-size: var(--text-xs);
   }
 
   .pt-grid--list .pt-card__clicks {
-    grid-column: 5;
+    grid-column: 6;
     justify-self: end;
     margin-left: 0;
     font-size: var(--text-xs);
   }
 
   .pt-grid--list :global(.pt-card__go) {
-    grid-column: 6;
+    grid-column: 7;
     position: static;
     justify-self: center;
     opacity: 0.45;
@@ -1603,6 +1744,201 @@
 
   .pt-footer a:hover {
     color: var(--accent-text);
+  }
+
+  /* ---------- 打赏入口与弹层 ---------- */
+  .pt-donate {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    height: 32px;
+    padding: 0 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
+    border-radius: var(--radius-full, 999px);
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+    color: var(--accent-text);
+    font-size: var(--text-xs);
+    font-weight: var(--weight-medium);
+    cursor: pointer;
+    transition: background 0.16s ease, border-color 0.16s ease;
+  }
+
+  .pt-donate:hover {
+    background: color-mix(in srgb, var(--accent) 18%, transparent);
+    border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
+  }
+
+  .pt-donate-mask {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-modal, 1000);
+    display: grid;
+    place-items: center;
+    padding: var(--space-6);
+    background: rgba(15, 23, 42, 0.46);
+    backdrop-filter: blur(3px);
+    -webkit-backdrop-filter: blur(3px);
+  }
+
+  .pt-donate-card {
+    max-width: min(720px, 96vw);
+    position: relative;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-3);
+    /* 弹窗整体放大：给整幅收款码原图留足空间，不再靠裁图凑方形 */
+    width: min(720px, 100%);
+    max-height: calc(100dvh - 32px);
+    padding: 24px 24px 20px;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg, 16px);
+    background: var(--surface);
+    box-shadow: var(--shadow-lg, 0 24px 60px rgba(15, 23, 42, 0.24));
+    text-align: center;
+    overflow-y: auto;
+  }
+
+  .pt-donate-card__close {
+    position: absolute;
+    top: 10px;
+    right: 10px;
+    display: grid;
+    place-items: center;
+    width: 28px;
+    height: 28px;
+    border: none;
+    border-radius: 50%;
+    background: transparent;
+    color: var(--text-muted);
+    cursor: pointer;
+  }
+
+  .pt-donate-card__close:hover {
+    background: color-mix(in srgb, var(--text) 8%, transparent);
+    color: var(--text);
+  }
+
+  .pt-donate-card__title {
+    margin: 0;
+    font-size: var(--text-lg, 17px);
+    font-weight: var(--weight-bold);
+    color: var(--text);
+  }
+
+  .pt-donate-card__desc {
+    margin: 0;
+    font-size: var(--text-xs);
+    line-height: 1.6;
+    color: var(--text-secondary);
+  }
+
+  .pt-donate-card__qrwrap {
+    place-items: center;
+    position: relative;
+    display: grid;
+    /* 图片按原始比例整幅显示，容器不再限定方形或固定宽度 */
+    width: 100%;
+    max-width: none;
+    padding: 0;
+    border: 1px solid color-mix(in srgb, var(--text) 10%, var(--border));
+    border-radius: var(--radius-md, 10px);
+    background: #fff;
+    cursor: zoom-in;
+    overflow: hidden;
+  }
+
+  .pt-donate-card__qrwrap:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 3px;
+  }
+
+  .pt-donate-card__qr {
+    object-fit: contain;
+    max-height: calc(100dvh - 210px);
+    display: block;
+    width: 100%;
+    height: auto;
+    border-radius: inherit;
+    background: #fff;
+  }
+
+  .pt-donate-card__qrstate {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    padding: 8px;
+    font-size: var(--text-2xs, 11px);
+    line-height: 1.5;
+    color: var(--text-muted);
+    background: color-mix(in srgb, var(--text) 4%, #fff);
+  }
+
+  .pt-donate-card__hint {
+    margin: 0;
+    font-size: var(--text-2xs, 11px);
+    color: var(--text-muted);
+  }
+
+  /* 点开的大图：铺满视口，手机上可再双指放大 */
+  .pt-donate-zoom {
+    position: fixed;
+    inset: 0;
+    z-index: calc(var(--z-modal, 1000) + 1);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 12px;
+    padding: 16px;
+    background: rgba(15, 23, 42, 0.86);
+    backdrop-filter: blur(2px);
+    -webkit-backdrop-filter: blur(2px);
+    cursor: zoom-out;
+  }
+
+  .pt-donate-zoom__img {
+    object-fit: contain;
+    width: auto;
+    max-width: min(1200px, 96vw);
+    max-height: min(88dvh, 1100px);
+    height: auto;
+    border-radius: 12px;
+    background: #fff;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38);
+  }
+
+  .pt-donate-zoom__hint {
+    margin: 0;
+    font-size: var(--text-2xs, 11px);
+    color: rgba(255, 255, 255, 0.82);
+  }
+
+  /* ---------- 打赏弹层移动端适配：小屏更大比例、贴边更少留白 ---------- */
+  @media (max-width: 480px) {
+    .pt-donate-mask {
+      padding: var(--space-3);
+    }
+
+    .pt-donate-card {
+      gap: 8px;
+      padding: 22px 16px 16px;
+    }
+
+    .pt-donate-card {
+      width: 100%;
+      gap: var(--space-2);
+    }
+
+    .pt-donate-card__qr {
+      max-height: calc(100dvh - 190px);
+    }
+
+    .pt-donate-zoom__img {
+      max-width: 94vw;
+      max-height: 80dvh;
+    }
   }
 
   /* ---------- 响应式 ---------- */
@@ -1721,13 +2057,73 @@
       margin-left: 0;
     }
 
+    /* 移动端一屏尽量多放站点：双列 + 紧凑卡片（原来是单列一屏一个） */
     .pt-grid,
     .pt-skeleton {
-      grid-template-columns: 1fr;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: var(--space-2);
     }
 
+    .pt-card {
+      gap: 6px;
+      padding: 10px;
+      min-height: 0;
+    }
+
+    .pt-card__top {
+      grid-template-columns: 36px minmax(0, 1fr) auto;
+      gap: 8px;
+    }
+
+    .pt-card__icon {
+      width: 36px;
+      height: 36px;
+      border-radius: var(--radius-sm);
+    }
+
+    .pt-card__icon img {
+      width: 28px;
+      height: 28px;
+    }
+
+    .pt-card__letter {
+      font-size: var(--text-md);
+    }
+
+    .pt-card__title {
+      font-size: var(--text-sm);
+    }
+
+    .pt-card__address {
+      font-size: 11px;
+    }
+
+    .pt-card__desc {
+      font-size: var(--text-2xs);
+      line-height: 1.45;
+      -webkit-line-clamp: 1;
+      line-clamp: 1;
+    }
+
+    /* 网格模式省掉底部统计条，换取更高密度 */
+    .pt-grid:not(.pt-grid--list) .pt-card__meta {
+      display: none;
+    }
+
+    .pt-skeleton-card {
+      min-height: 0;
+      padding: 10px;
+    }
+
+    /* 列表模式：保留描述列，隐藏分类/次数等次要列 */
     .pt-grid--list .pt-card {
-      grid-template-columns: 34px minmax(0, 1fr) 18px;
+      grid-template-columns: 34px minmax(0, 0.9fr) minmax(0, 1.1fr) 18px;
+      gap: 8px;
+      padding: 8px 10px;
+    }
+
+    .pt-grid--list .pt-card__desc {
+      grid-column: 3;
     }
 
     .pt-grid--list .pt-card__pin,
@@ -1737,7 +2133,7 @@
     }
 
     .pt-grid--list :global(.pt-card__go) {
-      grid-column: 3;
+      grid-column: 4;
     }
 
     .pt-footer__inner {

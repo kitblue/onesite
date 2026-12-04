@@ -22,7 +22,7 @@ session_ttl_hours = 720
 cookie_name = "onesite_sid"
 # 仅在 HTTPS 下发送 Cookie；反代终结 TLS 时置为 true
 cookie_secure = false
-# 首次启动（库中无用户）时自动创建的管理员用户名
+# 管理员用户名，固定为 admin（不可自定义，填其它值会启动校验失败），仅为兼容旧配置保留
 admin_username = "admin"
 
 [paths]

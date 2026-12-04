@@ -77,13 +77,13 @@ export const ADMIN_TABS: TabMeta[] = [
   },
   {
     key: 'users',
-    label: '用户',
+    label: '管理员',
     icon: 'user',
-    desc: '账号、角色与口令重置',
+    desc: '修改内置管理员 admin 的口令',
     group: 'identity',
     groupLabel: GROUP_LABELS.identity,
     order: 1,
-    keywords: ['用户', '账号', '角色', '权限', '口令', '登录', '管理员']
+    keywords: ['管理员', 'admin', '账号', '口令', '登录', '修改密码']
   },
   {
     key: 'tokens',

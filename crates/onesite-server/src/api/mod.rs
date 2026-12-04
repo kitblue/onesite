@@ -3,8 +3,10 @@
 pub mod audit;
 pub mod backups;
 pub mod categories;
+pub mod donation;
 pub mod health;
 pub mod hosting;
+pub mod icon_library;
 pub mod icons;
 pub mod logs;
 pub mod portal;
@@ -102,13 +104,29 @@ pub fn router(state: AppState) -> Router {
             "/api/icons",
             post(icons::upload).layer(DefaultBodyLimit::max(crate::prefs::ICON_UPLOAD_BODY_LIMIT)),
         )
+        // 分类候选图标库（自有图标入库，按 /icon-library/<id> 输出）
+        .route("/api/icon-library", get(icon_library::list))
+        .route(
+            "/api/icon-library",
+            post(icon_library::upload)
+                .layer(DefaultBodyLimit::max(crate::prefs::ICON_UPLOAD_BODY_LIMIT)),
+        )
+        .route("/api/icon-library/{id}", delete(icon_library::remove))
+        // 打赏收款码（图片入库，按 /donation/qr 输出；后台预览与门户共用）
+        .route("/api/donation", get(donation::meta))
+        .route(
+            "/api/donation/qr",
+            post(donation::upload)
+                .delete(donation::clear)
+                .layer(DefaultBodyLimit::max(crate::prefs::DONATION_QR_BODY_LIMIT)),
+        )
         // 门户（匿名）
         .route("/api/portal/bootstrap", get(portal::bootstrap))
         .route("/api/portal/search", get(portal::search))
         .route("/api/portal/click/{site_id}", post(portal::click))
         // 设置与审计
         .route("/api/settings", get(settings::get).put(settings::put))
-        .route("/api/users", get(users::list).post(users::create))
+        .route("/api/users", get(users::list))
         .route(
             "/api/users/{id}/reset-password",
             post(users::reset_password),
@@ -151,6 +169,10 @@ pub fn router(state: AppState) -> Router {
         )
         // 站点图标（门户匿名展示，故放在登录中间件之外）
         .route("/icons/{name}", get(icons::serve))
+        // 分类候选图标（同样需要在门户匿名展示）
+        .route("/icon-library/{id}", get(icon_library::serve))
+        // 打赏收款码（门户弹层与后台预览都匿名读这张图）
+        .route("/donation/qr", get(donation::serve))
         // 客户端源码运行时（浏览器端构建所需的脚本与 wasm，匿名只读）
         .route("/runtime/{name}", get(assets::runtime))
         .route("/", get(assets::index))

@@ -21,6 +21,12 @@ pub const BACKUP_IMPORT_MB_DEFAULT: u64 = 64;
 /// 日志滚动默认上限（MB）。
 pub const LOG_MAX_MB_DEFAULT: u64 = 8;
 
+/// 打赏收款码上传上限（KB）：固定值，不开放为设置项，
+/// 避免为一张收款码再加一个后台字段；4MB 足够容纳手机原图。
+pub const DONATION_QR_MAX_KB: u64 = 4096;
+/// 打赏收款码上传路由的请求体上限：上限 + 1MB multipart 余量。
+pub const DONATION_QR_BODY_LIMIT: usize = (DONATION_QR_MAX_KB as usize + 1024) * 1024;
+
 fn parse_u64(flat: &BTreeMap<String, String>, key: &str) -> Option<u64> {
     flat.get(key).and_then(|raw| raw.trim().parse::<u64>().ok())
 }

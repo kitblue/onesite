@@ -4,6 +4,8 @@
   import { api } from '$lib/api';
   import type { Category } from '$lib/types';
   import { errorText, fmtTime } from '$lib/format';
+  import CategoryIcon from '$lib/components/CategoryIcon.svelte';
+  import CategoryIconPicker from '$lib/components/CategoryIconPicker.svelte';
 
   interface Props {
     onchanged?: () => void;
@@ -141,7 +143,7 @@
       }}
     >
       <input class="ad-input" style="max-width:220px" placeholder="分类名称" bind:value={newName} />
-      <input class="ad-input" style="max-width:160px" placeholder="图标名（可选）" bind:value={newIcon} />
+      <CategoryIconPicker value={newIcon} onchange={(next) => (newIcon = next)} />
       <button class="ad-btn ad-btn--primary" type="submit" disabled={creating}>{creating ? '新增中…' : '新增'}</button>
       <span class="ad-toolbar__spacer"></span>
       <button class="ad-btn ad-btn--sm" type="button" onclick={() => void load()} disabled={loading}>刷新</button>
@@ -189,9 +191,14 @@
                 </td>
                 <td>
                   {#if editingId === category.id}
-                    <input class="ad-input" style="max-width:140px" bind:value={editIcon} placeholder="图标名" />
+                    <CategoryIconPicker value={editIcon} onchange={(next) => (editIcon = next)} />
                   {:else}
-                    <span class="ad-badge">{category.icon || '未设置'}</span>
+                    <span
+                      title={category.icon || '未设置图标'}
+                      style="display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;border-radius:6px;border:1px solid rgba(127,127,127,.28)"
+                    >
+                      <CategoryIcon icon={category.icon} size={18} label={category.name} />
+                    </span>
                   {/if}
                 </td>
                 <td class="ad-table__num">

@@ -3,11 +3,14 @@
 """OneSite fpk 打包脚本（单二进制，无外部运行时依赖）。
 
 用法：
-    python tools/build_fpk.py                        # 产物 dist/onesite-3.0.0.fpk
+    python tools/build_fpk.py                        # 产物 dist/onesite-<version>-x86.fpk
     python tools/build_fpk.py --version 3.0.1
+    python tools/build_fpk.py --arch arm             # 产物 dist/onesite-<version>-arm.fpk
     python tools/build_fpk.py --bin <onesite-server 路径>
 
 要点：
+    * --arch 同时决定二进制来源（x86 / arm 的 musl 产物）、manifest 的 platform
+      与包名后缀，构建前需分别交叉编译两个架构，不能复用改名；
     * 只读复用项目内 fnos/ 骨架（manifest / ICON / ui / config / wizard / cmd），
       不修改模板本身；
     * cmd/config、cmd/service、cmd/package、cmd/config_init、cmd/config_callback、
@@ -33,9 +36,16 @@ PROJ = os.path.dirname(HERE)
 TEMPLATE = os.path.join(PROJ, "fnos")
 STAGE = os.path.join(PROJ, "build", "fpk")
 DIST = os.path.join(PROJ, "dist")
-DEFAULT_BIN = os.path.expanduser(
-    "~/.cargo-target/onesite-v3/x86_64-unknown-linux-musl/release/onesite-server"
-)
+TARGET_BINS = {
+    "x86": os.path.expanduser(
+        "~/.cargo-target/onesite-v3/x86_64-unknown-linux-musl/release/onesite-server"
+    ),
+    "arm": os.path.expanduser(
+        "~/.cargo-target/onesite-v3/aarch64-unknown-linux-musl/release/onesite-server"
+    ),
+}
+DEFAULT_ARCH = "x86"
+DEFAULT_BIN = TARGET_BINS[DEFAULT_ARCH]
 MTIME = 1700000000
 MAX_FPK_BYTES = 8 * 1024 * 1024
 DEFAULT_VERSION = "3.0.0"
@@ -46,16 +56,29 @@ MANIFEST_DESC = (
     "上传压缩包即可自动建站上线，自动改写包内资源引用，静态站、SPA、Vue/React 产物与 H5 游戏"
     "都能直接运行，上传上限可在设置中调整；站点建好自动进入导航门户，支持搜索、分类、图标与"
     "点击统计；后台可看站点技术信息、管理分类与用户、调整常规设置、查看存储路径；支持飞牛"
-    "桌面图标一键进入。默认账号 admin，默认口令 123456，首次登录需修改口令。"
+    "桌面图标一键进入。默认账号 admin，默认口令 onesite666，首次登录需修改口令。"
 )
 
 # 对齐 fnvault 的更新说明形态：每个版本一行 `x.y.z: 说明`，应用中心与商店按行展示
 MANIFEST_CHANGELOGS = [
-    "0.1.19: 忘记管理员口令可自助恢复与界面精简。① 新增 onesite-server --reset-admin："
-    "有既有管理员时直接改口令并置回 admin、强制下次登录改密、清空其登录会话，没有则按配置新建；"
-    "只影响配置里的目标管理员，其它管理员不动，口令优先级为显式参数 > ONESITE_INITIAL_PASSWORD "
-    "> 默认 123456，注入口令需通过强度校验。② 应用中心安装向导「管理员账号」步骤与升级向导"
-    "都可勾选「恢复默认管理员」，安装与升级回调里先停服务再执行，失败不阻断安装或升级。"
+    "0.1.21: 后台设置重组与登录简化。① 后台设置页由 7 组重排为 8 组：站点信息 / 外观与品牌 / "
+    "门户展示 / 上传与解压 / 站点访问 / 安全与访问控制 / 备份与恢复 / 日志与运维，每项补用途说明，"
+    "字段名改为面向用户的表述，配置键不变、已保存的值不受影响；设置页不再展示「打赏」分组。"
+    "② 默认口令改为 onesite666："
+    "首启默认口令、--reset-password 重置后的口令同步，安装/升级向导、CLI 帮助、README 与 "
+    "fnpack 应用描述口径统一。③ 后台登录页只保留密码输入框，账号固定 admin 无需填写，"
+    "表单下方写明默认口令、自定义初始口令的取值口径与找回方式。④ 打赏弹层改为固定展示随前端"
+    "打包的内置收款码，不再读取后台配置，标题与说明为固定文案，门户与后台顶栏入口始终可用。",
+    "0.1.20: 账号口径收敛与后台交互细化。① 后台用户管理只保留唯一内置管理员 admin："
+    "取消新增用户、角色选择与多账号列表，仅可修改 admin 的口令，前端入口与后端接口同步收敛，"
+    "概览页也不再出现「创建用户」。② 站点管理取消「重识别当前页」批量入口，改为站点列表"
+    "每项单独「重新识别」，同一时间只识别一行，不会重复请求。③ 安装与 CLI 的「恢复默认管理员」"
+    "改为「恢复默认密码」：用户名固定 admin 不可自定义，命令改为 onesite-server --reset-password。",
+    "0.1.19: 忘记管理员口令可自助恢复与界面精简。① 新增 onesite-server --reset-password："
+    "有既有管理员时直接改口令并置回 admin、强制下次登录改密、清空其登录会话，没有则按固定账号 "
+    "admin 新建；只影响内置账号 admin，口令优先级为显式参数 > ONESITE_INITIAL_PASSWORD "
+    "> 默认 onesite666，注入口令需通过强度校验。② 应用中心安装向导「管理员账号」步骤与升级向导"
+    "都可勾选「恢复默认密码」，安装与升级回调里先停服务再执行，失败不阻断安装或升级。"
     "③ 后台设置新增主题色预置色板，点一下即时保存并生效。④ 后台版本号只保留顶栏一处，"
     "移除登录页与侧栏重复版本号；数据目录页去掉「根目录」浏览区；导入站点的本地 zip 选择改为"
     "服务器目录风格；门户卡片区改为独立滚动，滚动卡片不再带动整页。",
@@ -64,7 +87,7 @@ MANIFEST_CHANGELOGS = [
     "长路径与长描述单行省略、悬浮看全文。③ 门户首屏压缩，搜索框高度由 54px 降到 48px。",
     "0.1.17: 站点分类自动识别与门户优化。① 新建与导入站点按标题、描述、路径自动推断分类。"
     "② 技术识别新增 ECharts、Leaflet、MapLibre/Mapbox、D3、Chart.js、Alpine.js、htmx，"
-    "缺简介与图标时回退 README 摘要与页面 logo。③ 站点列表新增「重识别」与「重识别当前页」。"
+    "缺简介与图标时回退 README 摘要与页面 logo。③ 站点列表新增单站「重新识别」，按新规则刷新单站信息。"
     "④ 门户不再显示空分类，站点 18 个以上自动按分类分组，可切换默认顺序 / 最常访问 / 最近入库 / 名称排序。",
     "0.1.16: 复制按钮补齐与数据库位置固定。① API 令牌的复制按钮补齐兜底：局域网 http 访问时"
     "浏览器不提供剪贴板接口，复制原来点了没反应，现在自动退回选中复制并在失败时提示手动选中；"
@@ -160,7 +183,7 @@ MANIFEST_CHANGELOGS = [
     "反代信任头、HTTPS Cookie、日志级别。③ 后端新增 zip 上传建站 /api/sites/import，安全解压并"
     "自动改写包内引用路径。④ 后台站点管理新增「上传 zip 建站」入口。",
     "0.1.0: 首个可安装版本。Rust 重写主体落地：SQLite 迁移、会话鉴权、站点/分类/统计接口与 "
-    "Svelte 5 前端；首启预置 6 个默认分类，固定初始口令 admin/123456 并强制首次登录改密。",
+    "Svelte 5 前端；首启预置 6 个默认分类，固定初始口令 admin/onesite666 并强制首次登录改密。",
 ]
 
 UI_TITLE = "OneSite 导航"
@@ -355,18 +378,18 @@ report_dirs() {
     print_log "portal:       http://<nas-ip>:${APP_PORT}/"
     print_log "admin:        http://<nas-ip>:${APP_PORT}/admin"
     print_log "站点目录、上传上限、登录有效期、反代/HTTPS、日志文件上限统一在后台「设置」里改，不写入应用中心属性设置"
-    print_log "默认账号 admin / 默认口令 123456，首次登录后必须先修改口令"
+    print_log "默认账号 admin / 默认口令 onesite666，首次登录后必须先修改口令"
 }
 
 # 忘记后台口令时的找回通道：只有安装/升级向导里明确勾选才会执行，
 # 后台不提供任何未鉴权的重置入口。重置失败不阻断安装或升级。
-maybe_reset_admin() {
-    if [ "${wizard_reset_admin:-false}" != "true" ]; then
-        print_log "管理员账号保持现状：未勾选恢复默认管理员"
+maybe_reset_password() {
+    if [ "${wizard_reset_password:-false}" != "true" ]; then
+        print_log "管理员账号保持现状：未勾选恢复默认密码"
         return 0
     fi
     if [ ! -x "${APP_BIN}" ]; then
-        print_log "跳过管理员恢复：找不到可执行文件 ${APP_BIN}"
+        print_log "跳过恢复默认密码：找不到可执行文件 ${APP_BIN}"
         return 0
     fi
     # 先停服务，避免重置会话时与运行中的进程抢写数据库
@@ -375,13 +398,13 @@ maybe_reset_admin() {
     if [ -n "${new_password}" ]; then
         case "${new_password}" in
             *[[:space:]]*)
-                print_log "自定义口令不能包含空白字符，改用默认口令 123456"
+                print_log "自定义口令不能包含空白字符，改用默认口令 onesite666"
                 new_password=""
                 ;;
         esac
     fi
     if [ -n "${new_password}" ] && [ "${#new_password}" -lt 8 ]; then
-        print_log "自定义口令少于 8 位，改用默认口令 123456"
+        print_log "自定义口令少于 8 位，改用默认口令 onesite666"
         new_password=""
     fi
     reset_output=$(
@@ -398,18 +421,18 @@ maybe_reset_admin() {
         if [ -n "${new_password}" ]; then
             export ONESITE_INITIAL_PASSWORD="${new_password}"
         fi
-        "${APP_BIN}" --reset-admin 2>&1
+        "${APP_BIN}" --reset-password 2>&1
     )
     reset_status=$?
     printf '%s\\n' "${reset_output}" | while IFS= read -r line; do
         if [ -n "${line}" ]; then
-            print_log "reset-admin: ${line}"
+            print_log "reset-password: ${line}"
         fi
     done
     if [ "${reset_status}" -eq 0 ]; then
-        print_log "管理员已恢复：用 admin 与上面的口令登录后台，登录后必须立即修改口令"
+        print_log "口令已恢复为默认值：用固定账号 admin 与上面的口令登录后台，登录后必须立即修改口令"
     else
-        print_log "管理员恢复失败（退出码 ${reset_status}），安装/升级继续；也可手动执行 ${APP_BIN} --reset-admin"
+        print_log "恢复默认密码失败（退出码 ${reset_status}），安装/升级继续；也可手动执行 ${APP_BIN} --reset-password"
     fi
     return 0
 }
@@ -422,7 +445,7 @@ install_init() {
 install_callback() {
     step_log "install_callback"
     ensure_layout
-    maybe_reset_admin
+    maybe_reset_password
     report_dirs
 }
 
@@ -437,7 +460,7 @@ upgrade_init() {
 upgrade_callback() {
     step_log "upgrade_callback"
     ensure_layout
-    maybe_reset_admin
+    maybe_reset_password
     report_dirs
     print_log "升级完成：数据库（data/onesite.db）与站点目录未做任何转换或备份"
     if [ -f "${APP_HOME}/onesite.settings" ]; then
@@ -506,7 +529,7 @@ WIZARD_INSTALL = [
                     "OneSite 用一个应用完成三件事：把静态站点压缩包一键建成可访问的网站、"
                     "为团队提供统一导航门户、为管理员提供后台管理。安装后可从飞牛桌面图标直接进入门户。"
                     "服务端口 8790，门户 http://<nas-ip>:8790/ ，管理后台 http://<nas-ip>:8790/admin 。"
-                    "默认账号 admin，默认口令 123456，首次登录后必须先修改口令才能进入后台。"
+                    "默认账号 admin，默认口令 onesite666，首次登录后必须先修改口令才能进入后台。"
                     "建站：把静态站点 zip 上传到后台，或放进压缩包目录，系统会自动扫描、解压并修正"
                     "资源引用路径后上线，带动画、多级目录、哈希路由的站点可直接使用。"
                     "导航门户支持搜索、分类、自定义图标与点击统计。"
@@ -521,27 +544,27 @@ WIZARD_INSTALL = [
         ],
     },
     {
-        "stepTitle": "管理员账号",
+        "stepTitle": "管理员密码",
         "items": [
             {
                 "type": "tips",
                 "helpText": (
-                    "重装时若选择了保留数据目录，旧的管理员账号会继续沿用。"
-                    "忘记后台口令时，可在这里选择恢复默认管理员（admin / 123456）。"
+                    "重装时若选择了保留数据目录，内置管理员 admin 及其口令会继续沿用。"
+                    "忘记后台口令时，可在这里选择恢复默认密码：账号固定为 admin，口令回到 onesite666。"
                     "恢复会立刻让该账号的旧登录会话失效，登录后必须先改口令才能进后台；"
                     "只想沿用现有账号时保持默认选项即可。"
                 ),
             },
             {
                 "type": "radio",
-                "field": "wizard_reset_admin",
-                "label": "是否恢复默认管理员账号（忘记后台口令时使用）",
+                "field": "wizard_reset_password",
+                "label": "是否恢复默认密码（忘记后台口令时使用，账号固定 admin）",
                 "options": [
                     {
                         "label": "保持现状：沿用现有管理员账号与口令（推荐）",
                         "value": "false",
                     },
-                    {"label": "恢复为默认管理员：admin / 123456", "value": "true"},
+                    {"label": "恢复默认密码：账号固定 admin / 口令回到 onesite666", "value": "true"},
                 ],
                 "rules": [{"required": True, "message": "请选择如何处理管理员账号"}],
             },
@@ -558,31 +581,31 @@ WIZARD_UPGRADE = [
                 "helpText": (
                     "升级只替换程序本体：数据库、已部署站点、zip 包与图标全部原样保留，"
                     "不做格式转换，也不生成备份文件。"
-                    "若已忘记后台口令，可在下一步选择恢复默认管理员（admin / 123456）；"
+                    "若已忘记后台口令，可在下一步选择恢复默认密码（账号固定 admin，口令回到 onesite666）；"
                     "不需要时保持默认选项即可，账号与口令不会有任何变化。"
                 ),
             }
         ],
     },
     {
-        "stepTitle": "管理员账号",
+        "stepTitle": "管理员密码",
         "items": [
             {
                 "type": "tips",
                 "helpText": (
-                    "仅在忘记后台口令时使用：恢复后该管理员账号的口令变回 123456，"
+                    "仅在忘记后台口令时使用：恢复后内置账号 admin 的口令变回 onesite666，"
                     "原有登录会话立即失效，登录后必须先改口令才能进后台。"
                 ),
             },
             {
                 "type": "radio",
-                "field": "wizard_reset_admin",
-                "label": "是否恢复默认管理员账号（忘记后台口令时使用）",
+                "field": "wizard_reset_password",
+                "label": "是否恢复默认密码（忘记后台口令时使用，账号固定 admin）",
                 "options": [
                     {"label": "保持现状：不动管理员账号与口令（推荐）", "value": "false"},
-                    {"label": "恢复为默认管理员：admin / 123456", "value": "true"},
+                    {"label": "恢复默认密码：账号固定 admin / 口令回到 onesite666", "value": "true"},
                 ],
-                "rules": [{"required": True, "message": "请选择是否恢复默认管理员"}],
+                "rules": [{"required": True, "message": "请选择是否恢复默认密码"}],
             },
         ],
     },
@@ -752,16 +775,17 @@ def md5_of(path):
     return h.hexdigest()
 
 
-def manifest_fields(version, checksum):
+def manifest_fields(version, checksum, platform=DEFAULT_ARCH):
     """飞牛标准键集（对齐 fnvault 的 fnos/manifest 形态）：值不加引号，
-    checksum 固定为最后一行；disable_authorization_path=false 才会出现「授权目录」。"""
+    checksum 固定为最后一行；disable_authorization_path=false 才会出现「授权目录」。
+    platform 与本次打包的架构一致，不能把单架构二进制标成 all。"""
     return [
         ("appname", "onesite"),
         ("version", version),
         ("display_name", UI_TITLE),
         ("desc", MANIFEST_DESC),
         ("source", "thirdparty"),
-        ("platform", "x86"),
+        ("platform", platform),
         ("os_min_version", "1.1.8"),
         ("maintainer", "ike"),
         ("maintainer_url", "https://github.com/kitblue"),
@@ -777,11 +801,12 @@ def manifest_fields(version, checksum):
     ]
 
 
-def update_manifest(version, checksum):
+def update_manifest(version, checksum, platform=DEFAULT_ARCH):
     """按 `key<pad>= value` 写盘；changelog 每版本一行，checksum 必须是最后一行。"""
     path = os.path.join(STAGE, "manifest")
-    width = max(len(k) for k, _ in manifest_fields(version, checksum)) + 1
-    lines = ["%s= %s" % (k.ljust(width), v) for k, v in manifest_fields(version, checksum)]
+    fields = manifest_fields(version, checksum, platform)
+    width = max(len(k) for k, _ in fields) + 1
+    lines = ["%s= %s" % (k.ljust(width), v) for k, v in fields]
     for text in MANIFEST_CHANGELOGS:
         lines.append("%s= %s" % ("changelog".ljust(width), text))
     lines.append("%s= %s" % ("checksum".ljust(width), checksum))
@@ -854,9 +879,9 @@ def self_check(fpk, app_tgz, checksum):
     log("自检通过：checksum 一致、顶层 %d 项、app.tgz 含 ui/" % len(set(m.split('/')[0] for m in members)))
 
 
-def build_fpk(version):
+def build_fpk(version, platform=DEFAULT_ARCH):
     os.makedirs(DIST, exist_ok=True)
-    fpk = os.path.join(DIST, "onesite-%s.fpk" % version)
+    fpk = os.path.join(DIST, "onesite-%s-%s.fpk" % (version, platform))
     with tarfile.open(fpk, "w:gz", compresslevel=9) as tar:
         for name in TOP_ITEMS:
             src = os.path.join(STAGE, name)
@@ -869,10 +894,16 @@ def build_fpk(version):
 def main(argv=None):
     ap = argparse.ArgumentParser(description="打包 OneSite 3.0 fpk")
     ap.add_argument("--version", default="0.1.0", help="包版本号，默认 0.1.0")
-    ap.add_argument("--bin", default=DEFAULT_BIN, help="musl 静态二进制路径")
+    ap.add_argument(
+        "--arch",
+        choices=sorted(TARGET_BINS),
+        default=DEFAULT_ARCH,
+        help="目标架构，决定二进制来源、manifest platform 与包名后缀，默认 x86",
+    )
+    ap.add_argument("--bin", default="", help="musl 静态二进制路径，缺省按 --arch 推断")
     args = ap.parse_args(argv)
 
-    bin_path = os.path.abspath(os.path.expanduser(args.bin))
+    bin_path = os.path.abspath(os.path.expanduser(args.bin or TARGET_BINS[args.arch]))
     if not os.path.isfile(bin_path):
         raise SystemExit("二进制不存在: %s" % bin_path)
     with open(bin_path, "rb") as fh:
@@ -880,11 +911,11 @@ def main(argv=None):
     if head != b"\x7fELF":
         raise SystemExit("不是 Linux ELF 文件（需 musl 交叉编译产物）: %s" % bin_path)
 
-    log("binary: %s (%.2f MB)" % (bin_path, os.path.getsize(bin_path) / 1048576.0))
+    log("binary: %s (%.2f MB) arch=%s" % (bin_path, os.path.getsize(bin_path) / 1048576.0, args.arch))
     prepare_stage(args.version)
     app_tgz = build_app_tgz(bin_path)
     checksum = md5_of(app_tgz)
-    update_manifest(args.version, checksum)
+    update_manifest(args.version, checksum, args.arch)
     log("app.tgz md5=%s size=%.2f MB" % (checksum, os.path.getsize(app_tgz) / 1048576.0))
 
     with open(os.path.join(STAGE, "manifest"), encoding="utf-8") as fh:
@@ -892,8 +923,10 @@ def main(argv=None):
     with open(os.path.join(STAGE, "_ui", "config"), encoding="utf-8") as fh:
         ui_config = json.load(fh)
     validate_manifest(kv, ui_config)
+    if kv.get("platform") != args.arch:
+        raise SystemExit("manifest platform=%r 与 --arch=%r 不一致" % (kv.get("platform"), args.arch))
 
-    fpk = build_fpk(args.version)
+    fpk = build_fpk(args.version, args.arch)
     size = os.path.getsize(fpk)
     log("fpk: %s (%.2f MB)" % (fpk, size / 1048576.0))
     if size > MAX_FPK_BYTES:

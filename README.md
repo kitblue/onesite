@@ -1,6 +1,6 @@
 # OneSite
 
-跑在飞牛 fnOS 上的建站与导航应用。把一个压缩包交给它，它还原成一个能直接打开的网站，并自动出现在导航首页；团队常用的站点集中在一处，按分类摆放，点开即用。
+跑在飞牛 fnOS 上的建站与导航应用。把一个压缩包交给它，它还原成一个能直接打开的网站，并自动出现在导航首页；团队常用的站点集中在一处，按分类摆放，点开即用。后台的设置项、分类图标与候选图标全部存在一个 SQLite 数据库文件里，数据目录里只留站点文件和上传的压缩包，看得见的都是你的东西。
 
 ## 它用来做什么
 
@@ -14,8 +14,15 @@
 - **站点类型不挑**：静态 HTML、SPA、Vite/React/Vue 构建产物、H5 游戏（Unity/Godot 导出）都能跑，常见游戏资源类型都有对应 MIME。
 - **上传大小可控**：设置里改上传上限，默认 4096MB，填 0 不限制，改完即时生效。
 - **导航门户**：站点建好自动进入导航页，支持搜索、分类、自定义图标与点击统计。
+- **分类图标自选**：分类的图标在后台直接看得到图形，新建或编辑分类时从候选面板里挑；面板里除了内置图标，还能上传自己的候选图标，候选图标与站点图标一样存在数据库里。
+- **备份目录可浏览选择**：后台设置里的备份目录改为点「浏览」在服务器上选文件夹，界面显示解析后的真实路径，不再对着 `${APPSHARE}` 这类变量猜。
+- **打赏支持**：门户顶栏与后台顶栏都常驻「打赏」入口，点开直接显示随前端一起打包的内置微信收款码 `web/src/lib/assets/donation_qr.webp`（构建产物 `assets/donation_qr-<hash>.webp`，随 `rust-embed` 编进二进制），不再读取后台任何打赏配置，标题固定「打赏支持」、说明固定一句致谢文案；弹层不裁切不缩放，整幅原图按比例显示，点图片可铺满视口看大图。换图只需替换这张源图后重新构建。
+- **设置只存数据库**：站点信息、后台设置与图标都存在数据根目录下的数据库文件里，设置页和分类页不再往数据目录里散落配置文件与图片；分类图标、站点图标与站点 Logo 上传时自动缩放到合适尺寸（长边 64–256px）再入库。
 - **技术信息与存储位置**：站点详情给程序语言、框架、构建工具、数据库、标准与 H5/3D 特征，可一键重新探测；存储页列出站点与上传目录的真实路径。
-- **默认账号 admin / 默认口令 123456**，首次登录强制修改口令。
+- **数据目录项显示数据库类型**：后台「数据目录」下方直接显示引擎与版本，例如 `SQLite 3.53.2 · schema v8 · 4.0 KiB`。
+- **前台列表模式带描述列**：图标 / 名称地址 / 描述 / 置顶 / 分类 / 访问次数 / 箭头，描述单行省略、悬停看全文；手机上门户为双列紧凑卡片，390×844 一屏可见 6 张站点卡。
+- **分类图标选择窗口可关闭**：右上角关闭按钮、点遮罩、按 Esc 与「收起」四条路径一致。
+- **默认账号 admin / 默认口令 onesite666**，首次登录强制修改口令。后台登录页只显示密码输入框（账号固定为 `admin`，无需填写），下方直接写明默认密码、自定义初始密码的取值口径与找回方式。
 
 > 本目录为当前版本源码；2.x 的源码与构建产物保留在 `../`，本目录不读写其中任何文件。
 
@@ -36,7 +43,7 @@
 补充说明：
 
 - 该源索引只是仓库根目录下的一个静态 JSON，安装包直链指向 Gitea Release 资产，任何能访问这台 Gitea 的设备都可添加。
-- 目前源内登记的是 `x86` 平台的 0.1.20；其他架构需要另行出包。
+- 源内同时登记 `x86` 与 `arm` 两个平台的 0.1.21，飞牛按设备架构自动挑选对应安装包。
 - 源内容由仓库维护，改 `fnpack.json` 并提交 main 即生效，服务端不提供任何源接口。
 
 ## 目录结构
@@ -84,7 +91,7 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 | 项 | 值 |
 | --- | --- |
 | 管理员账号 | `admin` |
-| 默认口令 | `123456` |
+| 默认口令 | `onesite666` |
 | 首次登录 | 必须修改口令后才能进入后台（`must_change_password`） |
 
 改密接口为 `POST /api/auth/password`，改密后默认口令即失效。部署到公网前请务必先完成改密。
@@ -95,11 +102,11 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 
 | 方式 | 做法 | 结果 |
 | --- | --- | --- |
-| 应用中心 | 对该应用执行「升级」或重装（保留数据），在向导的「管理员账号」一步选「恢复为默认管理员」 | 账号回到 `admin` / `123456`，旧登录会话全部失效 |
-| 终端 | 先停服务，再执行 `onesite-server --reset-admin`（可带配置文件路径） | 同上 |
+| 应用中心 | 对该应用执行「升级」或重装（保留数据），在向导的「管理员密码」一步选「恢复默认密码」 | 账号固定 `admin`、口令回到 `onesite666`，旧登录会话全部失效 |
+| 终端 | 先停服务，再执行 `onesite-server --reset-password`（可带配置文件路径） | 同上 |
 
-重置只动配置里的目标管理员：口令改回默认值并置 `must_change_password`，登录后必须先改密才能进后台；库里其它管理员账号不受影响。
-在飞牛上手工执行时沿用应用目录：`sudo <APPDEST>/bin/onesite-server --reset-admin`（`APPDEST/bin` 下即为服务端二进制，数据目录由 `ONESITE_HOME` 决定，可在 `var/onesite.env` 里确认）。
+管理员用户名固定为 `admin`，不可自定义、也不允许新建其它账号：重置只把 `admin` 的口令改回默认值并置 `must_change_password`，登录后必须先改密才能进后台。
+在飞牛上手工执行时沿用应用目录：`sudo <APPDEST>/bin/onesite-server --reset-password`（`APPDEST/bin` 下即为服务端二进制，数据目录由 `ONESITE_HOME` 决定，可在 `var/onesite.env` 里确认）。
 
 需要换成自定口令时，重置前设置 `ONESITE_INITIAL_PASSWORD`（至少 8 位且不能是 `12345678`、`password` 之类的弱口令）；口令不合法时重置会直接失败退出，不会落库。
 
@@ -107,7 +114,7 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 
 `ONESITE_BIND`、`ONESITE_PORT`、`ONESITE_TRUST_PROXY_HEADERS`、`ONESITE_DB_PATH`、
 `ONESITE_SESSION_TTL_HOURS`、`ONESITE_COOKIE_NAME`、`ONESITE_COOKIE_SECURE`、
-`ONESITE_ADMIN_USERNAME`、`ONESITE_DATA_DIR`、`ONESITE_SITES_DIR`、`ONESITE_ZIPS_DIR`、
+`ONESITE_DATA_DIR`、`ONESITE_SITES_DIR`、`ONESITE_ZIPS_DIR`、
 `ONESITE_ACCESSIBLE_PATHS`。
 
 `ONESITE_ACCESSIBLE_PATHS` 用来在本机调试时模拟飞牛下发的授权目录（多目录用 `;` 或 `:` 分隔）；
@@ -142,6 +149,10 @@ cargo run --release -- D:\etc\onesite.toml  # 指定配置文件
 | GET | `/api/tokens` | 列出已签发的 API 令牌（回显名称、`osat_xxxxxxxx` 前缀与完整明文，鉴权哈希不外露） |
 | POST | `/api/tokens` | `{"name","scopes":["read","write"],"expires_in_days"}` → 响应带明文令牌，之后也能在列表里再次查看 |
 | DELETE | `/api/tokens/{id}` | 吊销令牌，立即失效 |
+| GET | `/api/donation` | 管理员读打赏收款码元信息（`custom`/`content_type`/`size`/`updated_at`/`url`/`max_kb`），不含图片字节 |
+| POST | `/api/donation/qr` | 管理员 + CSRF，multipart 字段 `file`（也兼容 `image`/`qr`）上传或更换收款码；图片写入数据库 BLOB，上限 4MB |
+| DELETE | `/api/donation/qr` | 管理员 + CSRF，清除自有收款码，回到内置默认图 |
+| GET | `/donation/qr` | 匿名只读图片出口：有自有图输出库内字节（`no-cache`），否则输出编译期内置默认图；接口保留兼容，前台打赏弹层已改为固定内置图、不再读取此出口 |
 | GET | `/`、`/admin` | 内嵌静态页（`assets/`） |
 
 响应统一信封：成功 `{"ok":true,"data":...}`，失败 `{"ok":false,"error":{"code","message"}}`。
@@ -169,11 +180,12 @@ curl -X PUT -H "Authorization: Bearer osat_xxx" -H "Content-Type: application/js
 - **明文可回看**：`api_tokens.token_value` 保存完整令牌，后台「查看」直接显示并可一键复制；鉴权仍按 `token_hash` 匹配。由于是不可逆凭据，`onesite.db` 等同敏感文件，别随意外传。
 - **防自繁殖**：令牌本身不能签发或吊销令牌（`403`），避免一次泄露后被无限续期；令牌管理只走后台会话。
 
-### 数据表（`user_version` 版本化迁移，当前 v6）
+### 数据表（`user_version` 版本化迁移，当前 v8）
 
-`users`、`sessions`、`categories`、`sites`、`settings`、`click_stats`、`audit_logs`、`api_tokens`。
+`users`、`sessions`、`categories`、`sites`、`settings`、`click_stats`、`audit_logs`、`api_tokens`、`icon_library`、`donation_qr`。
 SQLite 开启 `WAL`、`busy_timeout=5000ms`、`foreign_keys=ON`；首启自动预置 6 个默认分类。
 `api_tokens` 同时存 SHA-256 哈希（鉴权用）与明文 `token_value`（后台查看用，v6 之前的历史行为 `NULL`），吊销时优先删除记录，历史使用时间落在 `last_used_at`。
+`icon_library`（v7）与 `donation_qr`（v8）存放图片二进制：分类候选图标与打赏收款码都不落盘，`data` 目录里不会多出图片文件；`donation_qr` 固定单行（`id=1`），删行即回到内置默认图。
 
 ## 前端构建
 

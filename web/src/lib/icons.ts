@@ -71,3 +71,18 @@ export const iconPaths = {
 } as const;
 
 export type IconName = keyof typeof iconPaths;
+
+/** 内置图标键清单，供后台图标选择面板按顺序铺开。 */
+export const ICON_KEYS = Object.keys(iconPaths) as IconName[];
+
+/** 分类图标键是内置图标名时返回它，否则返回 null。 */
+export function builtinIconName(key: string | null | undefined): IconName | null {
+  const name = (key ?? '').trim();
+  return name && name in iconPaths ? (name as IconName) : null;
+}
+
+/** 分类图标键指向候选图标库（`custom-<id>`）时，返回可直接放进 `<img>` 的地址。 */
+export function customIconUrl(key: string | null | undefined): string | null {
+  const matched = /^custom-(\d+)$/.exec((key ?? '').trim());
+  return matched ? `/icon-library/${matched[1]}` : null;
+}

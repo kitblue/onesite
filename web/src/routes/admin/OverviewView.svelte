@@ -132,9 +132,9 @@
       <span class="ad-stat__hint">分类下站点合计 {siteClicks}</span>
     </div>
     <div class="ad-card ad-stat">
-      <span class="ad-stat__label">登录用户</span>
+      <span class="ad-stat__label">管理员账号</span>
       <span class="ad-stat__value">{userTotal}</span>
-      <span class="ad-stat__hint">含管理员与普通用户</span>
+      <span class="ad-stat__hint">仅内置管理员 admin</span>
     </div>
     <div class="ad-card ad-stat">
       <span class="ad-stat__label">托管占用</span>
@@ -184,7 +184,7 @@
       </div>
       <div class="ad-chips">
         <button class="ad-btn ad-btn--sm" type="button" onclick={() => onnavigate?.('sites')}>新增站点</button>
-        <button class="ad-btn ad-btn--sm" type="button" onclick={() => onnavigate?.('users')}>创建用户</button>
+        <button class="ad-btn ad-btn--sm" type="button" onclick={() => onnavigate?.('users')}>修改管理员密码</button>
         <button class="ad-btn ad-btn--sm" type="button" onclick={() => onnavigate?.('backups')}>创建备份</button>
         <button class="ad-btn ad-btn--sm" type="button" onclick={() => onnavigate?.('logs')}>查看日志</button>
         <button class="ad-btn ad-btn--sm" type="button" onclick={() => onnavigate?.('settings')}>修改设置</button>

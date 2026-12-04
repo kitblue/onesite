@@ -8,6 +8,7 @@
   import { ApiError, api } from '$lib/api';
   import type { SiteIconCandidate } from '$lib/api';
   import { errorText } from '$lib/format';
+  import { normalizeIcon } from '$lib/image';
 
   interface Props {
     value: string;
@@ -72,14 +73,17 @@
 
   async function upload(blob: Blob, name: string): Promise<void> {
     if (busy || disabled) return;
-    if (blob.size > maxBytes) {
-      error = `图标不能超过 ${maxKb} KB（当前 ${Math.max(1, Math.round(blob.size / 1024))} KB）`;
+    // 先缩放再校验体积：用户传来的大图通常能直接压进限制内，不必逼他手动改图
+    const file = blob instanceof File ? blob : new File([blob], name, { type: blob.type });
+    const scaled = await normalizeIcon(file);
+    if (scaled.size > maxBytes) {
+      error = `图标不能超过 ${maxKb} KB（当前 ${Math.max(1, Math.round(scaled.size / 1024))} KB）`;
       return;
     }
     busy = true;
     error = '';
     try {
-      const result = await api.uploadIcon(blob, name);
+      const result = await api.uploadIcon(scaled, scaled.name || name);
       chosenUrl = '';
       emit(result.url);
       hint = '已上传并设为图标';

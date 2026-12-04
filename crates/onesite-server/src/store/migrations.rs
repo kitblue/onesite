@@ -20,6 +20,8 @@ pub const MIGRATIONS: &[&str] = &[
     SCHEMA_V4,
     SCHEMA_V5,
     SCHEMA_V6,
+    SCHEMA_V7,
+    SCHEMA_V8,
 ];
 
 /// 生成初始 schema。
@@ -169,6 +171,39 @@ CREATE INDEX IF NOT EXISTS idx_api_tokens_prefix ON api_tokens(prefix);
 /// - 升级前签发的历史行该列为 NULL，后台提示重新签发。
 const SCHEMA_V6: &str = r#"
 ALTER TABLE api_tokens ADD COLUMN token_value TEXT;
+"#;
+
+/// 分类图标候选库（v7）。
+///
+/// 后台「分类」页的候选图标除了内置图标键，还允许上传自有图片。
+/// 图片直接以 BLOB 存库、按 `/icon-library/{id}` 输出，不在数据目录里另建图片文件，
+/// 保证目录里只有站点、压缩包、数据库与日志几类东西。
+/// `name` 是写进 `categories.icon` 的图标键（形如 `custom-3`），与内置键共用同一字段。
+const SCHEMA_V7: &str = r#"
+CREATE TABLE IF NOT EXISTS icon_library (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    name       TEXT    NOT NULL UNIQUE,
+    mime       TEXT    NOT NULL,
+    bytes      BLOB    NOT NULL,
+    size       INTEGER NOT NULL,
+    created_at INTEGER NOT NULL
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_icon_library_name ON icon_library(name);
+"#;
+
+/// 打赏收款码（v8）。
+///
+/// 后台「设置 → 打赏」上传的收款码图片同样以 BLOB 存库，按 `/donation/qr` 输出，
+/// 数据目录里不会多出图片文件。表内固定只有一行（`id = 1`）：
+/// 没有这一行就表示「使用内置默认图」，清除时直接删行即可。
+const SCHEMA_V8: &str = r#"
+CREATE TABLE IF NOT EXISTS donation_qr (
+    id         INTEGER PRIMARY KEY CHECK (id = 1),
+    mime       TEXT    NOT NULL,
+    bytes      BLOB    NOT NULL,
+    size       INTEGER NOT NULL,
+    updated_at INTEGER NOT NULL
+);
 "#;
 
 /// 把数据库升级到 [`LATEST_VERSION`]，返回升级后的版本号。

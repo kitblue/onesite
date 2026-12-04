@@ -14,6 +14,15 @@ use serde_json::json;
 #[folder = "assets/"]
 struct Asset;
 
+/// 打赏收款码的内置默认图（后端未上传自有图片时使用）。
+///
+/// 放在 `static/`（不会被前端构建同步清空），编译期嵌入二进制，
+/// 因此默认图也不需要落盘到数据目录。
+pub const DONATION_QR_DEFAULT: &[u8] = include_bytes!("../static/donation_qr.webp");
+
+/// 内置默认图的 MIME。
+pub const DONATION_QR_DEFAULT_MIME: &str = "image/webp";
+
 /// 按扩展名推断 Content-Type（避免引入额外依赖）。
 fn content_type(path: &str) -> &'static str {
     match path

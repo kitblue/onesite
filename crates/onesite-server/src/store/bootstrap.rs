@@ -1,12 +1,12 @@
 //! 首启引导：库中没有任何用户时创建管理员，并预置默认分类。
 //!
 //! 口令约定（与安装向导、应用中心介绍、README 保持同一口径）：
-//! - 首启固定创建管理员 `admin`，初始口令固定为 `123456`；
+//! - 首启固定创建管理员 `admin`，初始口令固定为 `onesite666`；
 //! - 该账号创建时即标记 `must_change_password`，登录后必须先改口令才能使用后台；
 //! - 运维如确需指定其它初始口令，可用环境变量 `ONESITE_INITIAL_PASSWORD` 注入，
 //!   注入口令同样要求登录后立即修改。
 
-use onesite_core::config::Config;
+use onesite_core::config::DEFAULT_ADMIN_USERNAME;
 use onesite_core::error::CoreError;
 use onesite_core::model::Role;
 use onesite_core::password;
@@ -22,21 +22,21 @@ pub const ENV_INITIAL_PASSWORD: &str = "ONESITE_INITIAL_PASSWORD";
 ///
 /// 该口令只用于“首次登录”，账号创建即带 `must_change_password`，
 /// 登录后必须先改成至少 8 位的新口令，因此这里不做强度校验。
-pub const DEFAULT_ADMIN_PASSWORD: &str = "123456";
+pub const DEFAULT_ADMIN_PASSWORD: &str = "onesite666";
 
 /// 引导结果。
 #[derive(Debug, Default)]
 pub struct BootstrapOutcome {
     /// 新建的管理员用户名（无新建时为 `None`）。
     pub created_username: Option<String>,
-    /// 与该管理员配对的初始口令（固定 123456 或环境变量注入值）。
+    /// 与该管理员配对的初始口令（固定 onesite666 或环境变量注入值）。
     pub temp_password: Option<String>,
     /// 本次预置的分类数量。
     pub preset_categories: usize,
 }
 
 /// 执行首启引导（需在迁移完成后调用）。
-pub fn run(conn: &mut Connection, config: &Config) -> Result<BootstrapOutcome, CoreError> {
+pub fn run(conn: &mut Connection) -> Result<BootstrapOutcome, CoreError> {
     let user_count: i64 = conn
         .query_row("SELECT COUNT(*) FROM users", [], |row| row.get(0))
         .db()?;
@@ -44,10 +44,10 @@ pub fn run(conn: &mut Connection, config: &Config) -> Result<BootstrapOutcome, C
     let mut outcome = BootstrapOutcome::default();
 
     if user_count == 0 {
-        let username = users::normalize_username(&config.auth.admin_username)
-            .unwrap_or_else(|_| "admin".to_owned());
+        // 管理员用户名固定为 admin（常量来自 onesite-core，不允许自定义）。
+        let username = DEFAULT_ADMIN_USERNAME.to_owned();
 
-        // 初始口令固定为 123456，安全性由“首登强制修改”保证；
+        // 初始口令固定为 onesite666，安全性由“首登强制修改”保证；
         // 运维需要别的初始口令时用环境变量覆盖（覆盖值仍按常规强度校验）。
         let (plain, from_env) = match std::env::var(ENV_INITIAL_PASSWORD) {
             Ok(value) if !value.trim().is_empty() => {

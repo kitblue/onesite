@@ -222,6 +222,15 @@ export interface StoragePaths {
   zips_dir: string;
   /** 数据库文件：站点元信息与后台设置都存在这里。 */
   db_file: string;
+  /** 数据库类型与版本：引擎名、SQLite 版本、schema 版本、文件体积。 */
+  database: {
+    engine: string;
+    sqlite_version: string;
+    driver: string;
+    schema_version: number;
+    file: string;
+    size_bytes: number;
+  };
   /** 实际生效的备份目录。 */
   backup_dir: string;
   backup_expression: string;
@@ -446,6 +455,69 @@ async function uploadSiteZipInChunks(
   }
 }
 
+/** multipart 上传的公共封装：统一拼 CSRF 头、解析信封并抛 ApiError。 */
+async function uploadMultipart<T>(
+  path: string,
+  file: File | Blob,
+  fileName: string,
+  failure: string
+): Promise<T> {
+  const body = new FormData();
+  body.append('file', file, fileName);
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json', ...csrfHeaders() },
+      body
+    });
+  } catch {
+    throw new ApiError('network_error', `无法连接 onesite 服务：${failure}`, 0);
+  }
+  const text = await response.text();
+  let payload: Envelope<T> | null = null;
+  if (text) {
+    try {
+      payload = JSON.parse(text) as Envelope<T>;
+    } catch {
+      payload = null;
+    }
+  }
+  if (!response.ok || !payload || payload.ok !== true) {
+    throw new ApiError(
+      payload?.error?.code ?? `http_${response.status}`,
+      payload?.error?.message ?? `${failure}（HTTP ${response.status}）`,
+      response.status
+    );
+  }
+  return payload.data as T;
+}
+
+/** 分类图标候选：存在数据库里的自有图标。 */
+export interface IconLibraryItem {
+  id: number;
+  /** 图标键：分类字段里就存这个值（`custom-<id>`）。 */
+  name: string;
+  /** 可直接放进 `<img src>` 的地址。 */
+  url: string;
+  content_type: string;
+  size: number;
+}
+
+/** 打赏收款码：图片存在数据库里，`custom` 为假表示当前用的是内置默认图。 */
+export interface DonationQr {
+  custom: boolean;
+  content_type: string;
+  size: number;
+  /** 最后更新时间，为 0 表示默认图；已拼进 `url` 的 `?v=` 参数。 */
+  updated_at: number;
+  /** 可直接放进 `<img src>` 的只读地址（`/donation/qr?v=...`）。 */
+  url: string;
+  /** 上传接口返回的单张大小上限（KB）。 */
+  max_kb?: number;
+}
+
 /** `GET /api/healthz` 的返回结构（该接口直接返回 JSON，不套 `{ok, data}` 信封）。 */
 export interface HealthPayload {
   ok: boolean;
@@ -644,36 +716,40 @@ export const api = {
 
   /** 上传图标（multipart）：本地上传与粘贴图片共用，返回可写进 icon_url 的地址。 */
   async uploadIcon(file: File | Blob, fileName = 'icon.png'): Promise<IconUpload> {
-    const body = new FormData();
-    body.append('file', file, fileName);
-    let response: Response;
-    try {
-      response = await fetch('/api/icons', {
-        method: 'POST',
-        credentials: 'same-origin',
-        headers: { Accept: 'application/json', ...csrfHeaders() },
-        body
-      });
-    } catch {
-      throw new ApiError('network_error', '无法连接 onesite 服务：图标上传失败', 0);
-    }
-    const text = await response.text();
-    let payload: Envelope<IconUpload> | null = null;
-    if (text) {
-      try {
-        payload = JSON.parse(text) as Envelope<IconUpload>;
-      } catch {
-        payload = null;
-      }
-    }
-    if (!response.ok || !payload || payload.ok !== true) {
-      throw new ApiError(
-        payload?.error?.code ?? `http_${response.status}`,
-        payload?.error?.message ?? `图标上传失败（HTTP ${response.status}）`,
-        response.status
-      );
-    }
-    return payload.data as IconUpload;
+    return await uploadMultipart<IconUpload>('/api/icons', file, fileName, '图标上传失败');
+  },
+
+  /* ------------------------------ 分类图标候选 ------------------------------ */
+
+  /** 候选图标清单：存在数据库里，数据目录不会多出图片文件。 */
+  listIconLibrary(): Promise<{ items: IconLibraryItem[] }> {
+    return request<{ items: IconLibraryItem[] }>('/api/icon-library');
+  },
+
+  /** 上传一张新的候选图标，返回的 `name` 即分类图标键（`custom-<id>`）。 */
+  async uploadIconLibrary(file: File | Blob, fileName = 'icon.png'): Promise<IconLibraryItem> {
+    return await uploadMultipart<IconLibraryItem>('/api/icon-library', file, fileName, '候选图标上传失败');
+  },
+
+  deleteIconLibrary(id: number): Promise<{ deleted: number; name: string }> {
+    return send<{ deleted: number; name: string }>(`/api/icon-library/${id}`, 'DELETE');
+  },
+
+  /* -------------------------------- 打赏收款码 -------------------------------- */
+
+  /** 收款码元信息：是否自有图片、类型、大小与可直接引用的地址。 */
+  getDonationQr(): Promise<DonationQr> {
+    return request<DonationQr>('/api/donation');
+  },
+
+  /** 上传或更换收款码：图片直接存进数据库文件，不落盘。 */
+  async uploadDonationQr(file: File | Blob, fileName = 'donate.png'): Promise<DonationQr> {
+    return await uploadMultipart<DonationQr>('/api/donation/qr', file, fileName, '收款码上传失败');
+  },
+
+  /** 清除自有收款码，回到内置默认图。 */
+  clearDonationQr(): Promise<DonationQr> {
+    return send<DonationQr>('/api/donation/qr', 'DELETE');
   },
 
   /* ---------------------------------- 分类 ---------------------------------- */
@@ -720,10 +796,7 @@ export const api = {
     return request<{ items: User[]; total: number }>('/api/users');
   },
 
-  createUser(input: { username: string; password: string; role?: string }): Promise<{ user: User }> {
-    return send<{ user: User }>('/api/users', 'POST', input);
-  },
-
+  /** 修改内置管理员密码：后台只保留唯一账号 admin，不提供新建用户接口。 */
   resetUserPassword(
     id: number,
     password: string,

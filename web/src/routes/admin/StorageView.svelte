@@ -27,6 +27,13 @@
     ];
   });
 
+  /** 数据库类型与版本：SQLite 库版本 + schema 版本，展示在「数据目录」下方。 */
+  const dbInfo = $derived(
+    paths?.database
+      ? `${paths.database.engine} ${paths.database.sqlite_version} · schema v${paths.database.schema_version} · ${fmtBytes(paths.database.size_bytes)}`
+      : '—'
+  );
+
   /** 保存数据目录与备份目录（两者统一在本页设置）。 */
   async function saveDirs(): Promise<void> {
     saving = true;
@@ -131,6 +138,10 @@
           placeholder={paths?.data_root ?? ''}
           spellcheck="false"
         />
+      </div>
+      <div class="ad-form__row ad-form__row--wide">
+        <span class="ad-form__label">数据库类型</span>
+        <div class="ad-form__hint" data-testid="storage-db-info">{dbInfo}</div>
       </div>
       <div class="ad-form__row ad-form__row--wide">
         <label class="ad-form__label" for="storage-backup-dir">

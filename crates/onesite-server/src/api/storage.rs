@@ -297,6 +297,8 @@ pub async fn paths(
         "data_root_is_default": data_raw.trim().is_empty(),
         // 站点元信息与后台设置都保存在这个数据库文件里，便于用户直接备份或迁移。
         "db_file": absolute(state.db.path()),
+        // 数据库类型与版本：界面上「数据目录」下方直接展示，排障时不用再登机器看。
+        "database": database_info(&state).await?,
         "sites_dir": absolute(&dirs.sites_dir),
         "zips_dir": absolute(&dirs.zips_dir),
         "backup_dir": absolute(&backup_dir),
@@ -332,6 +334,28 @@ pub async fn paths(
             "飞牛「应用设置 → 授权目录」里授权过的目录会作为只读根出现在「导入站点 → 服务器目录」的根目录下拉中；下拉里没有，说明平台没有下发授权路径。"
         ],
     })))
+}
+
+/// 数据库类型与版本信息：引擎名、SQLite 库版本、驱动版本、schema 版本与文件体积。
+///
+/// 前端「数据目录」下方据此展示「SQLite 3.x / schema v8」这类信息，
+/// 排障时无需登录机器执行 PRAGMA 也能确认库版本是否与程序匹配。
+async fn database_info(state: &AppState) -> Result<Value, ApiError> {
+    let schema_version = state.db.schema_version().await?;
+    let file = absolute(state.db.path());
+    let size_bytes = std::fs::metadata(state.db.path())
+        .map(|meta| meta.len())
+        .unwrap_or(0);
+    Ok(json!({
+        "engine": "SQLite",
+        // rusqlite::version() 返回链接进来的 SQLite 库版本（运行时真实生效的版本）。
+        "sqlite_version": rusqlite::version(),
+        // 驱动：Rust 侧统一用 rusqlite（bundled SQLite），这里只标注驱动名。
+        "driver": "rusqlite",
+        "schema_version": schema_version,
+        "file": file,
+        "size_bytes": size_bytes,
+    }))
 }
 
 /// 相对路径按工作目录补全成绝对路径（仅用于展示）。

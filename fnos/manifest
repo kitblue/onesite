@@ -1,7 +1,7 @@
 appname                    = onesite
 version                    = 0.1.20
 display_name               = OneSite 导航
-desc                       = 上传压缩包即可自动建站上线，自动改写包内资源引用，静态站、SPA、Vue/React 产物与 H5 游戏都能直接运行，上传上限可在设置中调整；站点建好自动进入导航门户，支持搜索、分类、图标与点击统计；后台可看站点技术信息、管理分类与用户、调整常规设置、查看存储路径；支持飞牛桌面图标一键进入。默认账号 admin，默认口令 123456，首次登录需修改口令。
+desc                       = 上传压缩包即可自动建站上线，自动改写包内资源引用，静态站、SPA、Vue/React 产物与 H5 游戏都能直接运行，上传上限可在设置中调整；站点建好自动进入导航门户，支持搜索、分类、图标与点击统计；后台可看站点技术信息、管理分类与用户、调整常规设置、查看存储路径；支持飞牛桌面图标一键进入。默认账号 admin，默认口令 onesite666，首次登录需修改口令。
 source                     = thirdparty
 platform                   = x86
 os_min_version             = 1.1.8
@@ -34,5 +34,5 @@ changelog                  = 0.1.4: 建站地址全自动。① 站点地址由�
 changelog                  = 0.1.3: 上传上限与站点能力完善。① 新增设置项 hosting.max_upload_mb（默认 4096，填 0 不限），不再硬编码 250MB，改完即时生效。② zip 建站成功后直接给出站点链接，可打开或复制，站点同时进入导航页。③ 站点详情新增技术信息（程序语言、框架、构建工具、数据库、标准、H5/3D 特征），支持一键重新探测。④ 扩充托管 MIME，完善静态站与 H5 游戏（wasm/pck/unityweb/glb/ktx2 等）支持。⑤ 仓库根提供静态 fnpack.json 源索引，飞牛第三方应用源填该地址即可识别安装本应用，应用自身不对外提供任何源接口。⑥ 新增 /api/storage/paths，可在后台查看站点、数据与上传的真实目录。⑦ 导入失败提示按连接中断、超限、未登录分别给出处置建议。
 changelog                  = 0.1.2: 修复安装后桌面图标不生成、应用中心设置项不显示。① ui/（config、index.html、images/icon_{0}.png）此前只放在 fpk 顶层、未进 app.tgz，安装端不会装到应用目录，现在随 app.tgz 一起安装，桌面图标点开即进导航页。② config/resource 只保留 data-share 共享卷声明（OneSite，onesite 读写），配合 disable_authorization_path=false，设置页才出现「授权目录」；授权结果经 TRIM_DATA_ACCESSIBLE_PATHS 下发并在保存后重启生效。③ manifest 改为飞牛规范的无引号 `key = value` 形态、checksum 尾行，字段值不再被当成带引号字符串，桌面入口与商店信息按实际值匹配。④ 版本号与 CHANGELOG 同步到 0.1.2。
 changelog                  = 0.1.1: 桌面图标与应用中心常规设置。① manifest 声明 desktop_uidir=ui 与 desktop_applaunchname=onesite.Application。② 新增 wizard/config 配置向导与 cmd/config_init、config_callback 生命周期脚本，可改站点目录、压缩包目录、登录有效期、反代信任头、HTTPS Cookie、日志级别。③ 后端新增 zip 上传建站 /api/sites/import，安全解压并自动改写包内引用路径。④ 后台站点管理新增「上传 zip 建站」入口。
-changelog                  = 0.1.0: 首个可安装版本。Rust 重写主体落地：SQLite 迁移、会话鉴权、站点/分类/统计接口与 Svelte 5 前端；首启预置 6 个默认分类，固定初始口令 admin/123456 并强制首次登录改密。
+changelog                  = 0.1.0: 首个可安装版本。Rust 重写主体落地：SQLite 迁移、会话鉴权、站点/分类/统计接口与 Svelte 5 前端；首启预置 6 个默认分类，固定初始口令 admin/onesite666 并强制首次登录改密。
 checksum                   = c7c26771fd7d6d3fbda2b8c91c2bdf7a

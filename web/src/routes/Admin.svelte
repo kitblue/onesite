@@ -9,6 +9,7 @@
   import type { User } from '$lib/types';
   import { navigate } from '$lib/router';
   import { applyAccent, getThemeMode, onThemeChange, setThemeMode, type ColorMode } from '$lib/theme';
+  import DonationDialog from '$lib/components/DonationDialog.svelte';
   import {
     ADMIN_TABS,
     filteredAdminGroups,
@@ -45,7 +46,11 @@
   let railMode = $state(false);
   let userMenuOpen = $state(false);
 
-  let username = $state('');
+  /** 打赏入口与弹层：固定展示内置收款码，不读取后台配置。 */
+  let donationOpen = $state(false);
+
+  /** 后台只有唯一管理员，登录表单不再让用户填账号。 */
+  const LOGIN_USERNAME = 'admin';
   let password = $state('');
   let submitting = $state(false);
   let loginError = $state('');
@@ -95,7 +100,12 @@
   }
 
   function onWindowKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') userMenuOpen = false;
+    if (event.key !== 'Escape') return;
+    if (donationOpen) {
+      donationOpen = false;
+      return;
+    }
+    userMenuOpen = false;
   }
 
   async function loadSiteName(): Promise<void> {
@@ -116,7 +126,7 @@
     submitting = true;
     loginError = '';
     try {
-      const result = await api.login(username.trim(), password);
+      const result = await api.login(LOGIN_USERNAME, password);
       user = result.user;
       password = '';
       await loadSiteName();
@@ -134,7 +144,6 @@
       /* 会话已失效时同样退回登录页 */
     }
     user = null;
-    username = '';
     password = '';
   }
 
@@ -215,32 +224,33 @@
       </div>
       <div class="ad-login__head">
         <h1 class="ad-login__title">登录控制台</h1>
-        <p class="ad-login__hint">请输入管理员账号与口令以继续。</p>
+        <p class="ad-login__hint">请输入管理员密码以继续。</p>
       </div>
       <div class="ad-form__row">
-        <label class="ad-form__label" for="login-username">用户名</label>
-        <input id="login-username" class="ad-input" bind:value={username} autocomplete="username" />
-      </div>
-      <div class="ad-form__row">
-        <label class="ad-form__label" for="login-password">口令</label>
+        <label class="ad-form__label" for="login-password">密码</label>
         <input
           id="login-password"
           class="ad-input"
           type="password"
           bind:value={password}
           autocomplete="current-password"
+          placeholder="请输入管理员密码"
         />
       </div>
       {#if loginError}
         <div class="ad-flash ad-flash--err" role="alert">{loginError}</div>
       {/if}
-      <button class="ad-btn ad-btn--primary" type="submit" disabled={submitting || !username.trim() || !password}>
+      <button class="ad-btn ad-btn--primary" type="submit" disabled={submitting || !password}>
         {submitting ? '登录中…' : '登录'}
       </button>
-      <p class="ad-login__hint">首次启动的管理员口令仅在启动日志中出现一次，登录后请及时更换。</p>
       <p class="ad-login__hint">
-        忘记口令：在飞牛应用中心对该应用执行升级（勾选「恢复默认管理员」），或在终端执行
-        <code>onesite-server --reset-admin</code>，即可恢复为 admin / 123456，登录后须立即改密。
+        后台只有唯一管理员，账号固定为 <code>admin</code>，无需填写；默认密码为 <code>onesite666</code>。
+        首次启动若通过 <code>ONESITE_INITIAL_PASSWORD</code> 指定过初始密码，则以启动日志中的口令为准。
+        登录后必须先修改密码才能进入后台。
+      </p>
+      <p class="ad-login__hint">
+        忘记密码：在飞牛应用中心对该应用执行升级（勾选「恢复默认密码」），或在终端执行
+        <code>onesite-server --reset-password</code>，即可把密码恢复为 <code>onesite666</code>（账号固定为 admin），登录后须立即改密。
       </p>
       <button class="ad-btn ad-btn--ghost" type="button" onclick={() => navigate('/')}>返回门户</button>
     </form>
@@ -347,6 +357,18 @@
           {#if appVersion}
             <span class="ad-version" title={`OneSite v${appVersion}`}>v{appVersion}</span>
           {/if}
+          <button
+            class="ad-icon-btn"
+            type="button"
+            aria-label="打赏支持"
+            title="打赏支持"
+            data-testid="admin-donate-btn"
+            onclick={() => (donationOpen = true)}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <use href="#i-coffee" />
+            </svg>
+          </button>
           <button class="ad-icon-btn" type="button" aria-label="切换深浅色" title="切换深浅色" onclick={toggleTheme}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <use href={colorMode === 'dark' ? '#i-sun' : '#i-moon'} />
@@ -430,6 +452,8 @@
       </main>
     </div>
   </div>
+
+  <DonationDialog open={donationOpen} onClose={() => (donationOpen = false)} />
 {/if}
 
 <style>
