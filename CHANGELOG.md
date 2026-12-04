@@ -13,6 +13,20 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.25] - 2026-12-05
+- **打赏收款码边缘过渡**：重建像素时按边缘衰减做 alpha 融合，四角完全透明，外沿 alpha 由 0 平滑升到 255，弹层与独立页不再出现硬边框；主体区与原图逐像素比对最大偏差 1，偏差大于 1 的像素占比 0%。
+- **弹层与独立页同时显现**：收款码、动态咖啡图标与文案同帧可见，实测可见空白帧 0；弹层首可见帧浅色 133ms、深色 69ms，独立页首帧 97–121ms。
+- **动态彩色咖啡图标**：`web/src/lib/components/DonateCoffeeArt.svelte` 改为内联 SVG，杯体、液面与热气分路径动画，不新增任何静态资源；弹层约 117×117，独立页桌面 148×148、移动 116×116。
+- **打赏按钮去文字**：`web/src/lib/components/DonateButton.svelte` 只保留 32×32 图标，`aria-label` 与 `title` 保留「打赏支持」，桌面与移动端表现一致。
+- **前台 logo 与应用一致**：`web/src/lib/components/BrandMark.svelte` 改为与应用图标同款的内联 SVG，门户 `Portal.svelte`、后台 `Admin.svelte` 与 favicon（`web/index.html`、`web/donate.html`）三处统一。
+
+## [0.1.24] - 2026-12-05
+- **打赏收款码渲染方案回退到 canvas 2D**：`web/src/lib/qrPixels.ts` 保持「解压反过滤 → `putImageData`」单一实现，删除 WebGPU 设备探测与 WGSL 全屏着色器、WebGL2 / WebGL1 上下文与着色器编译、`QrBackend` / `QrPaintResult` 类型以及 GPU → WebGL → 2D 的回退链；模块只导出 `loadQrImageData()` 与 `paintQrInto(canvas)`，重复绘制复用同一份缓存的 `ImageData`。全程不使用 `<img>`、`Image`、`createImageBitmap` 或任何图片文件，也不请求任何图片资源。
+- **打赏页独立发布**：新增独立入口 `web/donate.html`、独立入口脚本 `web/src/donate-main.ts`（只挂载 `Donate.svelte` 与主题样式，不加载门户/后台）、独立构建配置 `web/vite.donate.config.ts`（`inlineDynamicImports` + 单文件内联插件把 JS/CSS 塞回 HTML、去掉外链 script/stylesheet/modulepreload，只保留 `dist-donate/donate.html` 一个产物），新增脚本 `npm run build:donate`；站内 `/donate` 继续由 SPA 路由渲染同一份视图，后端 `/donate` 与旧 `/donation/qr` 出口兼容保留。
+- **后台新建/编辑站点弹窗可关闭**：弹窗右上角新增关闭按钮（`aria-label` 随新增/编辑切换「关闭新增站点窗口」/「关闭编辑站点窗口」，`title` 为「关闭（Esc）」，保存中禁用），点遮罩空白处关闭，按 Esc 关闭（保存中忽略 Esc 并阻止默认行为），底部「取消」同样走同一个 `closeForm()`。
+- **弹窗配色随主题适配**：`.ad-dialog` 的背景、边框、阴影、标题与副标题全部改用设计令牌（`--bg-elevated`、`--border`、`--shadow-xl`、`--text`、`--text-muted`），明暗主题各取一套值，弹窗内不保留任何硬编码颜色，深色模式下文字与背景对比正常、不再出现看不清的问题。
+- **后台左列与中间内容一起居中**：后台外壳 `.ad-frame` 最大宽度改为 `--container-max + 侧栏宽 + 双侧 gutter`，整体 `margin: 0 auto` 居中，侧栏不再贴屏幕左边缘；中间内容 `.ad-content` 仍以 `--container-max` 为上限居中，随视口收窄自动退化为抽屉布局（`gutter` 归零）。
+
 ## [0.1.23] - 2026-12-04
 - **清理无调用方的废弃代码（前端）**：删除 3 个零引用导出——`lib/image.ts` 的 `ICON_MAX_EDGE`、`lib/siteLink.ts` 的 `siteAbsoluteUrl()`、`lib/tech.ts` 的 `techSummary()`；`lib/api.ts`、`lib/image.ts`、`lib/tech.ts`、`lib/theme.ts`、`lib/types.ts`、`lib/stores/toast.ts`、`routes/admin/tabs.ts` 共 7 个文件里 13 个仅在文件内使用的符号（`readCsrfToken`、`SiteQuery`、`IconUpload`、`NormalizeIconOptions`、`TECH_GROUPS`、`TechGroupView`、`resolveColor`、`Role`、`PortalSettings`、`ToastKind`、`ToastItem`、`GROUP_ORDER`、`TAB_KEYS`）去掉多余 `export`；删除从未被任何组件或页面引用的 `lib/components/Drawer.svelte`。
 - **删除 CSS 死规则与未使用设计令牌**：逐条核对选择器在 Svelte 模板、TS 字符串与后端模板中的实际出现次数（动态拼接的 `ad-badge--err`、`ad-statusbar__dot--*`、`os-toast--*` 等按前缀识别后保留），删除 67 条永不匹配的规则（`components.css` 40 条、`admin-ui.css` 25 条、`base.css` 2 条）；删除 `tokens.css` 中 15 个无人引用的令牌（`--accent-tint`、`--accent-ring`、`--card-hover-border`、`--container-pad`、`--duration-slow`、`--ease-in-out`、`--ease-spring`、`--hairline`、`--space-0`、`--space-12`、`--space-14`、`--space-20`、`--text-4xl`、`--text-inverse`、`--z-base`）及 `lib/theme.ts` 里对应的 `--accent-ring` 写入。
