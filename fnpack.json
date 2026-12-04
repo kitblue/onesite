@@ -27,6 +27,25 @@
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.24": {
+          "updated_at": "2026-12-05T03:43:20+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.24: 打赏页独立发布、打赏弹窗与后台布局收尾。① 打赏收款码渲染回退到 canvas 2D：web/src/lib/qrPixels.ts 保持「解压反过滤 → putImageData」单一实现，删除 WebGPU 设备探测与 WGSL 全屏着色器、WebGL2 / WebGL1 上下文与着色器编译、QrBackend / QrPaintResult 类型及 GPU → WebGL → 2D 回退链，弹层与独立页去掉标记渲染后端的 data-backend 属性；全程不用 img / Image / createImageBitmap，也不加载任何图片文件。② 打赏页独立发布：新增 web/donate.html、donate-main.ts、vite.donate.config.ts 与 npm run build:donate，产出单文件 dist-donate/donate.html（JS/CSS 全内联，可独立部署），站内 /donate 复用同一视图。③ 后台新建/编辑站点弹窗新增右上角关闭按钮、遮罩点击关闭、Esc 关闭（保存中禁用），弹窗配色全部改用主题令牌、深浅色模式文字对比正常。④ 后台外壳按「侧栏宽 + 内容最大宽 + 双侧留白」整体居中，左列不再贴屏幕边缘。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.24/onesite-0.1.24-x86.fpk",
+              "sha256": "a62dff004229f3cc81985529f4d92d1cd477fd67fb416e9d3c13d8224749ccaa",
+              "size": 7945246,
+              "updated_at": "2026-12-05T03:43:17+08:00"
+            },
+            "arm": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.24/onesite-0.1.24-arm.fpk",
+              "sha256": "dc347d887e93ab99fe47995cd730d815821426ae39b81dcef2d4f866ce57924c",
+              "size": 7847586,
+              "updated_at": "2026-12-05T03:43:20+08:00"
+            }
+          }
+        },
         "0.1.23": {
           "updated_at": "2026-12-04T23:56:52+08:00",
           "os_min_version": "1.1.8",
