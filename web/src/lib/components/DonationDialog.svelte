@@ -3,9 +3,9 @@
    * 打赏弹层：前台门户与后台共用同一套视觉与交互。
    *
    * 收款码**不使用任何图片资源**：源图在构建期被转成像素数据常量
-   * （`$lib/assets/donationQrPixels`），运行时由 `$lib/qrPixels` 解压后
-   * `putImageData` 到 canvas 重建，逐像素与源图一致；该模块按需动态加载，
-   * 不进入首屏包体。
+   * （`$lib/assets/donationQrPixels`），运行时由 `$lib/qrPixels` 解压后经
+   * WebGPU / WebGL 着色器按 1:1 采样重建（2D `putImageData` 仅作兜底），
+   * 逐像素与源图一致；该模块按需动态加载，不进入首屏包体。
    * **不读取后台任何配置**，标题与说明也是固定文案；换图需替换
    * `assets-src/donation_qr.webp` 并重新执行 `tools/gen_qr_pixels.py`。
    * 收款码按**原图整幅**展示（不裁切、不改比例）；弹层宽度随客户端显示器尺寸实时
@@ -143,7 +143,7 @@
   .pt-donate-mask {
     position: fixed;
     inset: 0;
-    z-index: var(--z-modal, 1000);
+    z-index: var(--z-dialog);
     display: grid;
     place-items: center;
     padding: clamp(10px, 2.2vh, 28px) clamp(10px, 1.6vw, 24px);
@@ -234,7 +234,7 @@
   }
 
   .pt-donate-card__qrwrap:focus-visible {
-    outline: 2px solid var(--accent);
+    outline: 2px solid var(--accent-500);
     outline-offset: 3px;
   }
 
@@ -254,8 +254,9 @@
     padding: 8px;
     font-size: var(--text-2xs, 11px);
     line-height: 1.5;
-    color: var(--text-muted);
-    background: color-mix(in srgb, var(--text) 4%, #fff);
+    /* 状态层盖在白色码面上，用固定深色文字保证明暗两种主题下都清晰 */
+    color: #334155;
+    background: #fff;
   }
 
   .pt-donate-card__hint {
@@ -268,7 +269,7 @@
   .pt-donate-zoom {
     position: fixed;
     inset: 0;
-    z-index: calc(var(--z-modal, 1000) + 1);
+    z-index: calc(var(--z-dialog) + 1);
     display: flex;
     flex-direction: column;
     align-items: center;

@@ -178,6 +178,9 @@ pub fn router(state: AppState) -> Router {
         .route("/", get(assets::index))
         .route("/admin", get(assets::admin))
         .route("/admin/", get(assets::admin))
+        // 独立打赏页（可单独分享，也可用自包含单文件产物替代访问）
+        .route("/donate", get(assets::donate))
+        .route("/donate/", get(assets::donate))
         .fallback(assets::fallback)
         .layer(CompressionLayer::new().compress_when(compress_predicate))
         .with_state(state)

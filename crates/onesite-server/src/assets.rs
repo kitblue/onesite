@@ -119,6 +119,11 @@ pub async fn admin() -> Response {
     serve("index.html")
 }
 
+/// 独立打赏页：同样复用 SPA 入口，由前端 `/donate` 路由渲染独立页面。
+pub async fn donate() -> Response {
+    serve("index.html")
+}
+
 /// 兜底：`/api/*` 返回 JSON 404，其余按静态资源路径查找，找不到回落首页（SPA 路由）。
 pub async fn fallback(uri: Uri) -> Response {
     let path = uri.path().trim_start_matches('/');

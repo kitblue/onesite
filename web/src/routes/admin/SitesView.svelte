@@ -316,6 +316,19 @@
     void loadTech(site.id, false);
   }
 
+  /** 关闭新增/编辑弹窗：保存中不允许关闭，避免请求与界面状态错位。 */
+  function closeForm(): void {
+    if (saving) return;
+    showForm = false;
+  }
+
+  /** Esc 关闭新增/编辑弹窗；图标选择器等子控件自行处理内部弹层，不与之争抢。 */
+  function onFormKeydown(event: KeyboardEvent): void {
+    if (!showForm || event.key !== 'Escape') return;
+    event.preventDefault();
+    closeForm();
+  }
+
   /** 读取站点技术信息；force=true 时忽略后端缓存强制重扫目录。 */
   async function loadTech(id: number, force: boolean): Promise<void> {
     if (techBusy) return;
@@ -692,6 +705,9 @@
   });
 </script>
 
+<!-- 新增/编辑弹窗的 Esc 关闭：仅在弹窗打开时生效，由 onFormKeydown 内部判定 -->
+<svelte:window onkeydown={onFormKeydown} />
+
 <section class="ad-view">
   <header class="ad-pagehead">
     <div class="ad-pagehead__eyebrow">内容 / 站点</div>
@@ -892,15 +908,36 @@
 </section>
 
 {#if showForm}
-  <div class="ad-scrim" role="presentation" onclick={() => (showForm = false)}></div>
-  <form
-    class="ad-dialog"
-    onsubmit={(event) => {
-      event.preventDefault();
-      void submit();
-    }}
-  >
-    <div class="ad-dialog__title">{editing ? '编辑站点' : '新增站点'}</div>
+  <div class="ad-scrim" role="presentation" onclick={closeForm}></div>
+  <!-- 角色放在外层：<form> 是交互元素，不能自己承担 dialog 语义 -->
+  <div class="ad-dialog-host" role="dialog" aria-modal="true" aria-labelledby="site-form-title">
+    <form
+      class="ad-dialog"
+      onsubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+    <div class="ad-dialog__head">
+      <div class="ad-dialog__heading">
+        <div class="ad-dialog__title" id="site-form-title">{editing ? '编辑站点' : '新增站点'}</div>
+        <p class="ad-dialog__sub">
+          {editing
+            ? '修改站点信息后保存即可生效，地址与图标可随时调整。'
+            : '填写站点名称与地址即可收录，其余项可稍后补充。'}
+        </p>
+      </div>
+      <button
+        class="ad-icon-btn"
+        type="button"
+        aria-label={editing ? '关闭编辑站点窗口' : '关闭新增站点窗口'}
+        title="关闭（Esc）"
+        onclick={closeForm}
+        disabled={saving}
+      >
+        <Icon name="close" size={16} />
+      </button>
+    </div>
     {#if formError}
       <div class="ad-flash ad-flash--err" role="alert">{formError}</div>
     {/if}
@@ -1009,10 +1046,11 @@
       </div>
     {/if}
     <div class="ad-dialog__foot">
-      <button class="ad-btn" type="button" onclick={() => (showForm = false)}>取消</button>
+      <button class="ad-btn" type="button" onclick={closeForm} disabled={saving}>取消</button>
       <button class="ad-btn ad-btn--primary" type="submit" disabled={saving}>{saving ? '保存中…' : '保存'}</button>
     </div>
   </form>
+  </div>
 {/if}
 
 {#if importOpen}

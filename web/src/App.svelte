@@ -4,6 +4,7 @@
   import Toast from '$lib/components/Toast.svelte';
   import Portal from './routes/Portal.svelte';
   import Admin from './routes/Admin.svelte';
+  import Donate from './routes/Donate.svelte';
   import { currentRoute, onRouteChange, type Route } from '$lib/router';
 
   let route = $state<Route>('portal');
@@ -20,6 +21,8 @@
 
 {#if route === 'admin'}
   <Admin />
+{:else if route === 'donate'}
+  <Donate />
 {:else}
   <Portal />
 {/if}

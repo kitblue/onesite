@@ -89,7 +89,7 @@
   <button
     type="button"
     aria-label="关闭目录选择"
-    style="position:absolute;inset:0;border:0;padding:0;background:rgba(0,0,0,.45);cursor:default"
+    style="position:absolute;inset:0;border:0;padding:0;background:var(--scrim);cursor:default"
     onclick={onclose}
   ></button>
   <div
@@ -97,12 +97,12 @@
     aria-modal="true"
     tabindex="-1"
     aria-label="选择服务器目录"
-    style="position:relative;width:min(720px,92vw);max-height:82vh;display:flex;flex-direction:column;background:var(--bg-card,#fff);color:inherit;border-radius:12px;box-shadow:0 18px 48px rgba(0,0,0,.28);overflow:hidden"
+    style="position:relative;width:min(720px,92vw);max-height:82vh;display:flex;flex-direction:column;background:var(--bg-elevated);color:var(--text);border:1px solid var(--border);border-radius:12px;box-shadow:var(--shadow-xl);overflow:hidden"
   >
-    <div style="padding:14px 16px;border-bottom:1px solid rgba(127,127,127,.22);font-weight:600">
+    <div style="padding:14px 16px;border-bottom:1px solid var(--border);font-weight:600">
       选择{title}
     </div>
-    <div style="padding:10px 16px;border-bottom:1px solid rgba(127,127,127,.14);display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+    <div style="padding:10px 16px;border-bottom:1px solid var(--divider);display:flex;gap:8px;align-items:center;flex-wrap:wrap">
       <button class="ad-btn ad-btn--sm" type="button" onclick={up} disabled={!tree || tree.parent === null}
         >上一级</button
       >
@@ -117,7 +117,7 @@
         </button>
       {/each}
     </div>
-    <div style="padding:8px 16px;font-family:ui-monospace,Consolas,monospace;font-size:12px;opacity:.72;word-break:break-all">
+    <div style="padding:8px 16px;font-family:ui-monospace,Consolas,monospace;font-size:12px;color:var(--text-muted);word-break:break-all">
       {currentAbs() || '—'}
     </div>
     <div style="padding:0 16px 8px;overflow:auto;flex:1;min-height:180px">
@@ -134,14 +134,14 @@
             style="display:flex;width:100%;gap:8px;align-items:center;padding:8px 10px;border:0;border-radius:8px;background:transparent;color:inherit;cursor:pointer;text-align:left"
             onclick={() => enter(entry)}
           >
-            <span aria-hidden="true" style="opacity:.55">▸</span>
+            <span aria-hidden="true" style="color:var(--text-muted)">▸</span>
             <span style="flex:1;word-break:break-all">{entry.name}</span>
-            <span style="opacity:.6;font-size:12px">{entry.child_count} 项</span>
+            <span style="color:var(--text-muted);font-size:12px">{entry.child_count} 项</span>
           </button>
         {/each}
       {/if}
     </div>
-    <div style="padding:12px 16px;border-top:1px solid rgba(127,127,127,.22);display:flex;justify-content:flex-end;gap:8px">
+    <div style="padding:12px 16px;border-top:1px solid var(--border);display:flex;justify-content:flex-end;gap:8px">
       <button class="ad-btn ad-btn--sm" type="button" onclick={onclose}>取消</button>
       <button class="ad-btn ad-btn--sm ad-btn--primary" type="button" onclick={choose} disabled={loading || !tree}>
         选择此目录

@@ -318,18 +318,18 @@
     padding: 12px;
     border: 1px dashed transparent;
     border-radius: 12px;
-    background: var(--color-surface-2, rgba(127, 127, 127, 0.06));
+    background: var(--surface-2);
     outline: none;
   }
 
   .iconfield:focus-within,
   .iconfield:focus-visible {
-    border-color: color-mix(in srgb, var(--color-accent, #3b82f6) 45%, transparent);
+    border-color: color-mix(in srgb, var(--accent-500) 45%, transparent);
   }
 
   .iconfield--drop {
-    border-color: var(--color-accent, #3b82f6);
-    background: color-mix(in srgb, var(--color-accent, #3b82f6) 8%, transparent);
+    border-color: var(--accent-500);
+    background: color-mix(in srgb, var(--accent-500) 8%, transparent);
   }
 
   .iconfield__head {
@@ -345,7 +345,7 @@
     display: grid;
     place-items: center;
     border-radius: 16px;
-    background: var(--color-surface, rgba(127, 127, 127, 0.14));
+    background: var(--surface-3);
     box-shadow: inset 0 0 0 1px rgba(127, 127, 127, 0.18);
     overflow: hidden;
   }
@@ -358,7 +358,7 @@
 
   .iconfield__empty {
     font-size: 12px;
-    opacity: 0.45;
+    color: var(--text-muted);
   }
 
   .iconfield__meta {
@@ -371,17 +371,16 @@
   .iconfield__state {
     font-size: 12px;
     font-weight: 600;
-    opacity: 0.65;
+    color: var(--text-secondary);
   }
 
   .iconfield__state--on {
-    color: var(--color-success, #2f9e44);
-    opacity: 1;
+    color: var(--success-600);
   }
 
   .iconfield__scale {
     font-size: 12px;
-    opacity: 0.5;
+    color: var(--text-muted);
   }
 
   .iconfield__actions {
@@ -408,19 +407,19 @@
     place-items: center;
     border: 1px solid rgba(127, 127, 127, 0.25);
     border-radius: 12px;
-    background: var(--color-surface, rgba(127, 127, 127, 0.1));
+    background: var(--surface-2);
     cursor: pointer;
     transition: border-color 0.15s ease, transform 0.15s ease;
   }
 
   .iconfield__cand:hover:not(:disabled) {
-    border-color: var(--color-accent, #3b82f6);
+    border-color: var(--accent-500);
     transform: translateY(-1px);
   }
 
   .iconfield__cand--active {
-    border-color: var(--color-accent, #3b82f6);
-    box-shadow: 0 0 0 2px color-mix(in srgb, var(--color-accent, #3b82f6) 35%, transparent);
+    border-color: var(--accent-500);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-500) 35%, transparent);
   }
 
   .iconfield__cand img {
@@ -438,15 +437,14 @@
   }
 
   .iconfield__tip {
-    opacity: 0.6;
+    color: var(--text-muted);
   }
 
   .iconfield__hint {
-    color: var(--color-accent, #3b82f6);
-    opacity: 0.9;
+    color: var(--accent-text-strong);
   }
 
   .iconfield__error {
-    color: var(--color-danger, #e5484d);
+    color: var(--danger-600);
   }
 </style>

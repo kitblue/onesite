@@ -11,12 +11,21 @@
   --ad-rail-w: 64px;
 
   min-height: 100vh;
-  display: grid;
-  grid-template-columns: var(--ad-side-w) minmax(0, 1fr);
   background:
     radial-gradient(1100px 460px at 100% -8%, color-mix(in srgb, var(--accent-500) 4%, transparent), transparent 62%),
     var(--bg);
   color: var(--text);
+}
+
+/* 居中框架：侧栏与主区一起按 --container-max 限宽居中，
+   侧栏因此不再贴住窗口左边缘；rail 态通过 --ad-side-w 自动收窄 */
+.ad-frame {
+  width: 100%;
+  max-width: calc(var(--container-max) + var(--ad-side-w));
+  margin: 0 auto;
+  min-height: 100vh;
+  display: grid;
+  grid-template-columns: var(--ad-side-w) minmax(0, 1fr);
 }
 
 .ad-main {
@@ -1292,6 +1301,11 @@
   border: 1px solid var(--border);
   border-radius: var(--radius-xl);
   box-shadow: var(--shadow-xl);
+}
+
+/* 弹窗外层只承载 dialog 语义（<form> 不能自带 dialog 角色），布局交给内层卡片 */
+.ad-dialog-host {
+  display: contents;
 }
 
 .ad-dialog__head {

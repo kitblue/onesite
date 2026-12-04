@@ -260,180 +260,182 @@
       onclick={() => (drawerOpen = false)}
     ></button>
 
-    <aside
-      class="ad-side"
-      class:is-open={drawerOpen}
-      aria-hidden={isMobile && !drawerOpen}
-      inert={isMobile && !drawerOpen}
-    >
-      <div class="ad-brand">
-        <span class="ad-brand__mark">OS</span>
-        <div class="ad-brand__text">
-          <div class="ad-brand__name">{siteName}</div>
-          <div class="ad-brand__hint">管理控制台</div>
-        </div>
-      </div>
-
-      <div class="ad-nav__search-wrap">
-        <svg class="ad-nav__search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-          <use href="#i-search" />
-        </svg>
-        <input
-          class="ad-nav__search"
-          type="search"
-          placeholder="筛选导航…"
-          aria-label="筛选导航项"
-          bind:value={navQuery}
-        />
-      </div>
-
-      <nav class="ad-nav" aria-label="后台视图导航">
-        {#each navGroups as group (group.group)}
-          <div class="ad-nav__group">
-            <p class="ad-nav__label">{group.label}</p>
-            {#each group.items as item (item.key)}
-              <button
-                type="button"
-                class="ad-nav__item"
-                aria-current={tab === item.key ? 'page' : undefined}
-                aria-label={item.label}
-                title={item.desc}
-                onclick={() => switchTab(item.key)}
-              >
-                <svg class="ad-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <use href={`#i-${item.icon}`} />
-                </svg>
-                <span class="ad-nav__text">{item.label}</span>
-              </button>
-            {/each}
+    <div class="ad-frame">
+      <aside
+        class="ad-side"
+        class:is-open={drawerOpen}
+        aria-hidden={isMobile && !drawerOpen}
+        inert={isMobile && !drawerOpen}
+      >
+        <div class="ad-brand">
+          <span class="ad-brand__mark">OS</span>
+          <div class="ad-brand__text">
+            <div class="ad-brand__name">{siteName}</div>
+            <div class="ad-brand__hint">管理控制台</div>
           </div>
-        {/each}
-        {#if navGroups.length === 0}
-          <p class="ad-nav__empty">没有匹配的导航项</p>
-        {/if}
-      </nav>
-
-      <div class="ad-side__foot">
-        <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={() => navigate('/')}>查看门户</button>
-      </div>
-    </aside>
-
-    <div class="ad-main">
-      <header class="ad-top">
-        <button class="ad-icon-btn ad-menu-btn" type="button" aria-label="打开导航" onclick={() => (drawerOpen = true)}>
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
-            <use href="#i-menu" />
-          </svg>
-        </button>
-
-        <button
-          class="ad-icon-btn ad-rail-btn"
-          type="button"
-          aria-label={railMode ? '展开侧栏' : '收起侧栏'}
-          aria-pressed={railMode}
-          title={railMode ? '展开侧栏' : '收起侧栏'}
-          onclick={toggleRail}
-        >
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <use href={railMode ? '#i-chevronRight' : '#i-chevronLeft'} />
-          </svg>
-        </button>
-
-        <div class="ad-top__titles">
-          <nav class="ad-breadcrumb" aria-label="当前位置">
-            <span class="ad-breadcrumb__group">{activeMeta.groupLabel}</span>
-            <span class="ad-breadcrumb__sep" aria-hidden="true">/</span>
-            <span class="ad-breadcrumb__current" aria-current="page">{activeMeta.label}</span>
-          </nav>
-          <p class="ad-top__sub" title={activeMeta.desc}>{activeMeta.desc}</p>
         </div>
 
-        <div class="ad-top__actions">
-          {#if appVersion}
-            <span class="ad-version" title={`OneSite v${appVersion}`}>v{appVersion}</span>
+        <div class="ad-nav__search-wrap">
+          <svg class="ad-nav__search-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <use href="#i-search" />
+          </svg>
+          <input
+            class="ad-nav__search"
+            type="search"
+            placeholder="筛选导航…"
+            aria-label="筛选导航项"
+            bind:value={navQuery}
+          />
+        </div>
+
+        <nav class="ad-nav" aria-label="后台视图导航">
+          {#each navGroups as group (group.group)}
+            <div class="ad-nav__group">
+              <p class="ad-nav__label">{group.label}</p>
+              {#each group.items as item (item.key)}
+                <button
+                  type="button"
+                  class="ad-nav__item"
+                  aria-current={tab === item.key ? 'page' : undefined}
+                  aria-label={item.label}
+                  title={item.desc}
+                  onclick={() => switchTab(item.key)}
+                >
+                  <svg class="ad-nav__icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <use href={`#i-${item.icon}`} />
+                  </svg>
+                  <span class="ad-nav__text">{item.label}</span>
+                </button>
+              {/each}
+            </div>
+          {/each}
+          {#if navGroups.length === 0}
+            <p class="ad-nav__empty">没有匹配的导航项</p>
           {/if}
-          <DonateButton testid="admin-donate-btn" onclick={() => (donationOpen = true)} />
-          <button class="ad-icon-btn" type="button" aria-label="切换深浅色" title="切换深浅色" onclick={toggleTheme}>
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <use href={colorMode === 'dark' ? '#i-sun' : '#i-moon'} />
+        </nav>
+
+        <div class="ad-side__foot">
+          <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={() => navigate('/')}>查看门户</button>
+        </div>
+      </aside>
+
+      <div class="ad-main">
+        <header class="ad-top">
+          <button class="ad-icon-btn ad-menu-btn" type="button" aria-label="打开导航" onclick={() => (drawerOpen = true)}>
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true">
+              <use href="#i-menu" />
             </svg>
           </button>
 
-          <div class="ad-user-menu">
-            <button
-              class="ad-user-menu__trigger"
-              type="button"
-              aria-haspopup="menu"
-              aria-expanded={userMenuOpen}
-              onclick={() => (userMenuOpen = !userMenuOpen)}
-            >
-              <span class="ad-user__avatar">{user.username.slice(0, 1).toUpperCase()}</span>
-              <span class="ad-user-menu__meta">
-                <span class="ad-user__name">{user.username}</span>
-                <span class="ad-user__role">{user.role === 'admin' ? '管理员' : '普通用户'}</span>
-              </span>
-              <svg class="ad-user-menu__caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <use href="#i-chevronDown" />
+          <button
+            class="ad-icon-btn ad-rail-btn"
+            type="button"
+            aria-label={railMode ? '展开侧栏' : '收起侧栏'}
+            aria-pressed={railMode}
+            title={railMode ? '展开侧栏' : '收起侧栏'}
+            onclick={toggleRail}
+          >
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <use href={railMode ? '#i-chevronRight' : '#i-chevronLeft'} />
+            </svg>
+          </button>
+
+          <div class="ad-top__titles">
+            <nav class="ad-breadcrumb" aria-label="当前位置">
+              <span class="ad-breadcrumb__group">{activeMeta.groupLabel}</span>
+              <span class="ad-breadcrumb__sep" aria-hidden="true">/</span>
+              <span class="ad-breadcrumb__current" aria-current="page">{activeMeta.label}</span>
+            </nav>
+            <p class="ad-top__sub" title={activeMeta.desc}>{activeMeta.desc}</p>
+          </div>
+
+          <div class="ad-top__actions">
+            {#if appVersion}
+              <span class="ad-version" title={`OneSite v${appVersion}`}>v{appVersion}</span>
+            {/if}
+            <DonateButton testid="admin-donate-btn" onclick={() => (donationOpen = true)} />
+            <button class="ad-icon-btn" type="button" aria-label="切换深浅色" title="切换深浅色" onclick={toggleTheme}>
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <use href={colorMode === 'dark' ? '#i-sun' : '#i-moon'} />
               </svg>
             </button>
 
-            {#if userMenuOpen}
-              <button class="ad-user-menu__backdrop" type="button" aria-label="关闭用户菜单" onclick={() => (userMenuOpen = false)}></button>
-              <div class="ad-user-menu__panel" role="menu">
-                <div class="ad-user-menu__header">
-                  <span class="ad-user__avatar">{user.username.slice(0, 1).toUpperCase()}</span>
-                  <div>
-                    <div class="ad-user__name">{user.username}</div>
-                    <div class="ad-user__role">{user.role === 'admin' ? '管理员' : '普通用户'}</div>
-                  </div>
-                </div>
-                <div class="ad-user-menu__divider"></div>
-                <button class="ad-user-menu__item" type="button" role="menuitem" onclick={viewPortal}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <use href="#i-external" />
-                  </svg>
-                  查看门户
-                </button>
-                <button class="ad-user-menu__item" type="button" role="menuitem" onclick={logoutFromMenu}>
-                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <use href="#i-logout" />
-                  </svg>
-                  退出登录
-                </button>
-              </div>
-            {/if}
-          </div>
-        </div>
-      </header>
+            <div class="ad-user-menu">
+              <button
+                class="ad-user-menu__trigger"
+                type="button"
+                aria-haspopup="menu"
+                aria-expanded={userMenuOpen}
+                onclick={() => (userMenuOpen = !userMenuOpen)}
+              >
+                <span class="ad-user__avatar">{user.username.slice(0, 1).toUpperCase()}</span>
+                <span class="ad-user-menu__meta">
+                  <span class="ad-user__name">{user.username}</span>
+                  <span class="ad-user__role">{user.role === 'admin' ? '管理员' : '普通用户'}</span>
+                </span>
+                <svg class="ad-user-menu__caret" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <use href="#i-chevronDown" />
+                </svg>
+              </button>
 
-      <main class="ad-content">
-        {#key revision}
-          {#if tab === 'overview'}
-            <OverviewView onnavigate={(next) => go(next)} />
-          {:else if tab === 'sites'}
-            <SitesView onchanged={bump} onnavigate={(next) => go(next)} />
-          {:else if tab === 'categories'}
-            <CategoriesView onchanged={bump} />
-          {:else if tab === 'users'}
-            <UsersView currentUserId={user.id} onchanged={bump} />
-          {:else if tab === 'tokens'}
-            <TokensView onchanged={bump} />
-          {:else if tab === 'storage'}
-            <StorageView />
-          {:else if tab === 'logs'}
-            <LogsView />
-          {:else if tab === 'backups'}
-            <BackupsView onchanged={bump} />
-          {:else if tab === 'settings'}
-            <SettingsView
-              onchanged={() => {
-                bump();
-                void loadSiteName();
-              }}
-            />
-          {/if}
-        {/key}
-      </main>
+              {#if userMenuOpen}
+                <button class="ad-user-menu__backdrop" type="button" aria-label="关闭用户菜单" onclick={() => (userMenuOpen = false)}></button>
+                <div class="ad-user-menu__panel" role="menu">
+                  <div class="ad-user-menu__header">
+                    <span class="ad-user__avatar">{user.username.slice(0, 1).toUpperCase()}</span>
+                    <div>
+                      <div class="ad-user__name">{user.username}</div>
+                      <div class="ad-user__role">{user.role === 'admin' ? '管理员' : '普通用户'}</div>
+                    </div>
+                  </div>
+                  <div class="ad-user-menu__divider"></div>
+                  <button class="ad-user-menu__item" type="button" role="menuitem" onclick={viewPortal}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <use href="#i-external" />
+                    </svg>
+                    查看门户
+                  </button>
+                  <button class="ad-user-menu__item" type="button" role="menuitem" onclick={logoutFromMenu}>
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <use href="#i-logout" />
+                    </svg>
+                    退出登录
+                  </button>
+                </div>
+              {/if}
+            </div>
+          </div>
+        </header>
+
+        <main class="ad-content">
+          {#key revision}
+            {#if tab === 'overview'}
+              <OverviewView onnavigate={(next) => go(next)} />
+            {:else if tab === 'sites'}
+              <SitesView onchanged={bump} onnavigate={(next) => go(next)} />
+            {:else if tab === 'categories'}
+              <CategoriesView onchanged={bump} />
+            {:else if tab === 'users'}
+              <UsersView currentUserId={user.id} onchanged={bump} />
+            {:else if tab === 'tokens'}
+              <TokensView onchanged={bump} />
+            {:else if tab === 'storage'}
+              <StorageView />
+            {:else if tab === 'logs'}
+              <LogsView />
+            {:else if tab === 'backups'}
+              <BackupsView onchanged={bump} />
+            {:else if tab === 'settings'}
+              <SettingsView
+                onchanged={() => {
+                  bump();
+                  void loadSiteName();
+                }}
+              />
+            {/if}
+          {/key}
+        </main>
+      </div>
     </div>
   </div>
 

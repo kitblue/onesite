@@ -1,13 +1,15 @@
 /**
- * 极简路径路由：服务端对 / 与 /admin 均回落 index.html，
+ * 极简路径路由：服务端对 /、/admin、/donate 均回落 index.html，
  * 前端按 location.pathname 判定渲染哪个视图。
  */
 
-export type Route = 'portal' | 'admin';
+export type Route = 'portal' | 'admin' | 'donate';
 
 export function currentRoute(): Route {
   const path = window.location.pathname.replace(/\/+$/, '');
-  return path === '/admin' ? 'admin' : 'portal';
+  if (path === '/admin') return 'admin';
+  if (path === '/donate') return 'donate';
+  return 'portal';
 }
 
 export function navigate(path: string): void {

@@ -225,7 +225,7 @@
     width: 28px;
     height: 28px;
     border-radius: 6px;
-    border: 1px solid rgba(127, 127, 127, 0.32);
+    border: 1px solid var(--border);
     flex: none;
   }
   .catpick__value {
@@ -233,7 +233,7 @@
     padding: 4px 6px;
     font-size: 12px;
     border-radius: 6px;
-    border: 1px solid rgba(127, 127, 127, 0.28);
+    border: 1px solid var(--border);
     background: transparent;
     color: inherit;
   }
@@ -242,9 +242,9 @@
     z-index: 41;
     margin-top: 8px;
     padding: 10px;
-    border: 1px solid rgba(127, 127, 127, 0.24);
+    border: 1px solid var(--border);
     border-radius: 10px;
-    background: rgba(127, 127, 127, 0.06);
+    background: var(--surface-2);
     max-width: 460px;
   }
   .catpick__head {
@@ -259,11 +259,11 @@
   }
   .catpick__hint {
     font-size: 12px;
-    opacity: 0.7;
+    color: var(--text-muted);
   }
   .catpick__err {
     font-size: 12px;
-    color: #ef4444;
+    color: var(--danger-600);
     margin-bottom: 6px;
   }
   .catpick__grid {
@@ -284,7 +284,7 @@
     width: 34px;
     height: 34px;
     border-radius: 8px;
-    border: 1px solid rgba(127, 127, 127, 0.26);
+    border: 1px solid var(--border);
     background: transparent;
     color: inherit;
     cursor: pointer;
@@ -292,7 +292,7 @@
   }
   .catpick__cell.is-active {
     border-color: currentColor;
-    box-shadow: 0 0 0 2px rgba(59, 130, 246, 0.35);
+    box-shadow: var(--focus-ring);
   }
   .catpick__del {
     position: absolute;
@@ -304,8 +304,8 @@
     padding: 0;
     font-size: 12px;
     border-radius: 50%;
-    border: 1px solid rgba(127, 127, 127, 0.3);
-    background: var(--bg-card, #fff);
+    border: 1px solid var(--border);
+    background: var(--surface);
     color: inherit;
     cursor: pointer;
   }
@@ -317,7 +317,7 @@
     position: fixed;
     inset: 0;
     z-index: 40;
-    background: rgba(15, 23, 42, 0.18);
+    background: var(--scrim);
   }
 
   /* 关闭按钮固定在面板右上角（order 兜住 DOM 位置） */
