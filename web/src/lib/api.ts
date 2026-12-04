@@ -505,19 +505,6 @@ export interface IconLibraryItem {
   size: number;
 }
 
-/** 打赏收款码：图片存在数据库里，`custom` 为假表示当前用的是内置默认图。 */
-export interface DonationQr {
-  custom: boolean;
-  content_type: string;
-  size: number;
-  /** 最后更新时间，为 0 表示默认图；已拼进 `url` 的 `?v=` 参数。 */
-  updated_at: number;
-  /** 可直接放进 `<img src>` 的只读地址（`/donation/qr?v=...`）。 */
-  url: string;
-  /** 上传接口返回的单张大小上限（KB）。 */
-  max_kb?: number;
-}
-
 /** `GET /api/healthz` 的返回结构（该接口直接返回 JSON，不套 `{ok, data}` 信封）。 */
 export interface HealthPayload {
   ok: boolean;
@@ -733,23 +720,6 @@ export const api = {
 
   deleteIconLibrary(id: number): Promise<{ deleted: number; name: string }> {
     return send<{ deleted: number; name: string }>(`/api/icon-library/${id}`, 'DELETE');
-  },
-
-  /* -------------------------------- 打赏收款码 -------------------------------- */
-
-  /** 收款码元信息：是否自有图片、类型、大小与可直接引用的地址。 */
-  getDonationQr(): Promise<DonationQr> {
-    return request<DonationQr>('/api/donation');
-  },
-
-  /** 上传或更换收款码：图片直接存进数据库文件，不落盘。 */
-  async uploadDonationQr(file: File | Blob, fileName = 'donate.png'): Promise<DonationQr> {
-    return await uploadMultipart<DonationQr>('/api/donation/qr', file, fileName, '收款码上传失败');
-  },
-
-  /** 清除自有收款码，回到内置默认图。 */
-  clearDonationQr(): Promise<DonationQr> {
-    return send<DonationQr>('/api/donation/qr', 'DELETE');
   },
 
   /* ---------------------------------- 分类 ---------------------------------- */

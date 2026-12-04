@@ -42,15 +42,15 @@
   }
 
   /**
-   * 设置分组：按「站点 → 外观 → 门户 → 建站 → 安全 → 运维」的顺序排列，
-   * 同一分组内按使用频率从高到低排布，资深配置项一律放在末尾。
+   * 设置分组：按「站点信息 → 外观与门户 → 上传与存储 → 访问与安全 → 日志运维」
+   * 五个用途域组织，同一用途的设置集中在一组，避免同一能力散落在多处。
    * key 与后端设置键一一对应，重组只改变展示的名称与归属，不影响已保存的值。
    */
   const GROUPS: GroupDef[] = [
     {
       id: 'site',
       title: '站点信息',
-      desc: '站点的名称、简介、备案与页脚，决定门户与浏览器标签上的对外展示。',
+      desc: '站点的名称、简介、备案与页脚，同时决定门户顶部与浏览器标签上的对外展示。',
       fields: [
         { key: 'general.site_name', label: '站点名称', kind: 'text', placeholder: '例如 OneSite', hint: '显示在门户顶部与后台标题，留空则用默认名称' },
         { key: 'general.site_description', label: '站点简介', kind: 'textarea', hint: '显示在门户顶部的一行说明，留空不显示' },
@@ -59,9 +59,9 @@
       ]
     },
     {
-      id: 'appearance',
-      title: '外观与品牌',
-      desc: '主题模式、品牌主色与站点 Logo，影响门户和后台的整体观感。',
+      id: 'brand',
+      title: '外观与门户',
+      desc: '主题、主色与 Logo 决定门户与后台的整体观感，统计数量决定门户首屏展示什么。视图切换由门户自行提供，后台不再重复设置默认视图。',
       fields: [
         {
           key: 'appearance.theme',
@@ -82,37 +82,13 @@
           presets: ACCENT_PRESETS
         },
         { key: 'appearance.logo', label: '站点 Logo', kind: 'image', hint: '建议用正方形图片，留空则使用默认图标' },
-        {
-          key: 'appearance.icon_max_kb',
-          label: '图标上传上限（KB）',
-          kind: 'text',
-          placeholder: '512',
-          hint: '站点图标 / Logo 单张大小上限，范围 1–16384 KB'
-        }
+        { key: 'portal.show_stats', label: '显示统计数量', kind: 'switch', hint: '在门户顶部展示站点数量与访问次数，关闭后首屏更简洁' }
       ]
     },
     {
-      id: 'portal',
-      title: '门户展示',
-      desc: '门户首页的统计信息与卡片布局。',
-      fields: [
-        { key: 'portal.show_stats', label: '显示统计数量', kind: 'switch', hint: '在门户顶部展示站点数量与访问次数' },
-        {
-          key: 'portal.default_view',
-          label: '默认视图',
-          kind: 'select',
-          hint: '访客首次打开门户时的默认排列方式',
-          options: [
-            { value: 'grid', label: '卡片网格' },
-            { value: 'list', label: '列表' }
-          ]
-        }
-      ]
-    },
-    {
-      id: 'upload',
-      title: '上传与解压',
-      desc: '上传 zip 建站时的大小与条目限制，数值越大越占用磁盘与内存。',
+      id: 'limits',
+      title: '上传与存储限制',
+      desc: '与体积、条目、磁盘占用相关的上限全部集中在此：zip 上传、解压、图标上传与压缩包留存。数值越大越占用磁盘与内存。',
       fields: [
         {
           key: 'hosting.max_upload_mb',
@@ -143,6 +119,13 @@
           hint: '单个压缩包允许的文件条目数，填 0 表示不限制'
         },
         {
+          key: 'appearance.icon_max_kb',
+          label: '图标上传上限（KB）',
+          kind: 'text',
+          placeholder: '512',
+          hint: '站点图标 / Logo 单张大小上限，范围 1–16384 KB；与其他上传限制归在一起便于统一调整'
+        },
+        {
           key: 'hosting.keep_zip',
           label: '保留上传的压缩包',
           kind: 'switch',
@@ -151,9 +134,9 @@
       ]
     },
     {
-      id: 'serving',
-      title: '站点访问',
-      desc: '站点被访问时的默认首页、单页应用回退与跨域隔离策略。',
+      id: 'access',
+      title: '访问与安全',
+      desc: '站点如何响应访问请求，以及登录会话与反向代理相关的安全策略；下拉留空即沿用启动配置文件中的取值。',
       fields: [
         { key: 'hosting.index_file', label: '默认首页文件', kind: 'text', placeholder: 'index.html', hint: '访问站点根路径时返回的文件名' },
         {
@@ -167,14 +150,7 @@
           label: '跨域隔离（COOP/COEP）',
           kind: 'switch',
           hint: '开启后输出 COOP/COEP 响应头，WASM 多线程仿真才能使用 SharedArrayBuffer；页面若引用站外资源会被同源策略拦截，按需开启'
-        }
-      ]
-    },
-    {
-      id: 'security',
-      title: '安全与访问控制',
-      desc: '登录会话与反向代理相关配置；下拉留空即沿用启动配置文件中的取值。',
-      fields: [
+        },
         {
           key: 'security.session_ttl_hours',
           label: '登录有效期（小时）',
@@ -207,7 +183,7 @@
       ]
     },
     {
-      id: 'advanced',
+      id: 'ops',
       title: '日志与运维',
       desc: '运行日志的滚动策略，排障时才需要调整。',
       fields: [

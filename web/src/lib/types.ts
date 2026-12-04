@@ -103,21 +103,6 @@ export interface PortalSettings {
   logo: string;
   show_stats: boolean;
   default_view: string;
-  /** 打赏：门户只在 `enabled` 为真时显示入口。 */
-  donation: PortalDonation;
-}
-
-/** 门户展示用的打赏配置：图片地址指向只读接口 `/donation/qr`。 */
-export interface PortalDonation {
-  enabled: boolean;
-  title: string;
-  description: string;
-  /** 只读图片地址，已带 `?v=<updated_at>`，换图后自动刷新。 */
-  image_url: string;
-  /** 收款码版本号：0 表示内置默认图。 */
-  image_version: number;
-  /** 是否为后台上传的自有图片。 */
-  image_custom: boolean;
 }
 
 export interface PortalStats {

@@ -17,7 +17,8 @@
   import { navigate } from '$lib/router';
   import { pushToast } from '$lib/stores/toast';
   import { siteAddressText, sitePath } from '$lib/siteLink';
-  import builtinQr from '$lib/assets/donation_qr.webp';
+  import DonateButton from '$lib/components/DonateButton.svelte';
+  import DonationDialog from '$lib/components/DonationDialog.svelte';
 
   type FilterKey = 'all' | 'pinned' | `cat:${number}`;
   /** 站点排序方式：站点多了以后默认顺序不够用。 */
@@ -211,38 +212,8 @@
     searchEl?.focus();
   }
 
-  // ── 打赏弹层：固定展示内置收款码，不读取后台配置 ─────────────────
+  // ── 打赏：入口按钮与弹层都与后台共用同一套组件，不再各写一份 ──
   let donationOpen = $state(false);
-  /** 收款码大图；点开弹层图片后叠一层全屏视图，方便手机凑近扫。 */
-  let donationZoom = $state(false);
-  /** 收款码加载状态：加载中/失败时给出文字提示，避免弹层出现空白。 */
-  let donationImgState = $state<'loading' | 'ready' | 'error'>('loading');
-  /** 加载失败后的重试计数，用于给图片地址追加随机参数击穿缓存。 */
-  let donationRetry = $state(0);
-
-  /** 收款码地址：内置图片，加载失败时追加重试参数，正常情况恒为 0。 */
-  const donationQrSrc = $derived(`${builtinQr}?r=${donationRetry}`);
-
-  /** 点图放大；若上次加载失败则先重试加载，不直接放大空白图。 */
-  function zoomDonation(): void {
-    if (donationImgState === 'error') {
-      donationImgState = 'loading';
-      donationRetry += 1;
-      return;
-    }
-    donationZoom = true;
-  }
-
-  function openDonation(): void {
-    donationZoom = false;
-    donationImgState = 'loading';
-    donationOpen = true;
-  }
-
-  function closeDonation(): void {
-    donationZoom = false;
-    donationOpen = false;
-  }
 
   function handleGlobalKey(event: KeyboardEvent): void {
     const target = event.target as HTMLElement | null;
@@ -254,13 +225,8 @@
         target.isContentEditable);
 
     if (event.key === 'Escape' && donationOpen) {
+      // 关闭动作由 DonationDialog 自己处理，这里只阻止 Escape 继续冒泡触发其它快捷键
       event.preventDefault();
-      // 先关大图，再关弹层，避免一次 Escape 直接退出整个打赏层
-      if (donationZoom) {
-        donationZoom = false;
-        return;
-      }
-      closeDonation();
       return;
     }
     // 弹层打开时不要再让快捷键跳到搜索框
@@ -384,16 +350,7 @@
       </a>
 
       <div class="pt-topbar__actions">
-        <button
-          type="button"
-          class="pt-donate"
-          aria-label="打赏支持"
-          title="打赏支持"
-          onclick={openDonation}
-        >
-          <Icon name="star" size={15} />
-          <span>打赏</span>
-        </button>
+        <DonateButton onclick={() => (donationOpen = true)} />
         <button
           type="button"
           class="pt-iconbtn"
@@ -749,56 +706,7 @@
     </div>
   </footer>
 
-  {#if donationOpen}
-    <div
-      class="pt-donate-mask"
-      role="presentation"
-      onclick={(event) => {
-        if (event.target === event.currentTarget) closeDonation();
-      }}
-    >
-      <div class="pt-donate-card" role="dialog" aria-modal="true" aria-labelledby="pt-donate-title">
-        <button type="button" class="pt-donate-card__close" aria-label="关闭" onclick={closeDonation}>
-          <Icon name="close" size={16} />
-        </button>
-        <h2 class="pt-donate-card__title" id="pt-donate-title">打赏支持</h2>
-        <p class="pt-donate-card__desc">如果这个项目帮到了你，欢迎扫码请我喝杯咖啡。</p>
-        <button
-          type="button"
-          class="pt-donate-card__qrwrap"
-          aria-label="查看收款码大图"
-          title="点击查看大图"
-          onclick={zoomDonation}
-        >
-          <img
-            class="pt-donate-card__qr"
-            src={donationQrSrc}
-            alt="打赏收款码"
-            decoding="async"
-            onload={() => (donationImgState = 'ready')}
-            onerror={() => (donationImgState = 'error')}
-          />
-          {#if donationImgState !== 'ready'}
-            <span class="pt-donate-card__qrstate" role="status">
-              {donationImgState === 'error' ? '收款码加载失败，点此重试' : '收款码加载中…'}
-            </span>
-          {/if}
-        </button>
-        <p class="pt-donate-card__hint">点击图片可放大 · 微信扫一扫，感谢你的支持</p>
-      </div>
-    </div>
-    {#if donationZoom}
-      <div
-        class="pt-donate-zoom"
-        role="presentation"
-        onclick={() => (donationZoom = false)}
-        ondblclick={() => (donationZoom = false)}
-      >
-        <img class="pt-donate-zoom__img" src={donationQrSrc} alt="打赏收款码大图" />
-        <p class="pt-donate-zoom__hint">点击任意处或按 Esc 关闭</p>
-      </div>
-    {/if}
-  {/if}
+  <DonationDialog open={donationOpen} onClose={() => (donationOpen = false)} />
 </div>
 
 <style>
@@ -1746,202 +1654,7 @@
     color: var(--accent-text);
   }
 
-  /* ---------- 打赏入口与弹层 ---------- */
-  .pt-donate {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    height: 32px;
-    padding: 0 12px;
-    border: 1px solid color-mix(in srgb, var(--accent) 34%, var(--border));
-    border-radius: var(--radius-full, 999px);
-    background: color-mix(in srgb, var(--accent) 10%, transparent);
-    color: var(--accent-text);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    cursor: pointer;
-    transition: background 0.16s ease, border-color 0.16s ease;
-  }
-
-  .pt-donate:hover {
-    background: color-mix(in srgb, var(--accent) 18%, transparent);
-    border-color: color-mix(in srgb, var(--accent) 52%, var(--border));
-  }
-
-  .pt-donate-mask {
-    position: fixed;
-    inset: 0;
-    z-index: var(--z-modal, 1000);
-    display: grid;
-    place-items: center;
-    padding: var(--space-6);
-    background: rgba(15, 23, 42, 0.46);
-    backdrop-filter: blur(3px);
-    -webkit-backdrop-filter: blur(3px);
-  }
-
-  .pt-donate-card {
-    max-width: min(720px, 96vw);
-    position: relative;
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: var(--space-3);
-    /* 弹窗整体放大：给整幅收款码原图留足空间，不再靠裁图凑方形 */
-    width: min(720px, 100%);
-    max-height: calc(100dvh - 32px);
-    padding: 24px 24px 20px;
-    border: 1px solid var(--border);
-    border-radius: var(--radius-lg, 16px);
-    background: var(--surface);
-    box-shadow: var(--shadow-lg, 0 24px 60px rgba(15, 23, 42, 0.24));
-    text-align: center;
-    overflow-y: auto;
-  }
-
-  .pt-donate-card__close {
-    position: absolute;
-    top: 10px;
-    right: 10px;
-    display: grid;
-    place-items: center;
-    width: 28px;
-    height: 28px;
-    border: none;
-    border-radius: 50%;
-    background: transparent;
-    color: var(--text-muted);
-    cursor: pointer;
-  }
-
-  .pt-donate-card__close:hover {
-    background: color-mix(in srgb, var(--text) 8%, transparent);
-    color: var(--text);
-  }
-
-  .pt-donate-card__title {
-    margin: 0;
-    font-size: var(--text-lg, 17px);
-    font-weight: var(--weight-bold);
-    color: var(--text);
-  }
-
-  .pt-donate-card__desc {
-    margin: 0;
-    font-size: var(--text-xs);
-    line-height: 1.6;
-    color: var(--text-secondary);
-  }
-
-  .pt-donate-card__qrwrap {
-    place-items: center;
-    position: relative;
-    display: grid;
-    /* 图片按原始比例整幅显示，容器不再限定方形或固定宽度 */
-    width: 100%;
-    max-width: none;
-    padding: 0;
-    border: 1px solid color-mix(in srgb, var(--text) 10%, var(--border));
-    border-radius: var(--radius-md, 10px);
-    background: #fff;
-    cursor: zoom-in;
-    overflow: hidden;
-  }
-
-  .pt-donate-card__qrwrap:focus-visible {
-    outline: 2px solid var(--accent);
-    outline-offset: 3px;
-  }
-
-  .pt-donate-card__qr {
-    object-fit: contain;
-    max-height: calc(100dvh - 210px);
-    display: block;
-    width: 100%;
-    height: auto;
-    border-radius: inherit;
-    background: #fff;
-  }
-
-  .pt-donate-card__qrstate {
-    position: absolute;
-    inset: 0;
-    display: grid;
-    place-items: center;
-    padding: 8px;
-    font-size: var(--text-2xs, 11px);
-    line-height: 1.5;
-    color: var(--text-muted);
-    background: color-mix(in srgb, var(--text) 4%, #fff);
-  }
-
-  .pt-donate-card__hint {
-    margin: 0;
-    font-size: var(--text-2xs, 11px);
-    color: var(--text-muted);
-  }
-
-  /* 点开的大图：铺满视口，手机上可再双指放大 */
-  .pt-donate-zoom {
-    position: fixed;
-    inset: 0;
-    z-index: calc(var(--z-modal, 1000) + 1);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-    padding: 16px;
-    background: rgba(15, 23, 42, 0.86);
-    backdrop-filter: blur(2px);
-    -webkit-backdrop-filter: blur(2px);
-    cursor: zoom-out;
-  }
-
-  .pt-donate-zoom__img {
-    object-fit: contain;
-    width: auto;
-    max-width: min(1200px, 96vw);
-    max-height: min(88dvh, 1100px);
-    height: auto;
-    border-radius: 12px;
-    background: #fff;
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38);
-  }
-
-  .pt-donate-zoom__hint {
-    margin: 0;
-    font-size: var(--text-2xs, 11px);
-    color: rgba(255, 255, 255, 0.82);
-  }
-
-  /* ---------- 打赏弹层移动端适配：小屏更大比例、贴边更少留白 ---------- */
-  @media (max-width: 480px) {
-    .pt-donate-mask {
-      padding: var(--space-3);
-    }
-
-    .pt-donate-card {
-      gap: 8px;
-      padding: 22px 16px 16px;
-    }
-
-    .pt-donate-card {
-      width: 100%;
-      gap: var(--space-2);
-    }
-
-    .pt-donate-card__qr {
-      max-height: calc(100dvh - 190px);
-    }
-
-    .pt-donate-zoom__img {
-      max-width: 94vw;
-      max-height: 80dvh;
-    }
-  }
-
-  /* ---------- 响应式 ---------- */
+   /* ---------- 响应式 ---------- */
   @media (max-width: 960px) {
     .pt-main {
       padding: var(--space-2) var(--space-4) 0;

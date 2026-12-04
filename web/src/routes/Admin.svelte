@@ -10,6 +10,7 @@
   import { navigate } from '$lib/router';
   import { applyAccent, getThemeMode, onThemeChange, setThemeMode, type ColorMode } from '$lib/theme';
   import DonationDialog from '$lib/components/DonationDialog.svelte';
+  import DonateButton from '$lib/components/DonateButton.svelte';
   import {
     ADMIN_TABS,
     filteredAdminGroups,
@@ -351,18 +352,7 @@
           {#if appVersion}
             <span class="ad-version" title={`OneSite v${appVersion}`}>v{appVersion}</span>
           {/if}
-          <button
-            class="ad-icon-btn"
-            type="button"
-            aria-label="打赏支持"
-            title="打赏支持"
-            data-testid="admin-donate-btn"
-            onclick={() => (donationOpen = true)}
-          >
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-              <use href="#i-coffee" />
-            </svg>
-          </button>
+          <DonateButton testid="admin-donate-btn" onclick={() => (donationOpen = true)} />
           <button class="ad-icon-btn" type="button" aria-label="切换深浅色" title="切换深浅色" onclick={toggleTheme}>
             <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <use href={colorMode === 'dark' ? '#i-sun' : '#i-moon'} />
