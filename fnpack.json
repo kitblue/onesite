@@ -27,6 +27,25 @@
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.25": {
+          "updated_at": "2026-12-05T05:26:10+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.25: 打赏页显示优化与前台标识统一。① 打赏收款码边缘过渡：重建像素时按边缘衰减做 alpha 融合，四角完全透明、外沿由 0 平滑升到 255，不再出现硬边；主体区与原图逐像素比对最大偏差 1，偏差大于 1 的像素占比 0%。② 打赏弹层与独立页改为同时显现：收款码、咖啡图标与文案同帧可见，实测可见空白帧 0；弹层首可见帧浅色 133ms、深色 69ms，独立页首帧 97–121ms。③ 打赏图标改为内联动态彩色咖啡 SVG，杯体、液面与热气分路径动画，不新增任何静态资源；弹层约 117×117，独立页桌面 148×148、移动 116×116。④ 打赏按钮去掉文字只留 32×32 图标，aria-label 与 title 保留「打赏支持」，桌面与移动端一致。⑤ 前台 logo 改为与应用图标同款的内联 SVG，门户、后台与 favicon 三处统一。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.25/onesite-0.1.25-x86.fpk",
+              "sha256": "c1f08f9fd731ba60cfc0b2592840ec1c62aa4d44da9f5a0eb499e43fd7f1b0af",
+              "size": 7949002,
+              "updated_at": "2026-12-05T05:26:10+08:00"
+            },
+            "arm": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.25/onesite-0.1.25-arm.fpk",
+              "sha256": "f3cef500d67e02ec5e6699fb12ca3c317ff49a4c94955165453e4bb5c4b77d47",
+              "size": 7852933,
+              "updated_at": "2026-12-05T05:26:10+08:00"
+            }
+          }
+        },
         "0.1.24": {
           "updated_at": "2026-12-05T03:43:20+08:00",
           "os_min_version": "1.1.8",
