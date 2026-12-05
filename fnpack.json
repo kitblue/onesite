@@ -27,6 +27,25 @@
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.27": {
+          "updated_at": "2026-12-05T15:56:34+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.27: 后台移动端右侧空白修复。① 窄屏列模板改到真正的网格容器：960px 以下的 grid-template-columns: minmax(0,1fr) 原来写在非 grid 容器 .ad-shell 上，真正承载左列与内容的 .ad-frame 仍按 244px 116px 排布，侧栏已转为 fixed 抽屉却继续占一列车位，导致内容右边界只到 244px、360px 屏幕右侧空出约 116px；现列模板落到 .ad-frame 并把 gutter 归零，窄屏内容铺满整宽。② 560px 以下概览页 .ad-chips 改为 flex-wrap: wrap，快捷按钮不再被横向滚动区推出、完整显示。验证：9 个后台视图 × 6 个宽度共 54 组实测横向溢出 0、越界元素 0；桌面 1024–1920 仍为侧栏 + 内容两列，布局无回归。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.27/onesite-0.1.27-x86.fpk",
+              "sha256": "d8ece96cb01a87d2abc74689b39d06075cd79d5b1e292704f048a564044c2587",
+              "size": 7528550,
+              "updated_at": "2026-12-05T15:56:24+08:00"
+            },
+            "arm": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.27/onesite-0.1.27-arm.fpk",
+              "sha256": "df3c1770d13fa74f124c4b72908d4d9ce0d2e1b3669ade6eb7ac7ab6f4303bb5",
+              "size": 7380325,
+              "updated_at": "2026-12-05T15:56:34+08:00"
+            }
+          }
+        },
         "0.1.26": {
           "updated_at": "2026-12-05T14:42:00+08:00",
           "os_min_version": "1.1.8",
