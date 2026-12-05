@@ -163,7 +163,11 @@
       onclick={() => (zoom = false)}
       ondblclick={() => (zoom = false)}
     >
-      <canvas class="pt-donate-zoom__img" bind:this={zoomCanvas} aria-hidden="true"></canvas>
+      <div class="pt-donate-zoom__frame">
+        <canvas class="pt-donate-zoom__img" bind:this={zoomCanvas} aria-hidden="true"></canvas>
+        <!-- 放大层同样挂叠加层：屏内滚动代码与热气跟着一起放大，动画独立继续跑 -->
+        <DonateSceneFx />
+      </div>
       <p class="pt-donate-zoom__hint">点击任意处或按 Esc 关闭</p>
     </div>
   {/if}
@@ -208,7 +212,7 @@
     width: max(
       240px,
       min(
-        1400px,
+        1200px,
         calc(100vw - 2 * clamp(10px, 1.6vw, 24px)),
         calc((100dvh - var(--donate-chrome)) * 16 / 9)
       )
@@ -336,12 +340,20 @@
     cursor: zoom-out;
   }
 
-  .pt-donate-zoom__img {
-    /* canvas 是替换元素：用 aspect-ratio + 单一 width 约束保证等比缩放不变形 */
+  .pt-donate-zoom__frame {
+    /* 放大层的框：宽度与等比由它决定，位图与矢量叠加层都铺满它，圆角裁剪与卡片一致 */
+    position: relative;
     width: min(1680px, 95vw, 92dvh * 16 / 9);
     aspect-ratio: 16 / 9;
-    height: auto;
+    overflow: hidden;
     border-radius: clamp(16px, 1.4vw, 24px);
+  }
+
+  .pt-donate-zoom__img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
     /* 边缘由像素贴边过渡到遮罩，不需要白底和投影 */
     background: transparent;
   }
@@ -367,7 +379,7 @@
       padding: 14px 12px 12px;
     }
 
-    .pt-donate-zoom__img {
+    .pt-donate-zoom__frame {
       width: min(96vw, 82dvh * 16 / 9);
     }
   }
