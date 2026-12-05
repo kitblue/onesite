@@ -27,6 +27,25 @@
       "is_docker": false,
       "service_port": "8790",
       "releases": {
+        "0.1.29": {
+          "updated_at": "2026-12-06T07:07:45+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.29: 打赏页整体缩小与放大层特效跟随。① 门户打赏卡片宽度上限 1200px→1040px，桌面上更收束；② 弹层放大层宽度上限 1400px→1200px，与卡片同步缩小；③ 放大层新增定位框 .pt-donate-zoom__frame，位图 canvas 与叠加层 DonateSceneFx（屏内滚动代码、咖啡热气）同框铺满、按卡片圆角裁剪，放大后动画继续独立运行，不再出现只有静态位图、特效不跟随的情况。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.29/onesite-0.1.29-x86.fpk",
+              "sha256": "bec547974a22e1229af15abad1a063273ddf593c592ca4cff3ce21f778082736",
+              "size": 7525320,
+              "updated_at": "2026-12-06T07:07:45+08:00"
+            },
+            "arm": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.29/onesite-0.1.29-arm.fpk",
+              "sha256": "0e0c1c7760dffd74ae3bef6f6849eba2c83e92096b41a8918e5fb591e0567959",
+              "size": 7380011,
+              "updated_at": "2026-12-06T07:07:45+08:00"
+            }
+          }
+        },
         "0.1.28": {
           "updated_at": "2026-12-06T04:15:16+08:00",
           "os_min_version": "1.1.8",
