@@ -13,6 +13,12 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.29] - 2026-12-06
+- **打赏页整体缩小**：`web/src/routes/Donate.svelte` 卡片宽度上限由 1200px 收到 1040px，桌面宽屏下卡片不再横向撑满，右侧留白回归。
+- **放大层同步缩小**：`web/src/lib/components/DonationDialog.svelte` 放大层宽度上限由 1400px 收到 1200px，与卡片比例一致。
+- **放大层特效跟随**：放大层新增定位框 `.pt-donate-zoom__frame`，位图 `canvas` 与叠加层 `DonateSceneFx` 都铺满该框，`overflow: hidden` 加 `border-radius: inherit` 让圆角裁剪与卡片一致；屏内滚动代码与咖啡热气在放大态继续按自己的动画运行，不再只剩一张静态位图。窄屏断点的等比规则同步改到 `.pt-donate-zoom__frame` 上，避免替换元素与叠加层尺寸打架。
+- **验证**：`npm run check` 0 错误 0 告警，`npm run build` 与 `npm run build:donate` 均通过；桌面 1440×900 与手机 390×844 视口截图确认卡片与放大层尺寸收窄后二维码仍可直接扫出收款链接。
+
 ## [0.1.28] - 2026-12-06
 - **打赏页收款码不再被遮挡**：绿底与白卡改为 SVG `mask` 挖空，删掉原来的 `fill-rule="evenodd"` 自交路径。该自交路径在真实渲染中把绿底画成两块斜向三角，压住二维码右上与左下两角；现在挖空区与白板几何同源（`mask id={uid}-plate-cut` 白底矩形减 `PLATE_PATH`），任意尺寸下二维码都完整可见。
 - **收款码放大并统一微信配色**：码面由 343px 提到 441px、静区由 7 个模块提到 9 个（实测 4.67 模块），白板 `PLATE_BOX` 同步扩到 525.50×566，占用更大绿色区域且码更醒目；配色统一为微信标准绿 `#07c160`、码点纯黑、标题与白卡纯白、品牌文字 `#191919`，重绘自检 `qr_size=441` / `code_pixel_equal=true` / `full_decode_ok=true` / `scaled_decode_ok=true`。
