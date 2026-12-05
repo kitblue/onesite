@@ -220,7 +220,7 @@
       </div>
     {:else}
       <div class="ad-table-wrap">
-        <table class="ad-table">
+        <table class="ad-table ad-table--tokens">
           <thead>
             <tr>
               <th>名称</th>

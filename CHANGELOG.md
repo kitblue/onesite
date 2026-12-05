@@ -13,6 +13,15 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.28] - 2026-12-06
+- **打赏页收款码不再被遮挡**：绿底与白卡改为 SVG `mask` 挖空，删掉原来的 `fill-rule="evenodd"` 自交路径。该自交路径在真实渲染中把绿底画成两块斜向三角，压住二维码右上与左下两角；现在挖空区与白板几何同源（`mask id={uid}-plate-cut` 白底矩形减 `PLATE_PATH`），任意尺寸下二维码都完整可见。
+- **收款码放大并统一微信配色**：码面由 343px 提到 441px、静区由 7 个模块提到 9 个（实测 4.67 模块），白板 `PLATE_BOX` 同步扩到 525.50×566，占用更大绿色区域且码更醒目；配色统一为微信标准绿 `#07c160`、码点纯黑、标题与白卡纯白、品牌文字 `#191919`，重绘自检 `qr_size=441` / `code_pixel_equal=true` / `full_decode_ok=true` / `scaled_decode_ok=true`。
+- **运行期静区自检与两级自愈**：`web/src/lib/qrPixels.ts` 新增 `quietZoneDirty()` 与 `repairQuietZone()`，合成前只扫码面外扩一圈的局部像素，非白比例超过 0.4% 时先用 `PLATE_BOX` 圆角白板重铺再贴回码层，仍脏则用码面加静区的纯白硬保护兜底；把阈值强制改为 `-1` 做故障注入，两级路径均修复并扫码成功，恢复 `0.004` 后构建无告警。
+- **显示器内滚动文字缩小**：`DonateSceneFx.svelte` 行高 27→19、字号 24→17，代码落在屏幕可见区内，不再压到显示器边框。
+- **咖啡热气更明显**：热气改为双层——模糊雾层 `#uid-steam` 与不模糊亮芯 `#uid-steam-core`（宽度 4.5/5/4.5），峰值不透明度 0.92、位移由 `translateY(10px)` 到 `-24px`，`prefers-reduced-motion` 下保持 0.62 可见；放大裁剪确认三缕热气清晰。
+- **删除打赏页多余文字**：移除顶部「打赏支持」标题、下方「点击图片可放大 · 微信扫一扫，感谢你的支持」提示与页脚「OneSite · 路由导航核心」，页面只保留「如果这个项目帮到了你，欢迎扫码请我喝杯咖啡。」一句说明。
+- **验证**：`npm run check` 0 errors 0 warnings；`npm run build` 169 modules、`npm run build:donate` 生成单文件 `donate.html`（257.1 KB / 263,546 B）；Edge 无头 1440×900 与 390×844 截图控制台无错误，桌面与手机码图均直接解出 `wxp://f2f0OL3NvdgCK0tWFLqmOETStOCaYqqo99...`，白板绿色占比桌面 0.0204、手机 0.0260。
+
 ## [0.1.27] - 2026-12-05
 - **后台移动端右侧空白修复**：960px 以下的列模板改到真正的网格容器上。原来 `@media (max-width: 960px)` 把 `grid-template-columns: minmax(0,1fr)` 写在 `.ad-shell` 上，但 `.ad-shell` 不是 grid 容器，真正承载「左列 + 内容」网格的是 `.ad-frame`；而 960px 以下 `.ad-side` 已改为 `position: fixed` 的抽屉，却仍占着一列车位，`.ad-frame` 计算出的列模板为 `244px 116px`，`.ad-main`、`.ad-top`、`.ad-content` 右边界只到 244px，360px 屏幕右侧空出约 116px。现在列模板落到 `.ad-frame`，窄屏 `--ad-frame-gutter` 保持 0，正文铺满整宽。
 - **概览页快捷按钮不再被裁切**：560px 以下的 `.ad-chips` 由横向滚动改为 `flex-wrap: wrap`（`overflow-x: visible`、`padding-bottom: 0`），「查看日志」「修改设置」等按钮完整显示，不再被横向滚动区推出可视范围。

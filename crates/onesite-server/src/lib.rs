@@ -11,6 +11,7 @@ pub mod categorize;
 pub mod cli;
 pub mod error;
 pub mod hosting;
+pub mod linkinfo;
 pub mod logging;
 pub mod naming;
 pub mod paths;

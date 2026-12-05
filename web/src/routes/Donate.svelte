@@ -3,24 +3,35 @@
    * 独立打赏页（`/donate`）：不依赖门户与后台，可单独访问，也可作为自包含
    * 单文件产物四处分发。
    *
-   * 收款码同样不使用图片资源：像素常量经 `$lib/qrPixels` 解压后由
-   * WebGPU / WebGL 着色器 1:1 采样重建，逐像素与源图一致。
+   * 收款码不引用任何图片文件：背景层与二维码层的载荷内置在代码里，经 `$lib/qrPixels`
+   * 解码合成后由 canvas 2D 的 `putImageData` 按构建期尺寸写回位图。
+   *
+   * 呈现节奏：模块一解析就启动像素预热，卡片在像素绘制完成前保持透明。
+   * 绘制完成后再与收款码同帧淡入——不会先出现一个空窗口再补图，也不会有
+   * 白底闪一下。
    */
   import { onMount } from 'svelte';
-  import type { QrBackend } from '$lib/qrPixels';
+  import DonateSceneFx from '$lib/components/DonateSceneFx.svelte';
+
+  // 与首帧渲染并行的预热：动态 import 在此处即开始，解码不占主线程同步段。
+  void import('$lib/qrPixels')
+    .then((mod) => mod.prewarmQr())
+    .catch(() => undefined);
 
   let qrState = $state<'loading' | 'ready' | 'error'>('loading');
-  let backend = $state<QrBackend | null>(null);
   let retry = $state(0);
   let zoom = $state(false);
   let cardCanvas = $state<HTMLCanvasElement | null>(null);
   let zoomCanvas = $state<HTMLCanvasElement | null>(null);
 
+  /** 只有像素真正落到 canvas 上（或明确失败）才让卡片显形，避免分段感。*/
+  const revealed = $derived(qrState !== 'loading');
+
   onMount(() => {
     document.title = '打赏支持 · OneSite';
   });
 
-  /** 卡片里的收款码：像素解码后交给 GPU 着色器绘制。 */
+  /** 卡片里的收款码：像素解码后由 canvas 2D 绘制。*/
   $effect(() => {
     const canvas = cardCanvas;
     if (!canvas) return;
@@ -30,12 +41,11 @@
     void (async () => {
       try {
         const { paintQrInto } = await import('$lib/qrPixels');
-        const result = await paintQrInto(canvas);
+        await paintQrInto(canvas);
         if (cancelled) return;
-        backend = result.backend;
         qrState = 'ready';
       } catch (error) {
-        // 保留原始错误便于排查（后端回退链全失败时才会走到这里）
+        // 保留原始错误便于排查
         console.error('[donate] 收款码渲染失败', error);
         if (!cancelled) qrState = 'error';
       }
@@ -45,7 +55,7 @@
     };
   });
 
-  /** 放大层：同一份像素数据再画一遍到全屏 canvas。 */
+  /** 放大层：同一份像素数据再画一遍到全屏 canvas。*/
   $effect(() => {
     const canvas = zoomCanvas;
     if (!zoom || !canvas) return;
@@ -78,43 +88,47 @@
 <svelte:window onkeydown={onKeydown} />
 
 <main class="dn-page">
-  <section class="dn-card">
-    <h1 class="dn-title">打赏支持</h1>
+  <section class="dn-card" class:is-shown={revealed}>
     <p class="dn-desc">如果这个项目帮到了你，欢迎扫码请我喝杯咖啡。</p>
 
     <button
       type="button"
       class="dn-qrwrap"
+      class:is-pending={!revealed}
       aria-label="查看收款码大图"
       title="点击查看大图"
       onclick={openZoom}
     >
-      <canvas class="dn-qr" bind:this={cardCanvas} aria-hidden="true" data-backend={backend ?? ''}></canvas>
-      {#if qrState !== 'ready'}
-        <span class="dn-state" role="status">
-          {qrState === 'error' ? '收款码渲染失败，点此重试' : '收款码加载中…'}
-        </span>
+      <canvas class="dn-qr" bind:this={cardCanvas} aria-hidden="true"></canvas>
+      <DonateSceneFx />
+      {#if qrState === 'error'}
+        <span class="dn-state" role="status">收款码渲染失败，点此重试</span>
       {/if}
     </button>
 
-    <p class="dn-hint">点击图片可放大 · 微信扫一扫，感谢你的支持</p>
-    <p class="dn-foot">OneSite · 路由导航核心</p>
   </section>
 </main>
 
 {#if zoom}
   <div class="dn-zoom" role="presentation" onclick={() => (zoom = false)}>
-    <canvas class="dn-zoom__img" bind:this={zoomCanvas} aria-hidden="true"></canvas>
+    <div class="dn-zoom__frame">
+      <canvas class="dn-zoom__img" bind:this={zoomCanvas} aria-hidden="true"></canvas>
+      <!-- 放大层同样挂叠加层：位图里文字与纯色已在构建期抹平，由矢量层重绘，放大不糊 -->
+      <DonateSceneFx />
+    </div>
     <p class="dn-zoom__hint">点击任意处或按 Esc 关闭</p>
   </div>
 {/if}
 
 <style>
   .dn-page {
+    /* 内外边距都在这里统一定义，卡片宽度计算才能扣掉它们，避免算出来超出视口 */
+    --donate-pad-y: clamp(16px, 4vh, 48px);
+    --donate-pad-x: clamp(12px, 3vw, 32px);
     min-height: 100dvh;
     display: grid;
     place-items: center;
-    padding: clamp(16px, 4vh, 48px) clamp(12px, 3vw, 32px);
+    padding: var(--donate-pad-y) var(--donate-pad-x);
     background: var(--bg);
     color: var(--text);
   }
@@ -123,19 +137,20 @@
     display: flex;
     flex-direction: column;
     align-items: center;
-    gap: clamp(8px, 1.6vh, 16px);
+    gap: clamp(8px, 1.4vh, 14px);
     --donate-qr-ratio: 16 / 9;
-    --donate-chrome: 180px;
+    /* 标题/说明/提示/页脚与内边距的固定占位（热气压在图片上，不再占版面高度） */
+    --donate-chrome: 196px;
     width: max(
       240px,
       min(
         1200px,
-        calc(100vw - 2 * clamp(12px, 3vw, 32px)),
-        calc((100dvh - var(--donate-chrome)) * 16 / 9)
+        calc(100vw - 2 * var(--donate-pad-x)),
+        calc((100dvh - 2 * var(--donate-pad-y) - var(--donate-chrome)) * 16 / 9)
       )
     );
     max-width: calc(100vw - 20px);
-    max-height: calc(100dvh - 24px);
+    max-height: calc(100dvh - 2 * var(--donate-pad-y));
     padding: clamp(18px, 3vh, 32px) clamp(14px, 2.4vw, 32px);
     border: 1px solid var(--border);
     border-radius: var(--radius-lg, 16px);
@@ -143,13 +158,17 @@
     box-shadow: var(--shadow-lg, 0 24px 60px rgba(15, 23, 42, 0.24));
     text-align: center;
     overflow-y: auto;
+    /* 显形前的隐藏只动合成层属性，布局尺寸不变，所以出现时不会有跳动 */
+    opacity: 0;
+    transform: translateY(4px) scale(0.994);
+    transition:
+      opacity 0.2s ease,
+      transform 0.2s ease;
   }
 
-  .dn-title {
-    margin: 0;
-    font-size: var(--text-xl, 20px);
-    font-weight: var(--weight-bold);
-    color: var(--text);
+  .dn-card.is-shown {
+    opacity: 1;
+    transform: none;
   }
 
   .dn-desc {
@@ -166,11 +185,18 @@
     width: 100%;
     aspect-ratio: var(--donate-qr-ratio);
     padding: 0;
-    border: 1px solid color-mix(in srgb, var(--text) 10%, var(--border));
-    border-radius: var(--radius-md, 10px);
-    background: #fff;
+    /* 不描边、不铺底色：收款码四周只做像素级贴边抗锯齿，边缘直接贴合卡片表面 */
+    border: 0;
+    border-radius: clamp(14px, 1.6vw, 20px);
+    background: transparent;
     cursor: zoom-in;
     overflow: hidden;
+    transition: opacity 0.2s ease;
+  }
+
+  /* 卡片整体已经承担了「未就绪」的隐藏，这里只兜底防止空白被看见 */
+  .dn-qrwrap.is-pending {
+    opacity: 0;
   }
 
   .dn-qrwrap:focus-visible {
@@ -183,7 +209,8 @@
     width: 100%;
     height: 100%;
     border-radius: inherit;
-    background: #fff;
+    /* 必须透明：位图最外圈带 alpha，底色会重新压出硬边 */
+    background: transparent;
   }
 
   .dn-state {
@@ -194,22 +221,9 @@
     padding: 8px;
     font-size: var(--text-2xs, 12px);
     line-height: 1.5;
-    /* 状态层盖在白色码面上，用固定深色文字保证明暗主题下都清晰 */
-    color: #334155;
-    background: #fff;
-  }
-
-  .dn-hint {
-    margin: 0;
-    font-size: var(--text-2xs, 12px);
-    color: var(--text-muted);
-  }
-
-  .dn-foot {
-    margin: 0;
-    font-size: var(--text-2xs, 11px);
-    color: var(--text-muted);
-    opacity: 0.85;
+    color: var(--text-secondary);
+    background: color-mix(in srgb, var(--surface) 92%, transparent);
+    border-radius: inherit;
   }
 
   .dn-zoom {
@@ -228,13 +242,22 @@
     cursor: zoom-out;
   }
 
-  .dn-zoom__img {
+  /* 放大层的框：给矢量叠加层提供定位上下文，圆角裁剪与卡片一致 */
+  .dn-zoom__frame {
+    position: relative;
     width: min(1680px, 95vw, 92dvh * 16 / 9);
     aspect-ratio: 16 / 9;
-    height: auto;
-    border-radius: 12px;
-    background: #fff;
-    box-shadow: 0 18px 48px rgba(0, 0, 0, 0.38);
+    border-radius: clamp(16px, 1.4vw, 24px);
+    overflow: hidden;
+  }
+
+  .dn-zoom__img {
+    display: block;
+    width: 100%;
+    height: 100%;
+    border-radius: inherit;
+    /* 边缘由像素贴边过渡到遮罩，不需要再铺白底和投影 */
+    background: transparent;
   }
 
   .dn-zoom__hint {
@@ -244,14 +267,25 @@
   }
 
   @media (max-width: 640px) {
+    .dn-page {
+      --donate-pad-y: 10px;
+      --donate-pad-x: 8px;
+    }
+
     .dn-card {
-      --donate-chrome: 172px;
+      --donate-chrome: 178px;
       gap: 8px;
-      width: max(220px, min(100vw - 16px, calc((100dvh - var(--donate-chrome)) * 16 / 9)));
+      width: max(
+        220px,
+        min(
+          100vw - 2 * var(--donate-pad-x),
+          calc((100dvh - 2 * var(--donate-pad-y) - var(--donate-chrome)) * 16 / 9)
+        )
+      );
       padding: 16px 12px 14px;
     }
 
-    .dn-zoom__img {
+    .dn-zoom__frame {
       width: min(96vw, 82dvh * 16 / 9);
     }
   }

@@ -177,7 +177,7 @@
       </div>
     {:else}
       <div class="ad-table-wrap">
-        <table class="ad-table">
+        <table class="ad-table ad-table--backups">
           <thead>
             <tr>
               <th>备份文件</th>

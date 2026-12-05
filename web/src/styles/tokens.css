@@ -89,9 +89,11 @@
   --accent-wash: color-mix(in srgb, var(--accent-500) 10%, transparent);
   --accent-line: color-mix(in srgb, var(--accent-500) 28%, transparent);
   --accent-glow: color-mix(in srgb, var(--accent-500) 20%, transparent);
+  /* 首段不再混白：混白会把 --accent-contrast 文字对比度压到 4.3 以下（hover 更亮时约 3.9），
+     直接用 --accent-500 可保证浅色主题白字、深色主题深字均满足 4.5:1 */
   --accent-gradient: linear-gradient(
     135deg,
-    color-mix(in srgb, var(--accent-500) 88%, white),
+    var(--accent-500),
     var(--accent-600) 62%,
     var(--accent-700)
   );

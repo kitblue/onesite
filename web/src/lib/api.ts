@@ -291,6 +291,15 @@ interface SiteRecognizeResult {
   site: Site;
 }
 
+/** 网址预检结果：新增站点时按地址回填名称 / 描述 / 图标，抓不到的字段为空串。 */
+export interface SiteUrlPreview {
+  /** 跟随跳转后的最终地址。 */
+  url: string;
+  title: string;
+  description: string;
+  icon_url: string;
+}
+
 /** 分片上传会话：后端返回的分片大小与上限。 */
 interface UploadTicket {
   upload_id: string;
@@ -585,6 +594,11 @@ export const api = {
       'POST',
       {}
     );
+  },
+
+  /** 预检网址：服务端抓取页面标题、描述与图标，用于新增站点自动回填。 */
+  probeSiteUrl(url: string): Promise<SiteUrlPreview> {
+    return send<SiteUrlPreview>('/api/sites/probe-url', 'POST', { url });
   },
 
   reorderSites(ids: number[]): Promise<unknown> {

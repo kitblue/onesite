@@ -437,7 +437,7 @@ pub fn ascii_slug(raw: &str) -> String {
 }
 
 /// 清洗标题：解实体、折叠空白、去站点名冗余后缀、截断。
-fn sanitize_title(raw: &str) -> Option<String> {
+pub(crate) fn sanitize_title(raw: &str) -> Option<String> {
     let unescaped = html_unescape(raw);
     let collapsed = unescaped.split_whitespace().collect::<Vec<_>>().join(" ");
     let trimmed = strip_noise_suffix(collapsed.trim());
@@ -619,7 +619,7 @@ fn prettify_stem(stem: &str) -> String {
 }
 
 /// 提取 `<title>` 文本。
-fn extract_title(html: &str) -> Option<String> {
+pub(crate) fn extract_title(html: &str) -> Option<String> {
     // 用 ASCII 小写副本定位，非 ASCII 字节不受影响，索引可直接复用。
     let lower = html.to_ascii_lowercase();
     let start = lower.find("<title")?;
@@ -638,7 +638,7 @@ fn extract_title(html: &str) -> Option<String> {
 }
 
 /// 提取 `<meta name="description">` / `og:description` 的 content。
-fn extract_meta_description(html: &str) -> Option<String> {
+pub(crate) fn extract_meta_description(html: &str) -> Option<String> {
     let lower = html.to_ascii_lowercase();
     let mut cursor = 0;
     while let Some(rel) = lower[cursor..].find("<meta") {
@@ -694,7 +694,7 @@ fn attr_value(tag: &str, name: &str) -> Option<String> {
 }
 
 /// 清洗描述文本：解实体、折叠空白、截断到站点描述上限。
-fn sanitize_description(raw: &str) -> Option<String> {
+pub(crate) fn sanitize_description(raw: &str) -> Option<String> {
     let unescaped = html_unescape(raw);
     let collapsed = unescaped.split_whitespace().collect::<Vec<_>>().join(" ");
     let trimmed = collapsed.trim();
@@ -856,7 +856,7 @@ fn manifest_icon_hrefs(json: &str) -> Vec<String> {
 }
 
 /// 页面 `<link>` 里的图标引用（apple-touch-icon 优先，其余按出现顺序）。
-fn html_icon_hrefs(html: &str) -> Vec<String> {
+pub(crate) fn html_icon_hrefs(html: &str) -> Vec<String> {
     let lower = html.to_ascii_lowercase();
     let mut preferred: Vec<String> = Vec::new();
     let mut others: Vec<String> = Vec::new();

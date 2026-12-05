@@ -204,7 +204,7 @@
       </div>
     {:else}
       <div class="ad-table-wrap">
-        <table class="ad-table">
+        <table class="ad-table ad-table--logs">
           <thead>
             <tr>
               <th>时间</th>

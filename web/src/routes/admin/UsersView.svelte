@@ -121,7 +121,7 @@
       </div>
     {:else}
       <div class="ad-table-wrap">
-        <table class="ad-table">
+        <table class="ad-table ad-table--users">
           <thead>
             <tr>
               <th>用户名</th>

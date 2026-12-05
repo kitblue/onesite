@@ -290,7 +290,7 @@
       <span class="ad-card__hint">数据库固定放在共享目录的 <code>db/</code> 下（<code>@appshare/OneSite/db/onesite.db</code>），不随上面的数据根目录变化；升级后首次启动会自动把旧库搬迁过去，原文件保留在旧位置备用。</span>
     </div>
     <div class="ad-table-wrap">
-      <table class="ad-table">
+      <table class="ad-table ad-table--storage">
         <thead>
           <tr>
             <th>用途</th>
@@ -333,7 +333,7 @@
       </div>
     {:else}
       <div class="ad-table-wrap">
-        <table class="ad-table">
+        <table class="ad-table ad-table--grants">
           <thead>
             <tr>
               <th>授权路径</th>

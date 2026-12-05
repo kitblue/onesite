@@ -50,6 +50,17 @@
   /** 正在重识别元信息的站点 id；null 表示空闲。 */
   let recognizingId = $state<number | null>(null);
 
+  /* ------------------------------ 网址自动识别 ------------------------------ */
+  /** 按网址回填名称 / 描述 / 图标的进行状态与提示。 */
+  let probing = $state(false);
+  let probeNote = $state('');
+  /** 输入停顿后再识别，避免边打字边发请求。 */
+  let probeTimer: ReturnType<typeof setTimeout> | null = null;
+  /** 记录自动填进去的值，用户改过就不再覆盖。 */
+  let autoTitle = '';
+  let autoDescription = '';
+  let autoIcon = '';
+
   /* ------------------------------ 上传 zip 建站 ------------------------------ */
   let importOpen = $state(false);
   let importFile = $state<File | null>(null);
@@ -295,6 +306,12 @@
       is_pinned: false,
       is_visible: true
     };
+    cancelProbeTimer();
+    probing = false;
+    probeNote = '';
+    autoTitle = '';
+    autoDescription = '';
+    autoIcon = '';
     showForm = true;
   }
 
@@ -311,22 +328,113 @@
       is_pinned: site.is_pinned,
       is_visible: site.is_visible
     };
+    cancelProbeTimer();
+    probing = false;
+    probeNote = '';
+    autoTitle = '';
+    autoDescription = '';
+    autoIcon = '';
     showForm = true;
     // 列表数据里已带缓存的技术标签，这里再拉一次详情，目录有变化时后端会自动重扫。
     void loadTech(site.id, false);
   }
 
+  /** 网址输入后延迟触发识别。 */
+  function onUrlInput(): void {
+    if (editing) return;
+    if (probeTimer) clearTimeout(probeTimer);
+    probeNote = '';
+    probeTimer = setTimeout(() => {
+      probeTimer = null;
+      void detectFromUrl();
+    }, 700);
+  }
+
+  /** 立即识别网址：只填空位，不覆盖用户已手填的内容。 */
+  async function detectFromUrl(): Promise<void> {
+    if (editing) return;
+    const url = form.url.trim();
+    if (!/^https?:\/\//i.test(url)) {
+      probeNote = '';
+      return;
+    }
+    probing = true;
+    probeNote = '';
+    try {
+      const preview = await api.probeSiteUrl(url);
+      const filled: string[] = [];
+      const title = preview.title.trim();
+      if (title && (!form.title.trim() || form.title === autoTitle)) {
+        form.title = title;
+        autoTitle = title;
+        filled.push('名称');
+      }
+      const description = preview.description.trim();
+      const currentDescription = form.description ?? '';
+      if (
+        description &&
+        (!currentDescription.trim() || currentDescription === autoDescription)
+      ) {
+        form.description = description;
+        autoDescription = description;
+        filled.push('描述');
+      }
+      const icon = preview.icon_url.trim();
+      if (icon && (!form.icon_url || form.icon_url === autoIcon)) {
+        form.icon_url = icon;
+        autoIcon = icon;
+        filled.push('图标');
+      }
+      probeNote = filled.length
+        ? `已自动填入${filled.join(' / ')}，可继续调整。`
+        : '没有从该网址读到新的信息，请手动填写。';
+    } catch (err) {
+      probeNote =
+        err instanceof ApiError ? err.message : errorText(err, '识别网址失败，请手动填写。');
+    } finally {
+      probing = false;
+    }
+  }
+
+  /** 停掉待触发的识别（关闭弹窗时调用）。 */
+  function cancelProbeTimer(): void {
+    if (probeTimer) {
+      clearTimeout(probeTimer);
+      probeTimer = null;
+    }
+  }
+
   /** 关闭新增/编辑弹窗：保存中不允许关闭，避免请求与界面状态错位。 */
   function closeForm(): void {
     if (saving) return;
+    cancelProbeTimer();
+    probing = false;
     showForm = false;
   }
 
-  /** Esc 关闭新增/编辑弹窗；图标选择器等子控件自行处理内部弹层，不与之争抢。 */
+  /** Esc 关闭当前最上层弹窗：目录浏览 > 新增/编辑 > 导入 > 删除确认。
+   *  各关闭函数自带进行中保护（保存中、导入中不允许关闭），图标选择器等子控件自行处理内部弹层。 */
   function onFormKeydown(event: KeyboardEvent): void {
-    if (!showForm || event.key !== 'Escape') return;
-    event.preventDefault();
-    closeForm();
+    if (event.key !== 'Escape') return;
+    if (browserOpen) {
+      event.preventDefault();
+      closeBrowser();
+      return;
+    }
+    if (showForm) {
+      event.preventDefault();
+      closeForm();
+      return;
+    }
+    if (importOpen) {
+      event.preventDefault();
+      closeImport();
+      return;
+    }
+    if (pendingDelete) {
+      event.preventDefault();
+      pendingDelete = null;
+    }
   }
 
   /** 读取站点技术信息；force=true 时忽略后端缓存强制重扫目录。 */
@@ -716,14 +824,6 @@
       统一托管静态站点、H5 应用与各类 Web 建站资源包，支持检索、分类、可见性、覆盖更新与服务器目录导入。
     </p>
     <div class="ad-pagehead__actions">
-      <button
-        class="ad-btn"
-        type="button"
-        onclick={() => {
-          void load();
-          void loadCategories();
-        }}
-      >刷新</button>
       <button class="ad-btn" type="button" onclick={openImport}>导入站点</button>
       <button class="ad-btn ad-btn--primary" type="button" onclick={openCreate}>新增站点</button>
     </div>
@@ -807,7 +907,7 @@
           </div>
         {:else}
           <div class="ad-table-wrap">
-            <table class="ad-table">
+            <table class="ad-table ad-table--sites">
               <thead>
                 <tr>
                   <th>站点</th>
@@ -952,6 +1052,11 @@
           id="site-url"
           class="ad-input"
           bind:value={form.url}
+          oninput={onUrlInput}
+          onblur={() => {
+            cancelProbeTimer();
+            if (form.url.trim() && !probing) void detectFromUrl();
+          }}
           placeholder="https://"
           required
           disabled={Boolean(editing?.slug)}
@@ -959,6 +1064,16 @@
         {#if editing?.slug}
           <span class="ad-form__hint">
             托管站点地址固定为 {sitePath(editing)}，换域名或走反向代理后自动跟随，无需手改。
+          </span>
+        {:else}
+          <span class="ad-form__hint">
+            {#if probing}
+              正在读取该网址的名称、描述与图标…
+            {:else if probeNote}
+              {probeNote}
+            {:else}
+              填写网址后自动读取网站名称、描述与图标，取不到的项手动填写即可。
+            {/if}
           </span>
         {/if}
       </div>

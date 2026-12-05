@@ -19,6 +19,7 @@
   import { siteAddressText, sitePath } from '$lib/siteLink';
   import DonateButton from '$lib/components/DonateButton.svelte';
   import DonationDialog from '$lib/components/DonationDialog.svelte';
+  import BrandMark from '$lib/components/BrandMark.svelte';
 
   type FilterKey = 'all' | 'pinned' | `cat:${number}`;
   /** 站点排序方式：站点多了以后默认顺序不够用。 */
@@ -342,7 +343,7 @@
   <header class="pt-topbar">
     <div class="pt-topbar__inner">
       <a class="pt-brand" href="/" aria-label={`${settings?.site_name || 'OneSite'} 首页`}>
-        <span class="pt-brand__mark" aria-hidden="true">OS</span>
+        <span class="pt-brand__mark" aria-hidden="true"><BrandMark size={34} /></span>
         <span class="pt-brand__text">
           <span class="pt-brand__name">{settings?.site_name || 'OneSite'}</span>
           <span class="pt-brand__sub">站点工作台</span>
@@ -762,13 +763,12 @@
     place-items: center;
     width: 34px;
     height: 34px;
+    flex: none;
     border-radius: var(--radius-md);
-    background: var(--accent-gradient);
-    color: var(--accent-contrast);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-bold);
-    letter-spacing: var(--tracking-wide);
+    /* 图标本身已带渐变底色与圆角，外框只负责占位与对齐 */
+    background: transparent;
     box-shadow: var(--shadow-accent);
+    overflow: hidden;
   }
 
   .pt-brand__text {

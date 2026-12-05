@@ -23,11 +23,10 @@ export default defineConfig({
     cssCodeSplit: false,
     assetsInlineLimit: 2048,
     sourcemap: false,
-    reportCompressedSize: true,
-    // 打赏收款码的像素数据是一个独立 chunk（约 1.9MB 的 base64 文本），
-    // 由 `$lib/qrPixels` 动态 import，只在用户打开打赏弹层时才加载，不影响首屏。
-    // 该体积是有意为之（用代码替代图片资源），因此放宽体积告警阈值。
-    chunkSizeWarningLimit: 2048
+    reportCompressedSize: true
+    // 打赏收款码的背景层与二维码层载荷是一个独立 chunk（约 186KB），
+    // 由 `$lib/qrPixels` 动态 import，只在用户打开打赏弹层时才加载，不影响首屏；
+    // 体积已回到默认告警阈值以内，无需再单独放宽 chunkSizeWarningLimit。
   },
   server: {
     port: 5173,

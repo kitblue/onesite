@@ -384,6 +384,34 @@ pub async fn recognize_info(
     })))
 }
 
+/// 网址预检请求体：只带一个待探明的站点地址。
+#[derive(Debug, Deserialize)]
+pub struct UrlProbeRequest {
+    pub url: String,
+}
+
+/// `POST /api/sites/probe-url`
+///
+/// 新增站点时按填写的网址回填网站名称、描述与图标。抓取放在服务端做，
+/// 前端不必为此承担跨域与安全风险；抓不到就返回空字段，不阻断保存。
+pub async fn probe_url(
+    State(state): State<AppState>,
+    headers: HeaderMap,
+    payload: Result<Json<UrlProbeRequest>, JsonRejection>,
+) -> Result<Json<Value>, ApiError> {
+    require_csrf(&headers, &state)?;
+    let request = parse_json(payload, "网址预检")?;
+    let url = request.url.trim().to_owned();
+    if url.is_empty() {
+        return Err(ApiError::bad_request("url_required", "请先填写站点地址再识别。"));
+    }
+
+    match crate::linkinfo::probe(&url).await {
+        Ok(preview) => Ok(json_ok(preview.to_json())),
+        Err(message) => Err(ApiError::bad_request("probe_failed", message)),
+    }
+}
+
 /// `POST /api/sites/reorder`
 pub async fn reorder(
     State(state): State<AppState>,

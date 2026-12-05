@@ -11,6 +11,7 @@
   import { applyAccent, getThemeMode, onThemeChange, setThemeMode, type ColorMode } from '$lib/theme';
   import DonationDialog from '$lib/components/DonationDialog.svelte';
   import DonateButton from '$lib/components/DonateButton.svelte';
+  import BrandMark from '$lib/components/BrandMark.svelte';
   import {
     ADMIN_TABS,
     filteredAdminGroups,
@@ -203,7 +204,7 @@
   <div class="ad-login">
     <div class="ad-login__card">
       <div class="ad-login__brand">
-        <span class="ad-brand__mark">OS</span>
+        <span class="ad-brand__mark"><BrandMark size={40} /></span>
         <div>
           <div class="ad-brand__name">{siteName}</div>
           <div class="ad-brand__hint">管理控制台</div>
@@ -217,7 +218,7 @@
   <div class="ad-login">
     <form class="ad-login__card" onsubmit={handleLogin}>
       <div class="ad-login__brand">
-        <span class="ad-brand__mark">OS</span>
+        <span class="ad-brand__mark"><BrandMark size={40} /></span>
         <div>
           <div class="ad-brand__name">{siteName}</div>
           <div class="ad-brand__hint">管理控制台</div>
@@ -268,7 +269,7 @@
         inert={isMobile && !drawerOpen}
       >
         <div class="ad-brand">
-          <span class="ad-brand__mark">OS</span>
+          <span class="ad-brand__mark"><BrandMark size={34} /></span>
           <div class="ad-brand__text">
             <div class="ad-brand__name">{siteName}</div>
             <div class="ad-brand__hint">管理控制台</div>

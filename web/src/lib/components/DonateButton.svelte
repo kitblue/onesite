@@ -6,42 +6,55 @@
     onclick?: () => void;
     /** 自动化测试选择器，前台与后台各自保留原有 testid */
     testid?: string;
-    /** 文案，默认「打赏」 */
+    /** 无障碍文案，默认「打赏支持」。按钮不再渲染可见文字，仅保留图标。 */
     label?: string;
   }
 
-  let { onclick, testid = 'donate-btn', label = '打赏' }: Props = $props();
+  let { onclick, testid = 'donate-btn', label = '打赏支持' }: Props = $props();
+
+  let warmed = false;
+
+  /**
+   * 悬停 / 键盘聚焦即预热收款码像素解码。
+   * 等到真正点击时缓存已经就绪，弹层就能把窗口和收款码同一帧画出来；
+   * 预热带进的是按需 chunk，不增加首屏包体。
+   */
+  function prewarm(): void {
+    if (warmed) return;
+    warmed = true;
+    void import('$lib/qrPixels')
+      .then((mod) => mod.prewarmQr())
+      .catch(() => undefined);
+  }
 </script>
 
-<!-- 前台门户与后台顶栏共用同一个入口按钮，保证位置、尺寸、图标与配色完全一致 -->
+<!-- 前台门户与后台顶栏共用同一个入口按钮：只显示图标，文字仅留在无障碍名称里 -->
 <button
   type="button"
   class="donate-btn"
-  aria-label="打赏支持"
-  title="打赏支持"
+  aria-label={label}
+  title={label}
   data-testid={testid}
+  onpointerenter={prewarm}
+  onfocus={prewarm}
   {onclick}
 >
-  <Icon name="coffee" size={15} />
-  <span class="donate-btn__text">{label}</span>
+  <Icon name="coffee" size={16} />
 </button>
 
 <style>
   .donate-btn {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+    width: 32px;
     height: 32px;
-    padding: 0 12px;
+    padding: 0;
     border: 1px solid var(--border);
     border-radius: var(--radius-full, 999px);
     background: var(--surface);
     color: var(--text-secondary);
-    font-family: inherit;
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
     line-height: 1;
-    white-space: nowrap;
     cursor: pointer;
     transition:
       background 0.16s ease,
@@ -62,19 +75,5 @@
   .donate-btn:focus-visible {
     outline: 2px solid var(--accent);
     outline-offset: 2px;
-  }
-
-  .donate-btn__text {
-    display: inline-block;
-  }
-
-  @media (max-width: 480px) {
-    .donate-btn {
-      padding: 0 10px;
-    }
-
-    .donate-btn__text {
-      display: none;
-    }
   }
 </style>

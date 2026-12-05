@@ -58,6 +58,8 @@ pub fn router(state: AppState) -> Router {
         // 站点
         .route("/api/sites", get(sites::list).post(sites::create))
         .route("/api/sites/reorder", post(sites::reorder))
+        // 新增站点时按网址回填网站名称 / 描述 / 图标
+        .route("/api/sites/probe-url", post(sites::probe_url))
         .route(
             "/api/sites/import",
             // 体积校验在 handler 内按设置项动态判断，路由层不再固定上限：
