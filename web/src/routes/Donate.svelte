@@ -144,7 +144,7 @@
     width: max(
       240px,
       min(
-        1200px,
+        1040px,
         calc(100vw - 2 * var(--donate-pad-x)),
         calc((100dvh - 2 * var(--donate-pad-y) - var(--donate-chrome)) * 16 / 9)
       )
