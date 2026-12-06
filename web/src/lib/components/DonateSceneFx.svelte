@@ -17,7 +17,6 @@
    *    四边形外 alpha 恒为 0，屏面外、人物、杯子、二维码区域一个像素都不会被碰到。
    */
   import {
-    BRAND,
     ICON,
     PANEL_CARD,
     PANEL_CARD_D,
@@ -394,15 +393,6 @@
         textLength={TITLE.width}
         lengthAdjust="spacingAndGlyphs"
         >{TITLE.text}</text
-      >
-      <text
-        x={BRAND.x}
-        y={BRAND.baseline}
-        font-size={BRAND.size}
-        fill={BRAND.fill}
-        textLength={BRAND.width}
-        lengthAdjust="spacingAndGlyphs"
-        >{BRAND.text}</text
       >
     </g>
 
