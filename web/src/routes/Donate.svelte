@@ -245,10 +245,29 @@
   /* 放大层的框：给矢量叠加层提供定位上下文，圆角裁剪与卡片一致 */
   .dn-zoom__frame {
     position: relative;
-    width: min(1680px, 95vw, 92dvh * 16 / 9);
+    /* 尽量铺满可用视口：点开就是实打实的大图，而不是只比卡片大一圈 */
+    width: min(1920px, 96vw, 94dvh * 16 / 9);
     aspect-ratio: 16 / 9;
     border-radius: clamp(16px, 1.4vw, 24px);
     overflow: hidden;
+    animation: dn-zoom-in 0.18s ease-out;
+  }
+
+  @keyframes dn-zoom-in {
+    from {
+      opacity: 0;
+      transform: scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .dn-zoom__frame {
+      animation: none;
+    }
   }
 
   .dn-zoom__img {
@@ -286,7 +305,7 @@
     }
 
     .dn-zoom__frame {
-      width: min(96vw, 82dvh * 16 / 9);
+      width: min(96vw, 88dvh * 16 / 9);
     }
   }
 </style>
