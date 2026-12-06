@@ -139,7 +139,6 @@
         <Icon name="close" size={16} />
       </button>
       <h2 class="pt-donate-card__title" id="donate-title">打赏支持</h2>
-      <p class="pt-donate-card__desc">如果这个项目帮到了你，欢迎扫码请我喝杯咖啡。</p>
       <button
         type="button"
         class="pt-donate-card__qrwrap"
@@ -264,13 +263,6 @@
     font-size: var(--text-lg, 17px);
     font-weight: var(--weight-bold);
     color: var(--text);
-  }
-
-  .pt-donate-card__desc {
-    margin: 0;
-    font-size: var(--text-xs);
-    line-height: 1.6;
-    color: var(--text-secondary);
   }
 
   .pt-donate-card__qrwrap {
