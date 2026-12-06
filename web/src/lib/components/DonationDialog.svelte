@@ -133,12 +133,12 @@
       class:is-shown={revealed}
       role="dialog"
       aria-modal="true"
-      aria-labelledby="donate-title"
+      aria-label="打赏支持"
     >
       <button type="button" class="pt-donate-card__close" aria-label="关闭" onclick={onClose}>
         <Icon name="close" size={16} />
       </button>
-      <h2 class="pt-donate-card__title" id="donate-title">打赏支持</h2>
+      <p class="pt-donate-card__desc">如果这个项目帮到了你，欢迎扫码请我喝杯咖啡。</p>
       <button
         type="button"
         class="pt-donate-card__qrwrap"
@@ -152,7 +152,6 @@
           <span class="pt-donate-card__qrstate" role="status">收款码渲染失败，点此重试</span>
         {/if}
       </button>
-      <p class="pt-donate-card__hint">点击图片可放大 · 微信扫一扫，感谢你的支持</p>
     </div>
   </div>
   {#if zoom}
@@ -258,11 +257,11 @@
     color: var(--text);
   }
 
-  .pt-donate-card__title {
-    margin: 0;
-    font-size: var(--text-lg, 17px);
-    font-weight: var(--weight-bold);
-    color: var(--text);
+  .pt-donate-card__desc {
+    margin: 0 0 clamp(8px, 1.4vh, 12px);
+    font-size: var(--text-sm, 13px);
+    line-height: 1.55;
+    color: var(--text-secondary);
   }
 
   .pt-donate-card__qrwrap {
@@ -307,12 +306,6 @@
     color: var(--text-secondary);
     background: color-mix(in srgb, var(--surface) 92%, transparent);
     border-radius: inherit;
-  }
-
-  .pt-donate-card__hint {
-    margin: 0;
-    font-size: var(--text-2xs, 11px);
-    color: var(--text-muted);
   }
 
   /* 点开的大图：整幅原图等比放在视口内 */

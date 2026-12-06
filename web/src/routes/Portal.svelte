@@ -323,6 +323,60 @@
     }
   }
 
+  /** 减弱动效偏好：命中时列表不做滚动浮现，直接静态显示。 */
+  function prefersReducedMotion(): boolean {
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+  }
+
+  /**
+   * 列表视图的滚动浮现：条目进入视口时淡入上浮，划过一次后不再重播。
+   * 只在「列表」视图加类，网格与大图视图保持原样；减弱动效偏好下整体跳过。
+   */
+  $effect(() => {
+    const el = gridEl;
+    // 视图模式、分组结构或站点集合变化都要重新绑定
+    void viewMode;
+    void groupedSites;
+    void filteredSites.length;
+
+    if (!el) return;
+
+    const items = Array.from(el.querySelectorAll<HTMLElement>('li'));
+    const animate = viewMode === 'list' && !prefersReducedMotion();
+    if (!animate) {
+      for (const li of items) {
+        li.classList.remove('pt-reveal', 'is-in');
+        li.style.removeProperty('--reveal-delay');
+      }
+      return;
+    }
+
+    items.forEach((li, index) => {
+      li.classList.add('pt-reveal');
+      li.classList.remove('is-in');
+      // 首屏条目按顺序错峰，滚动出来的条目不再额外等待
+      li.style.setProperty('--reveal-delay', `${(index % 8) * 45}ms`);
+    });
+
+    let firstPass = true;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (!entry.isIntersecting) continue;
+          const li = entry.target as HTMLElement;
+          if (!firstPass) li.style.removeProperty('--reveal-delay');
+          li.classList.add('is-in');
+          observer.unobserve(li);
+        }
+        firstPass = false;
+      },
+      { rootMargin: '0px 0px -6% 0px', threshold: 0.08 }
+    );
+    for (const li of items) observer.observe(li);
+
+    return () => observer.disconnect();
+  });
+
   onMount(() => {
     themeMode = getThemeMode();
     colorMode = (document.documentElement.dataset.colorMode === 'dark' ? 'dark' : 'light') as ColorMode;
@@ -1524,6 +1578,38 @@
 
   .pt-grid--list > li + li {
     border-top: 1px solid var(--divider);
+  }
+
+  /* ---------- 列表视图：滚动浮现 ---------- */
+  /* .pt-reveal 由 IntersectionObserver 在运行时打上，未打类的条目保持原样 */
+  .pt-grid--list > :global(li.pt-reveal) {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  .pt-grid--list > :global(li.pt-reveal.is-in) {
+    animation: pt-reveal-in 0.42s cubic-bezier(0.22, 0.68, 0.24, 1) both;
+    animation-delay: var(--reveal-delay, 0ms);
+  }
+
+  @keyframes pt-reveal-in {
+    from {
+      opacity: 0;
+      transform: translateY(10px);
+    }
+
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pt-grid--list > :global(li.pt-reveal) {
+      opacity: 1;
+      transform: none;
+      animation: none;
+    }
   }
 
   .pt-grid--list .pt-card {

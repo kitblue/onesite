@@ -17,15 +17,15 @@
   color: var(--text);
 }
 
-/* 居中框架：侧栏与主区一起按 --container-max 限宽居中，
-   侧栏因此不再贴住窗口左边缘；rail 态通过 --ad-side-w 自动收窄。
-   --ad-frame-gutter 保证窗口宽度不足“内容 + 侧栏”时侧栏也不贴边，
-   max-width 同步加回两侧留白，避免限宽时把内容区挤窄。 */
+/* 居中框架：与门户同宽。整框（侧栏 + 主区）限宽到 --container-max，
+   切换前台/后台时页面左右留白完全一致；侧栏占用一部分宽度，
+   主区内容因此比门户内容列窄一个侧栏宽度，这是双栏结构带来的必然差异。
+   --ad-frame-gutter 保证窗口宽度不足时侧栏也不贴边。 */
 .ad-frame {
   --ad-frame-gutter: clamp(0px, 1.2vw, 20px);
 
   width: 100%;
-  max-width: calc(var(--container-max) + var(--ad-side-w) + var(--ad-frame-gutter) * 2);
+  max-width: var(--container-max);
   margin: 0 auto;
   padding-inline: var(--ad-frame-gutter);
   min-height: 100vh;
@@ -41,11 +41,11 @@
 
 .ad-content {
   width: 100%;
-  /* 与门户保持一致：同样使用 --container-max 限宽并居中，
+  /* 与门户保持一致：同样使用 --container-max 限宽并居中，水平内边距同为 space-6，
      超宽表格仍由 .ad-table-wrap 的横向滚动兜底。 */
   max-width: var(--container-max);
   margin: 0 auto;
-  padding: var(--space-6) var(--space-7) var(--space-8);
+  padding: var(--space-6) var(--space-6) var(--space-8);
   display: flex;
   flex-direction: column;
   gap: var(--space-5);
@@ -304,7 +304,7 @@
   gap: var(--space-3);
   height: var(--topbar-h);
   min-height: var(--topbar-h);
-  padding: 0 var(--space-7);
+  padding: 0 var(--space-6);
   background: var(--surface-glass);
   -webkit-backdrop-filter: blur(14px) saturate(1.2);
   backdrop-filter: blur(14px) saturate(1.2);
