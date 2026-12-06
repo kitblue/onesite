@@ -250,21 +250,6 @@
   color: var(--text-muted);
 }
 
-.ad-side__foot {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 2px;
-  margin: 0 2px;
-  padding: 10px 10px;
-  border: 1px solid var(--divider);
-  border-radius: var(--radius-md);
-  background: var(--surface-2);
-  font-size: var(--text-2xs);
-  color: var(--text-muted);
-  line-height: 1.6;
-}
-
 /* 桌面端图标条（rail）：移动端不启用 */
 @media (min-width: 961px) {
 .ad-shell.is-rail {
@@ -283,7 +268,6 @@
   .ad-shell.is-rail .ad-nav__label,
   .ad-shell.is-rail .ad-nav__text,
   .ad-shell.is-rail .ad-nav__search-wrap,
-  .ad-shell.is-rail .ad-side__foot,
   .ad-shell.is-rail .ad-nav__empty {
     display: none;
   }
