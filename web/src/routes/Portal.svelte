@@ -424,10 +424,6 @@
     <section class="pt-hero" aria-labelledby="pt-title">
       <span class="pt-hero__glow" aria-hidden="true"></span>
       <div class="pt-hero__inner">
-        <p class="pt-hero__eyebrow">
-          <span class="pt-hero__dot" aria-hidden="true"></span>
-          {settings?.site_name || 'OneSite'} · 站点导航
-        </p>
         <h1 class="pt-hero__title" id="pt-title">
           {greeting()}，<span class="pt-hero__accent">欢迎回来</span>
         </h1>
@@ -916,30 +912,8 @@
     text-align: center;
   }
 
-  .pt-hero__eyebrow {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    padding: 5px 12px;
-    border: 1px solid var(--accent-line);
-    border-radius: var(--radius-pill);
-    background: var(--accent-soft);
-    color: var(--accent-text);
-    font-size: var(--text-2xs);
-    font-weight: var(--weight-semibold);
-    letter-spacing: var(--tracking-wide);
-  }
-
-  .pt-hero__dot {
-    width: 6px;
-    height: 6px;
-    border-radius: var(--radius-circle);
-    background: var(--accent-500);
-    box-shadow: 0 0 0 3px var(--accent-wash);
-  }
-
   .pt-hero__title {
-    margin-top: var(--space-2);
+    margin-top: 0;
     font-size: clamp(1.75rem, 3.6vw, 2.75rem);
     font-weight: var(--weight-bold);
     letter-spacing: -0.03em;
@@ -1740,13 +1714,8 @@
       padding: 8px var(--space-3) 8px;
     }
 
-    .pt-hero__eyebrow {
-      padding: 2px 10px;
-      font-size: 10px;
-    }
-
     .pt-hero__title {
-      margin-top: 5px;
+      margin-top: 0;
       font-size: 1.35rem;
     }
 
