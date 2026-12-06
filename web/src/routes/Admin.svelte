@@ -314,10 +314,6 @@
             <p class="ad-nav__empty">没有匹配的导航项</p>
           {/if}
         </nav>
-
-        <div class="ad-side__foot">
-          <button class="ad-btn ad-btn--ghost ad-btn--sm" type="button" onclick={() => navigate('/')}>查看门户</button>
-        </div>
       </aside>
 
       <div class="ad-main">
@@ -360,6 +356,20 @@
                 <use href={colorMode === 'dark' ? '#i-sun' : '#i-moon'} />
               </svg>
             </button>
+            <a
+              class="ad-icon-btn"
+              href="/"
+              aria-label="查看门户"
+              title="查看门户"
+              onclick={(event) => {
+                event.preventDefault();
+                viewPortal();
+              }}
+            >
+              <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <use href="#i-home" />
+              </svg>
+            </a>
 
             <div class="ad-user-menu">
               <button
