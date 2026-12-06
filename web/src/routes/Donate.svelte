@@ -89,8 +89,6 @@
 
 <main class="dn-page">
   <section class="dn-card" class:is-shown={revealed}>
-    <p class="dn-desc">如果这个项目帮到了你，欢迎扫码请我喝杯咖啡。</p>
-
     <button
       type="button"
       class="dn-qrwrap"
@@ -169,13 +167,6 @@
   .dn-card.is-shown {
     opacity: 1;
     transform: none;
-  }
-
-  .dn-desc {
-    margin: 0;
-    font-size: var(--text-sm, 13px);
-    line-height: 1.6;
-    color: var(--text-secondary);
   }
 
   .dn-qrwrap {
