@@ -24,6 +24,10 @@
   type FilterKey = 'all' | 'pinned' | `cat:${number}`;
   /** 站点排序方式：站点多了以后默认顺序不够用。 */
   type SortKey = 'default' | 'hot' | 'new' | 'name';
+  /** 站点显示模式：网格 / 列表 / 大图卡片（只留图标和名称）。 */
+  type ViewMode = 'grid' | 'list' | 'large';
+
+  const VIEW_MODE_KEY = 'onesite.portal.view-mode';
 
   let payload = $state<BootstrapPayload | null>(null);
   let loading = $state(true);
@@ -34,7 +38,7 @@
   let searching = $state(false);
   let themeMode = $state<ThemeMode>('auto');
   let colorMode = $state<ColorMode>('light');
-  let viewMode = $state<'grid' | 'list'>('grid');
+  let viewMode = $state<ViewMode>('grid');
   let sortKey = $state<SortKey>('default');
   let searchEl = $state<HTMLInputElement | null>(null);
   let gridEl = $state<HTMLElement | null>(null);
@@ -47,6 +51,15 @@
   const categories = $derived((payload?.categories ?? []).filter((item) => item.site_count > 0));
   const allSites = $derived(payload?.sites ?? []);
   const pinnedCount = $derived(allSites.filter((site) => site.is_pinned).length);
+
+  /** 三种显示模式共用同一套卡片结构，靠容器类名切换排布。 */
+  const gridClass = $derived(
+    viewMode === 'list'
+      ? 'pt-grid pt-grid--list'
+      : viewMode === 'large'
+        ? 'pt-grid pt-grid--large'
+        : 'pt-grid'
+  );
 
   const filteredSites = $derived.by((): Site[] => {
     if (searchResults) return searchResults;
@@ -186,6 +199,26 @@
     setThemeMode(colorMode === 'dark' ? 'light' : 'dark');
   }
 
+  /** 切换显示模式并记住选择，重进页面沿用上次的视图。 */
+  function chooseViewMode(mode: ViewMode): void {
+    viewMode = mode;
+    try {
+      localStorage.setItem(VIEW_MODE_KEY, mode);
+    } catch {
+      // 隐私模式或禁用本地存储时忽略，切换本身照常生效
+    }
+  }
+
+  function readViewMode(): ViewMode {
+    try {
+      const saved = localStorage.getItem(VIEW_MODE_KEY);
+      if (saved === 'grid' || saved === 'list' || saved === 'large') return saved;
+    } catch {
+      // 读取失败时回落到默认网格
+    }
+    return 'grid';
+  }
+
   function openSite(site: Site): void {
     // 同步打开，避免 await 后触发浏览器弹窗拦截；站内站点按当前 origin 解析。
     const win = window.open(sitePath(site), '_blank', 'noopener,noreferrer');
@@ -293,6 +326,7 @@
   onMount(() => {
     themeMode = getThemeMode();
     colorMode = (document.documentElement.dataset.colorMode === 'dark' ? 'dark' : 'light') as ColorMode;
+    viewMode = readViewMode();
     const offTheme = onThemeChange((mode, color) => {
       themeMode = mode;
       colorMode = color;
@@ -558,7 +592,7 @@
             type="button"
             class="pt-view__btn"
             aria-pressed={viewMode === 'grid'}
-            onclick={() => (viewMode = 'grid')}
+            onclick={() => chooseViewMode('grid')}
           >
             <Icon name="grid" size={14} />
             <span>网格</span>
@@ -567,10 +601,20 @@
             type="button"
             class="pt-view__btn"
             aria-pressed={viewMode === 'list'}
-            onclick={() => (viewMode = 'list')}
+            onclick={() => chooseViewMode('list')}
           >
             <Icon name="menu" size={14} />
             <span>列表</span>
+          </button>
+          <button
+            type="button"
+            class="pt-view__btn"
+            aria-pressed={viewMode === 'large'}
+            onclick={() => chooseViewMode('large')}
+            title="大图卡片：只显示图标和名称"
+          >
+            <Icon name="image" size={14} />
+            <span>大图</span>
           </button>
         </div>
       </div>
@@ -656,7 +700,7 @@
                 <span class="pt-group__count">{group.sites.length}</span>
               </header>
               <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-              <ul class={viewMode === 'list' ? 'pt-grid pt-grid--list' : 'pt-grid'}>
+              <ul class={gridClass}>
                 {#each group.sites as site (site.id)}
                   {@render siteCard(site)}
                 {/each}
@@ -667,7 +711,7 @@
       {:else}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
         <ul
-          class={viewMode === 'list' ? 'pt-grid pt-grid--list' : 'pt-grid'}
+          class={gridClass}
           bind:this={gridEl}
           onkeydown={handleGridKey}
         >
@@ -1593,6 +1637,110 @@
     color: var(--accent-500);
   }
 
+  /* ---------- 大图卡片视图：只留大图标 + 名称 ---------- */
+  /* 可调色值/尺寸全部收拢到这里，后续调外观只改这些变量 */
+  .pt-grid--large {
+    --tile-bg: transparent;
+    --tile-bg-hover: color-mix(in srgb, var(--accent-500) 6%, transparent);
+    /* 默认态无可见边框：保留 1px 透明边框占位，避免 hover 时尺寸/行高跳动 */
+    --tile-border: transparent;
+    --tile-border-hover: color-mix(in srgb, var(--accent-500) 22%, transparent);
+    --tile-shadow-hover: none;
+    --tile-radius: var(--radius-md);
+    --tile-pad-y: 6px;
+    --tile-pad-x: 4px;
+    /* 图标盒跟随卡片内容区宽度（100%），用 aspect-ratio 保持正方形；图片占盒的 88% */
+    --tile-icon-img: 88%;
+    /* 间距：卡片之间、卡片内部各段、图标与名称之间（标题上方留白）；PC 端放松密度用 6px */
+    --tile-gap: 6px;
+    --tile-gap-inner: 5px;
+    --tile-gap-title: 3px;
+    /* 卡片宽度：PC 端放宽到 112px，列数由 auto-fill 自动决定，不再拉伸填满整行 */
+    --tile-w: 112px;
+
+    grid-template-columns: repeat(auto-fill, minmax(0, var(--tile-w)));
+    justify-content: start;
+    gap: var(--tile-gap);
+  }
+
+  .pt-grid--large .pt-card {
+    align-items: center;
+    justify-content: center;
+    gap: var(--tile-gap-inner);
+    padding: var(--tile-pad-y) var(--tile-pad-x);
+    text-align: center;
+    background: var(--tile-bg);
+    border: 1px solid var(--tile-border);
+    border-radius: var(--tile-radius);
+  }
+
+  /* 小方块不做位移动效、不加阴影，仅靠浅底色与描边变深体现 hover */
+  .pt-grid--large .pt-card:hover {
+    transform: none;
+    background: var(--tile-bg-hover);
+    border-color: var(--tile-border-hover);
+    box-shadow: var(--tile-shadow-hover);
+  }
+
+  .pt-grid--large .pt-card::before {
+    display: none;
+  }
+
+  .pt-grid--large .pt-card__top {
+    grid-template-columns: minmax(0, 1fr);
+    justify-items: center;
+    gap: var(--tile-gap-title);
+    width: 100%;
+  }
+
+  /* 图标容器占满卡片内容区宽度，aspect-ratio 保持正方形；图片用 contain 缩放，任何比例都不被裁切 */
+  .pt-grid--large .pt-card__icon {
+    width: 100%;
+    height: auto;
+    aspect-ratio: 1 / 1;
+    border-radius: var(--radius-md);
+  }
+
+  .pt-grid--large .pt-card__icon img {
+    width: var(--tile-icon-img);
+    height: var(--tile-icon-img);
+  }
+
+  .pt-grid--large .pt-card__letter {
+    font-size: 1.5rem;
+    line-height: 1;
+  }
+
+  .pt-grid--large .pt-card__identity {
+    align-items: center;
+    gap: 0;
+    width: 100%;
+  }
+
+  /* 名称居中、最多两行省略；预留两行高度，让同一行的图标在视觉上齐平 */
+  .pt-grid--large .pt-card__title {
+    width: 100%;
+    min-height: calc(2 * 1.35em);
+    /* 标题上下留白只由 --tile-gap-title 与卡片内边距决定，不再叠加默认行盒外边距 */
+    margin: 0;
+    padding-block: 0;
+    text-align: center;
+    font-size: var(--text-xs);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
+  }
+
+  /* 大图模式只看图标和名称：地址、描述、分类、点击量、置顶角标、跳转箭头一律隐藏 */
+  .pt-grid--large .pt-card__address,
+  .pt-grid--large .pt-card__pin,
+  .pt-grid--large .pt-card__desc,
+  .pt-grid--large .pt-card__meta,
+  .pt-grid--large :global(.pt-card__go) {
+    display: none;
+  }
+
   /* ---------- 页脚 ---------- */
   .pt-footer {
     flex: 0 0 auto;
@@ -1650,6 +1798,11 @@
 
     .pt-grid {
       grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+    }
+
+    /* 大图卡片：宽度固定，列数交给 auto-fill，不做等分拉伸 */
+    .pt-grid--large {
+      grid-template-columns: repeat(auto-fill, minmax(0, var(--tile-w)));
     }
   }
 
@@ -1828,6 +1981,29 @@
     .pt-skeleton {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: var(--space-2);
+    }
+
+    /* 大图卡片：更窄的固定卡宽 + 更小内边距，列数由 auto-fill 决定 */
+    .pt-grid--large {
+      --tile-pad-y: 4px;
+      --tile-pad-x: 2px;
+      /* 图标盒仍为 100% 内容区宽度 + 正方形比例，图片同样占盒 88% */
+      --tile-gap: 2px;
+      --tile-gap-inner: 3px;
+      --tile-gap-title: 1px;
+      --tile-w: 88px;
+
+      grid-template-columns: repeat(auto-fill, minmax(0, var(--tile-w)));
+      justify-content: start;
+      gap: var(--tile-gap);
+    }
+
+    .pt-grid--large .pt-card__letter {
+      font-size: var(--text-lg);
+    }
+
+    .pt-grid--large .pt-card__title {
+      font-size: var(--text-2xs);
     }
 
     .pt-card {
