@@ -83,6 +83,33 @@
   const FONT_STACK =
     "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Cascadia Mono', monospace";
 
+  /**
+   * 全局动画基准：卡片、弹层、放大层会同时挂多份本组件，
+   * 时间轴必须共用同一原点，否则点开放大时滚动代码与热气会从头重播，
+   * 看起来「和原图不是一回事」。挂在全局对象上，后续实例复用首个实例的原点。
+   */
+  const FX_T0: number = (() => {
+    const g = globalThis as unknown as { __donateFxT0?: number };
+    if (typeof g.__donateFxT0 !== 'number') {
+      g.__donateFxT0 = typeof performance !== 'undefined' ? performance.now() : 0;
+    }
+    return g.__donateFxT0;
+  })();
+
+  /** 三缕热气的循环时长，必须与 `.steam path:nth-child(n)` 的 animation-duration 一致。 */
+  const STEAM_DURS = [3.8, 4.4, 4] as const;
+
+  /**
+   * 把每缕热气的动画相位对齐到全局时间轴：负延时 = 当前应处的进度，
+   * 任意时刻挂载都直接跳到「此刻本该在的位置」，两个实例永远同帧。
+   */
+  const STEAM_DELAYS = STEAM_PATHS.map((path, i) => {
+    const dur = STEAM_DURS[i] ?? 3.8;
+    const nowSec = (performance.now() - FX_T0) / 1000;
+    const phase = (((nowSec + path.delay) % dur) + dur) % dur;
+    return `-${phase.toFixed(3)}s`;
+  });
+
   /** 标签文字用的中文字体栈：与构建期量测 ink 尺寸时一致。 */
   const CJK_STACK =
     "'Microsoft YaHei', 'PingFang SC', 'HarmonyOS Sans SC', system-ui, sans-serif";
@@ -192,6 +219,25 @@
   }
 
   let canvasEl = $state<HTMLCanvasElement | null>(null);
+  let rootEl = $state<HTMLDivElement | null>(null);
+
+  /**
+   * 热气相位对齐必须落在「元素已经进 DOM」之后再做：
+   * 组件实例化到真正插入渲染之间还隔着一次渲染，按实例化时刻算相位会整体滞后，
+   * 放大层就会比卡片上的热气慢半拍。这里在挂载当帧用负延时把进度顶到全局时间轴。
+   */
+  $effect(() => {
+    const root = rootEl;
+    if (!root) return;
+    const nowSec = (performance.now() - FX_T0) / 1000;
+    root.querySelectorAll<SVGPathElement>('.steam path').forEach((el, i) => {
+      const idx = i % STEAM_PATHS.length;
+      const dur = STEAM_DURS[idx] ?? 3.8;
+      const offset = STEAM_PATHS[idx]?.delay ?? 0;
+      const phase = (((nowSec + offset) % dur) + dur) % dur;
+      el.style.animationDelay = `-${phase.toFixed(3)}s`;
+    });
+  });
 
   $effect(() => {
     const canvas = canvasEl;
@@ -245,14 +291,14 @@
     let reduce = reduceQuery?.matches ?? false;
 
     let raf = 0;
-    let startedAt = 0;
 
     const draw = (now: number) => {
       raf = requestAnimationFrame(draw);
-      if (startedAt === 0) startedAt = now;
+      // 位移基于全局基准而不是本实例首帧：放大层是后挂载的新实例，
+      // 用首帧计时会让代码从第一行重新滚，和卡片上看到的不是同一帧。
       const shift = reduce
         ? 0
-        : Math.floor((((now - startedAt) / 1000) * BLOCK_H) / ROLL_SECONDS) % BLOCK_H;
+        : Math.floor((((now - FX_T0) / 1000) * BLOCK_H) / ROLL_SECONDS) % BLOCK_H;
       const shiftBytes = shift * strideBytes;
 
       for (let r = 0; r < SCREEN_LUT_ROWS; r += 1) {
@@ -298,7 +344,7 @@
   const STEAM_CORE_WIDTHS = [4.5, 5, 4.5] as const;
 </script>
 
-<div class="fx" aria-hidden="true">
+<div class="fx" aria-hidden="true" bind:this={rootEl}>
   <!-- 海报矢量层：纯色底 + 二维码白板镂空 + 矢量标语 + 气泡图标 + 热气，全代码绘制 -->
   <svg
     class="poster-layer"
@@ -387,7 +433,7 @@
         <path
           d={path.d}
           stroke-width={STEAM_WIDTHS[i] ?? 8}
-          style={`animation-delay:-${path.delay}s`}
+          style={`animation-delay:${STEAM_DELAYS[i] ?? `-${path.delay}s`}`}
         />
       {/each}
     </g>
@@ -396,7 +442,7 @@
         <path
           d={path.d}
           stroke-width={STEAM_CORE_WIDTHS[i] ?? 4}
-          style={`animation-delay:-${path.delay}s`}
+          style={`animation-delay:${STEAM_DELAYS[i] ?? `-${path.delay}s`}`}
         />
       {/each}
     </g>
@@ -464,11 +510,16 @@
     animation-duration: 4s;
   }
 
-  /* 热气抬高后必须始终留在杯口上方：位移幅度收紧，避免尾段钻回杯身被裁掉 */
+  /*
+   * 热气抬高后必须始终留在杯口上方：位移幅度收紧，避免尾段钻回杯身被裁掉。
+   * 位移一律用百分比（相对这一缕热气自身的包围盒）而不是 px：
+   * px 是绝对长度，小卡片上刚好、放大层里等于没动；
+   * 换成百分比后，上升幅度随容器等比缩放，放大后看到的还是同一个动作。
+   */
   @keyframes fx-steam {
     0% {
       opacity: 0;
-      transform: translateY(10px) scale(0.96, 0.62);
+      transform: translateY(16%) scale(0.96, 0.62);
     }
     18% {
       opacity: 0.92;
@@ -481,7 +532,7 @@
     }
     100% {
       opacity: 0;
-      transform: translateY(-24px) scale(1.04, 1.12);
+      transform: translateY(-52%) scale(1.04, 1.12);
     }
   }
 
