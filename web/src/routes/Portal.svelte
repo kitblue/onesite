@@ -1706,18 +1706,22 @@
   .pt-grid--large {
     --tile-bg: transparent;
     --tile-bg-hover: color-mix(in srgb, var(--accent-500) 6%, transparent);
+    /* 按压态：比 hover 再深一档，松手即回弹到 hover 或默认态 */
+    --tile-bg-active: color-mix(in srgb, var(--accent-500) 13%, transparent);
     /* 默认态无可见边框：保留 1px 透明边框占位，避免 hover 时尺寸/行高跳动 */
     --tile-border: transparent;
     --tile-border-hover: color-mix(in srgb, var(--accent-500) 22%, transparent);
+    /* 聚焦/按压描边更清晰，配合外圈光环 */
+    --tile-border-focus: color-mix(in srgb, var(--accent-500) 46%, transparent);
     --tile-shadow-hover: none;
     --tile-radius: var(--radius-md);
-    --tile-pad-y: 6px;
+    --tile-pad-y: 4px;
     --tile-pad-x: 4px;
     /* 图标盒跟随卡片内容区宽度（100%），用 aspect-ratio 保持正方形；图片占盒的 88% */
     --tile-icon-img: 88%;
-    /* 间距：卡片之间、卡片内部各段、图标与名称之间（标题上方留白）；PC 端放松密度用 6px */
-    --tile-gap: 6px;
-    --tile-gap-inner: 5px;
+    /* 间距：卡片之间、卡片内部各段、图标与名称之间（标题上方留白）；收紧后同屏多放一行 */
+    --tile-gap: 4px;
+    --tile-gap-inner: 4px;
     --tile-gap-title: 3px;
     /* 卡片宽度：PC 端放宽到 112px，列数由 auto-fill 自动决定，不再拉伸填满整行 */
     --tile-w: 112px;
@@ -1746,6 +1750,22 @@
     box-shadow: var(--tile-shadow-hover);
   }
 
+  /* 获取焦点：Tab / 程序化聚焦时与 hover 同底色，另加一圈柔和光环，一眼看出焦点落在哪一格 */
+  .pt-grid--large .pt-card:focus-visible {
+    outline: none;
+    background: var(--tile-bg-hover);
+    border-color: var(--tile-border-focus);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent-500) 34%, transparent);
+  }
+
+  /* 点击按压：整格轻微下沉收缩、底色加深，松手立刻回弹 */
+  .pt-grid--large .pt-card:active {
+    transform: scale(0.955);
+    background: var(--tile-bg-active);
+    border-color: var(--tile-border-focus);
+    box-shadow: none;
+  }
+
   .pt-grid--large .pt-card::before {
     display: none;
   }
@@ -1763,6 +1783,24 @@
     height: auto;
     aspect-ratio: 1 / 1;
     border-radius: var(--radius-md);
+    transition:
+      transform var(--duration-base) var(--ease-out),
+      border-color var(--duration-base) var(--ease-out),
+      box-shadow var(--duration-base) var(--ease-out);
+  }
+
+  /* 图标盒单独做轻微上浮放大，格子本身不移动，避免整片网格抖动 */
+  .pt-grid--large .pt-card:hover .pt-card__icon,
+  .pt-grid--large .pt-card:focus-visible .pt-card__icon {
+    transform: translateY(-1px) scale(1.04);
+    border-color: color-mix(in srgb, var(--accent-500) 30%, var(--border));
+    box-shadow: 0 3px 10px color-mix(in srgb, var(--accent-500) 15%, transparent);
+  }
+
+  /* 点击瞬间图标回缩，形成「按下去」的实感 */
+  .pt-grid--large .pt-card:active .pt-card__icon {
+    transform: scale(0.94);
+    box-shadow: none;
   }
 
   .pt-grid--large .pt-card__icon img {
@@ -1803,6 +1841,16 @@
   .pt-grid--large .pt-card__meta,
   .pt-grid--large :global(.pt-card__go) {
     display: none;
+  }
+
+  /* 关闭动效偏好下：只保留颜色变化，去掉缩放与上浮位移 */
+  @media (prefers-reduced-motion: reduce) {
+    .pt-grid--large .pt-card:active,
+    .pt-grid--large .pt-card:hover .pt-card__icon,
+    .pt-grid--large .pt-card:focus-visible .pt-card__icon,
+    .pt-grid--large .pt-card:active .pt-card__icon {
+      transform: none;
+    }
   }
 
   /* ---------- 页脚 ---------- */
@@ -2036,14 +2084,20 @@
       gap: var(--space-2);
     }
 
+    /* 列表模式用分隔线分行，不再叠加网格间隙，省下的竖向空间留给站点 */
+    .pt-grid--list {
+      gap: 0;
+    }
+
     /* 大图卡片：更窄的固定卡宽 + 更小内边距，列数由 auto-fill 决定 */
     .pt-grid--large {
-      --tile-pad-y: 4px;
+      /* 上下内边距 4px→2px、图标与名称间距 3px→2px：手机上一屏多挤出一行站点 */
+      --tile-pad-y: 2px;
       --tile-pad-x: 2px;
       /* 图标盒仍为 100% 内容区宽度 + 正方形比例，图片同样占盒 88% */
       --tile-gap: 2px;
-      --tile-gap-inner: 3px;
-      --tile-gap-title: 1px;
+      --tile-gap-inner: 1px;
+      --tile-gap-title: 0px;
       --tile-w: 88px;
 
       grid-template-columns: repeat(auto-fill, minmax(0, var(--tile-w)));
@@ -2055,8 +2109,18 @@
       font-size: var(--text-lg);
     }
 
+    /* 手机上站点名收成一行，图标格子对齐更整齐、每屏多放一整行 */
     .pt-grid--large .pt-card__title {
+      display: block;
+      /* 桌面端为对齐预留了 2.7em 两行高度，手机上收回单行高度 */
+      min-height: 0;
       font-size: var(--text-2xs);
+      line-height: 1.25;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      -webkit-line-clamp: 1;
+      line-clamp: 1;
     }
 
     .pt-card {
@@ -2111,10 +2175,38 @@
     }
 
     /* 列表模式：保留描述列，隐藏分类/次数等次要列 */
+    /* 行高由 48px 图标 + 8px 内边距压到 30px 图标 + 3px 内边距，一屏多显示数行 */
     .pt-grid--list .pt-card {
-      grid-template-columns: 34px minmax(0, 0.9fr) minmax(0, 1.1fr) 18px;
-      gap: 8px;
-      padding: 8px 10px;
+      grid-template-columns: 30px minmax(0, 0.9fr) minmax(0, 1.1fr) 16px;
+      gap: 7px;
+      min-height: 0;
+      padding: 3px 8px;
+    }
+
+    .pt-grid--list .pt-card__icon {
+      width: 30px;
+      height: 30px;
+      border-radius: var(--radius-sm);
+    }
+
+    .pt-grid--list .pt-card__icon img {
+      width: 24px;
+      height: 24px;
+    }
+
+    /* 标题与地址两行之间不再额外留白，靠字号层级区分即可 */
+    .pt-grid--list .pt-card__identity {
+      gap: 1px;
+    }
+
+    .pt-grid--list .pt-card__title {
+      font-size: var(--text-xs);
+      line-height: 1.3;
+    }
+
+    .pt-grid--list .pt-card__address {
+      font-size: 10px;
+      line-height: 1.25;
     }
 
     .pt-grid--list .pt-card__desc {
