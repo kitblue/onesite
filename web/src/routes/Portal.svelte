@@ -396,15 +396,16 @@
           <Icon name={colorMode === 'dark' ? 'sun' : 'moon'} size={17} />
         </button>
         <a
-          class="pt-admin"
+          class="pt-iconbtn"
           href="/admin"
+          aria-label="管理后台"
+          title="进入管理后台"
           onclick={(event) => {
             event.preventDefault();
             navigate('/admin');
           }}
         >
-          <Icon name="sliders" size={15} />
-          <span>管理后台</span>
+          <Icon name="sliders" size={17} />
         </a>
       </div>
     </div>
@@ -859,29 +860,6 @@
     color: var(--text);
     border-color: var(--border-strong);
     background: var(--surface-hover);
-  }
-
-  .pt-admin {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-2);
-    height: 36px;
-    padding: 0 var(--space-4);
-    border-radius: var(--radius-md);
-    background: var(--accent-600);
-    color: var(--accent-contrast);
-    font-size: var(--text-xs);
-    font-weight: var(--weight-medium);
-    box-shadow: var(--shadow-sm);
-    transition:
-      background-color var(--duration-fast) var(--ease-out),
-      box-shadow var(--duration-fast) var(--ease-out);
-  }
-
-  .pt-admin:hover {
-    background: var(--accent-700);
-    color: var(--accent-contrast);
-    box-shadow: var(--shadow-accent);
   }
 
   /* ---------- 主内容 ---------- */
@@ -1835,17 +1813,6 @@
     .pt-iconbtn {
       width: 30px;
       height: 30px;
-    }
-
-    .pt-admin span {
-      display: none;
-    }
-
-    .pt-admin {
-      width: 30px;
-      height: 30px;
-      padding: 0;
-      justify-content: center;
     }
 
     /* 主体与 Hero：上下留白收到最小，首屏高度全部让给站点卡片 */
