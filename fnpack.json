@@ -370,6 +370,25 @@
               "updated_at": "2026-12-06T08:11:44+08:00"
             }
           }
+        },
+        "0.1.31": {
+          "updated_at": "2026-12-06T20:17:04+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.31: 门户新增「大图」显示模式。① 门户视图切换在网格、列表之外新增第三种「大图」，只显示站点图标与名称，地址、描述、分类、点击量、置顶角标与跳转箭头全部隐藏；② 图标盒宽度跟随卡片内容区、按 1:1 保持正方形，图片占盒 88%、contain 不裁切，PC 端卡宽 112px、行列间距 6px、内边距 6px 4px，移动端卡宽 88px、间距 2px，图标随卡片自然放大；③ 网格按固定卡宽自动排布并左对齐，不再等分拉伸，超宽屏内容区放不下时自动收敛列数，各断点均无横向溢出；④ 视图偏好写入 localStorage（键 onesite.portal.view-mode），刷新后沿用，非法值回落网格模式。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.31/onesite-0.1.31-x86.fpk",
+              "sha256": "97133c519a22d544c7da4dd1168f81dd7b56843da951cd4b051b7b544738edc4",
+              "size": 7848824,
+              "updated_at": "2026-12-06T20:17:04+08:00"
+            },
+            "arm": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.31/onesite-0.1.31-arm.fpk",
+              "sha256": "b63387976c309d3143ac95798550ba59900dade83a1b321fabf65b992a5cb07b",
+              "size": 7716842,
+              "updated_at": "2026-12-06T20:17:04+08:00"
+            }
+          }
         }
       }
     }
