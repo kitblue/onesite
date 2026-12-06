@@ -343,10 +343,28 @@
   .pt-donate-zoom__frame {
     /* 放大层的框：宽度与等比由它决定，位图与矢量叠加层都铺满它，圆角裁剪与卡片一致 */
     position: relative;
-    width: min(1680px, 95vw, 92dvh * 16 / 9);
+    width: min(1920px, 96vw, 94dvh * 16 / 9);
     aspect-ratio: 16 / 9;
     overflow: hidden;
     border-radius: clamp(16px, 1.4vw, 24px);
+    animation: pt-donate-zoom-in 0.18s ease-out;
+  }
+
+  @keyframes pt-donate-zoom-in {
+    from {
+      opacity: 0;
+      transform: scale(0.94);
+    }
+    to {
+      opacity: 1;
+      transform: none;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .pt-donate-zoom__frame {
+      animation: none;
+    }
   }
 
   .pt-donate-zoom__img {
@@ -380,7 +398,7 @@
     }
 
     .pt-donate-zoom__frame {
-      width: min(96vw, 82dvh * 16 / 9);
+      width: min(96vw, 88dvh * 16 / 9);
     }
   }
 </style>
