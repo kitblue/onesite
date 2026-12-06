@@ -351,6 +351,25 @@
               "size": 6178298
             }
           }
+        },
+        "0.1.30": {
+          "updated_at": "2026-12-06T08:11:44+08:00",
+          "os_min_version": "1.1.8",
+          "changelog": "0.1.30: 门户首页去装饰标签、打赏放大层更大更稳。① 门户首页 hero 区域删除「OneSite · 站点导航」胶囊小标签及其圆点、两处样式与窄屏覆盖，标题上间距同步归零，首屏不再有多余留白；② 打赏放大层接近满屏：宽度上限 1680px→1920px、高度按 92dvh→94dvh 折算，手机端 82dvh→88dvh，点开即实打实的大图；③ 放大层新增 0.18s 缩放淡入，并遵循 prefers-reduced-motion 直接关闭；④ 屏内滚动代码与咖啡热气改用全局动画时间原点，卡片与放大层两份实例共用同一时间轴，放大瞬间不再从头重播、两层特效始终同帧。",
+          "packages": {
+            "x86": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.30/onesite-0.1.30-x86.fpk",
+              "sha256": "df1026e6d5ca5574a920ee0409e9b598ade40335843e1e846c31fe2d7832a0ef",
+              "size": 7846649,
+              "updated_at": "2026-12-06T08:11:44+08:00"
+            },
+            "arm": {
+              "download_url": "http://192.168.31.112:3001/ike/onesite/releases/download/v0.1.30/onesite-0.1.30-arm.fpk",
+              "sha256": "8b3bb9825b025890ab8bb9fe3ce5b86dad76679698b062a795389996e23cde7a",
+              "size": 7716232,
+              "updated_at": "2026-12-06T08:11:44+08:00"
+            }
+          }
         }
       }
     }
