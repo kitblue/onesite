@@ -351,8 +351,5 @@ AIGC:
 - 2.x（Java 版）源码与产物已于 0.1.20 清理，仓库只保留单一 3.x 代码树；打包静态资源只读复用仓库内 `fnos/`。
 - 仓库不提交前端产物与本地构建日志，克隆后需先执行 `npm ci && npm run build`。
 
-[0.1.20]: http://192.168.31.112:3001/ike/onesite/releases/tag/v0.1.20
-[0.1.0]: http://192.168.31.112:3001/ike/onesite/releases/tag/v0.1.0
 *（内容由AI生成，仅供参考）*
 
-[0.1.1]: http://192.168.31.112:3001/ike/onesite/releases/tag/v0.1.1

@@ -111,12 +111,12 @@
 2. 名称随意（例如 `onesite`），地址填：
 
    ```
-   http://<你的服务器>:3001/ike/onesite/raw/branch/main/fnpack.json
+   https://raw.githubusercontent.com/kitblue/onesite/main/fnpack.json
    ```
 
 3. 保存后回应用中心搜索「OneSite」安装；之后新版本直接在源里升级。
 
-源内同时登记 `x86` 与 `arm` 两个平台，飞牛按设备架构自动挑选对应安装包；安装包直链指向仓库的 Release 资产。
+源内同时登记 `x86` 与 `arm` 两个平台，飞牛按设备架构自动挑选对应安装包；安装包直链指向 GitHub 的 Release 资产（[github.com/kitblue/onesite/releases](https://github.com/kitblue/onesite/releases)）。
 
 ## 首次启动
 
