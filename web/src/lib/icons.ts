@@ -3,6 +3,8 @@
  * 只用 path/circle/rect 原语，禁用 Unicode 字符当图标。
  */
 
+import { appUrl } from './appPath';
+
 export const iconPaths = {
   search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
@@ -84,5 +86,5 @@ export function builtinIconName(key: string | null | undefined): IconName | null
 /** 分类图标键指向候选图标库（`custom-<id>`）时，返回可直接放进 `<img>` 的地址。 */
 export function customIconUrl(key: string | null | undefined): string | null {
   const matched = /^custom-(\d+)$/.exec((key ?? '').trim());
-  return matched ? `/icon-library/${matched[1]}` : null;
+  return matched ? appUrl(`/icon-library/${matched[1]}`) : null;
 }

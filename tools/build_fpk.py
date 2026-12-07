@@ -19,7 +19,9 @@
       与 fnvault 一致：桌面图标由应用目录下的 ui/images 渲染，只放 fpk 顶层不会安装；
     * manifest 整份由本脚本重写（不继承模板旧文案）：version / checksum / desc /
       changelog / os_min_version / disable_authorization_path 全部显式声明，
-      service_port=8790、desktop_uidir=ui + desktop_applaunchname=onesite.Application。
+      统一网关入口：ui/config 声明 gatewayPrefix=/app/onesite + gatewaySocket，
+      manifest 不声明 service_port，访问地址不带额外端口；
+      desktop_uidir=ui + desktop_applaunchname=onesite.Application。
 """
 import argparse
 import hashlib
@@ -50,13 +52,20 @@ MTIME = 1700000000
 MAX_FPK_BYTES = 8 * 1024 * 1024
 DEFAULT_VERSION = "3.0.0"
 DESKTOP_APP = "onesite.Application"
+# 统一网关入口：桌面图标与所有页面地址都挂在 /app/onesite 下，不额外占用端口。
+GATEWAY_PREFIX = "/app/onesite"
+# gatewaySocket 只写 socket 文件名，实际路径由 cmd/config 里的 ${APPDEST}/xxx.sock 决定。
+GATEWAY_SOCKET_NAME = "onesite.sock"
+# 统一网关能力依赖较新的系统版本；低于该版本的应用中心不会转发 /app/* 请求。
+OS_MIN_VERSION = "1.1.3100"
 
 # 应用中心列表与桌面图标共用的对外介绍：只讲功能，不描述实现方式。
 MANIFEST_DESC = (
     "上传压缩包即可自动建站上线，自动改写包内资源引用，静态站、SPA、Vue/React 产物与 H5 游戏"
     "都能直接运行，上传上限可在设置中调整；站点建好自动进入导航门户，支持搜索、分类、图标与"
     "点击统计；后台可看站点技术信息、管理分类与用户、调整常规设置、查看存储路径；支持飞牛"
-    "桌面图标一键进入。默认账号 admin，默认口令 onesite666，首次登录需修改口令。"
+    "桌面图标一键进入，访问走飞牛统一网关 /app/onesite，不额外占用端口。默认账号 admin，"
+    "默认口令 onesite666，首次登录需修改口令。"
 )
 
 # 安装/升级界面不再展示「更新详情」：manifest 不写 changelog 行。
@@ -73,7 +82,7 @@ UI_INDEX_HTML = """<!DOCTYPE html>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>__TITLE__</title>
-<meta http-equiv="refresh" content="0; url=/">
+<meta http-equiv="refresh" content="0; url=__PREFIX__/">
 <style>
 html,body{height:100%;margin:0;background:#0f172a;color:#e2e8f0;
 font:15px/1.7 -apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif}
@@ -89,7 +98,7 @@ a:hover{background:#38bdf8;color:#0f172a}
 <div class="box">
 <div class="b">__TITLE__</div>
 <div>__DESC__</div>
-<a href="/">进入 OneSite</a>
+<a href="__PREFIX__/">进入 OneSite</a>
 </div>
 </body>
 </html>
@@ -122,8 +131,13 @@ APP_PID_FILE="${APP_HOME}/onesite.pid"
 LOG_DIR="${APP_HOME}/logs"
 LOG_FILE="${LOG_DIR}/onesite.log"
 ENV_FILE="${APP_HOME}/onesite.env"
+# 统一网关：飞牛桌面入口以 /app/onesite 暴露应用，请求经 unix socket 转给本进程，
+# 因此正常部署不额外占用端口（manifest 也不再声明 service_port）。
+GATEWAY_PREFIX="/app/onesite"
+GATEWAY_SOCKET="${APPDEST}/onesite.sock"
+# 仅本机调试需要同时开 HTTP 端口时使用；网关模式下默认不监听 TCP。
 APP_PORT="${TRIM_SERVICE_PORT:-8790}"
-APP_BIND="${ONESITE_BIND:-0.0.0.0}"
+APP_BIND="${ONESITE_BIND:-127.0.0.1}"
 # 共享目录由 config/resource 的 data-share 声明，框架通过 TRIM_DATA_SHARE_PATHS 下发；
 # 应用设置页「授权目录」的结果经 TRIM_DATA_ACCESSIBLE_PATHS 下发（同 fnvault 口径）
 DATA_SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}"
@@ -162,6 +176,11 @@ start_app() {
     export ONESITE_HOME="${APP_HOME}"
     export ONESITE_PORT="${APP_PORT}"
     export ONESITE_BIND="${APP_BIND}"
+    # 网关入口：把 socket 路径与前缀交给服务端，服务端据此监听 unix socket 并加 URL 前缀。
+    # 上一次异常退出可能残留 socket 文件，先清掉，否则 bind 会失败。
+    rm -f "${GATEWAY_SOCKET}"
+    export FNNAS_GATEWAY_SOCKET="${GATEWAY_SOCKET}"
+    export FNNAS_GATEWAY_PREFIX="${GATEWAY_PREFIX}"
     # 日志级别不再由应用中心配置；仅在排查时通过启动环境给 ONESITE_LOG_LEVEL 覆盖
     if [ -n "${ONESITE_LOG_LEVEL}" ]; then
         export RUST_LOG="onesite_server=${ONESITE_LOG_LEVEL},onesite_core=${ONESITE_LOG_LEVEL}"
@@ -183,7 +202,7 @@ start_app() {
         i=$((i + 1))
     done
     if process_status; then
-        print_log "onesite started port=${APP_PORT} pid=${pid} home=${APP_HOME}"
+        print_log "onesite started gateway=${GATEWAY_PREFIX} socket=${GATEWAY_SOCKET} pid=${pid} home=${APP_HOME}"
         return 0
     fi
     print_log "onesite failed to start, see ${LOG_FILE}"
@@ -209,6 +228,7 @@ stop_app() {
         kill -9 "${pid}" 2>/dev/null || true
     fi
     rm -f "${APP_PID_FILE}"
+    rm -f "${GATEWAY_SOCKET}"
     print_log "onesite stopped (pid=${pid})"
     return 0
 }
@@ -252,8 +272,8 @@ report_dirs() {
     fi
     print_log "app data dir: ${APP_HOME}"
     print_log "binary:       ${APP_BIN}"
-    print_log "portal:       http://<nas-ip>:${APP_PORT}/"
-    print_log "admin:        http://<nas-ip>:${APP_PORT}/admin"
+    print_log "portal:       <nas-ip>/app/onesite  (飞牛统一网关，无需端口)"
+    print_log "admin:        <nas-ip>/app/onesite/admin"
     print_log "站点目录、上传上限、登录有效期、反代/HTTPS、日志文件上限统一在后台「设置」里改，不写入应用中心属性设置"
     print_log "默认账号 admin / 默认口令 onesite666，首次登录后必须先修改口令"
 }
@@ -405,7 +425,8 @@ WIZARD_INSTALL = [
                 "helpText": (
                     "OneSite 用一个应用完成三件事：把静态站点压缩包一键建成可访问的网站、"
                     "为团队提供统一导航门户、为管理员提供后台管理。安装后可从飞牛桌面图标直接进入门户。"
-                    "服务端口 8790，门户 http://<nas-ip>:8790/ ，管理后台 http://<nas-ip>:8790/admin 。"
+                    "访问走飞牛统一网关：门户 https://<飞牛地址>/app/onesite ，管理后台 "
+                    "https://<飞牛地址>/app/onesite/admin ，不额外占用端口。"
                     "默认账号 admin，默认口令 onesite666，首次登录后必须先修改口令才能进入后台。"
                     "建站：把静态站点 zip 上传到后台，或放进压缩包目录，系统会自动扫描、解压并修正"
                     "资源引用路径后上线，带动画、多级目录、哈希路由的站点可直接使用。"
@@ -580,7 +601,11 @@ def build_ui():
     copy_file(os.path.join(src_dir, "icon_256.png"), os.path.join(img, "onesite.png"), 0o644)
     copy_file(os.path.join(src_dir, "icon_256.png"), os.path.join(img, "icon_onesite.png"), 0o644)
 
-    html = UI_INDEX_HTML.replace("__TITLE__", UI_TITLE).replace("__DESC__", UI_DESC)
+    html = (
+        UI_INDEX_HTML.replace("__TITLE__", UI_TITLE)
+        .replace("__DESC__", UI_DESC)
+        .replace("__PREFIX__", GATEWAY_PREFIX)
+    )
     with open(os.path.join(ui, "index.html"), "w", encoding="utf-8", newline="\n") as fh:
         fh.write(html)
 
@@ -589,11 +614,14 @@ def build_ui():
     app = data.setdefault(".url", {}).setdefault(DESKTOP_APP, {})
     app["title"] = UI_TITLE
     app["icon"] = "images/icon_{0}.png"
+    # 统一网关入口：桌面图标指向 /app/onesite，由飞牛把请求经 unix socket 转给应用，
+    # 不写 port 字段，因此地址上没有额外端口；protocol 在网关模式下被忽略。
     app["type"] = "url"
-    app["protocol"] = "http"
-    app["port"] = "8790"
-    app["url"] = "/"
-    # 对齐 fnvault 的 .url 键集（title/icon/type/protocol/port/url/allUsers），不写额外字段
+    app["protocol"] = ""
+    app.pop("port", None)
+    app["url"] = GATEWAY_PREFIX
+    app["gatewayPrefix"] = GATEWAY_PREFIX
+    app["gatewaySocket"] = GATEWAY_SOCKET_NAME
     app.pop("desc", None)
     with open(os.path.join(ui, "config"), "w", encoding="utf-8", newline="\n") as fh:
         json.dump(data, fh, ensure_ascii=False, indent=4)
@@ -663,15 +691,15 @@ def manifest_fields(version, checksum, platform=DEFAULT_ARCH):
         ("desc", MANIFEST_DESC),
         ("source", "thirdparty"),
         ("platform", platform),
-        ("os_min_version", "1.1.8"),
+        ("os_min_version", OS_MIN_VERSION),
         ("maintainer", "ike"),
         ("maintainer_url", "https://github.com/kitblue"),
         ("distributor", "ike"),
         ("distributor_url", "https://github.com/kitblue"),
         ("install_type", "root"),
         ("ctl_stop", "true"),
-        ("checkport", "true"),
-        ("service_port", "8790"),
+        # 统一网关模式下应用不监听固定端口，因此不声明 service_port、也不做端口检查。
+        ("checkport", "false"),
         ("disable_authorization_path", "false"),
         ("desktop_uidir", "ui"),
         ("desktop_applaunchname", DESKTOP_APP),
@@ -705,7 +733,7 @@ def parse_manifest(text):
 def validate_manifest(kv, ui_config):
     errs = []
     for key in ("appname", "version", "display_name", "desc", "source", "platform",
-                "service_port", "desktop_uidir", "desktop_applaunchname", "checksum"):
+                "desktop_uidir", "desktop_applaunchname", "checksum"):
         if not kv.get(key):
             errs.append("manifest 缺少必填字段：%s" % key)
     if kv.get("source") != "thirdparty":
@@ -714,8 +742,9 @@ def validate_manifest(kv, ui_config):
         errs.append("manifest platform 只能取 x86 / arm / all，当前为 %r" % kv.get("platform"))
     if kv.get("install_type", "") not in ("", "root"):
         errs.append("manifest install_type 只能为空或 root，当前为 %r" % kv.get("install_type"))
-    if not kv.get("service_port", "").isdigit():
-        errs.append("manifest service_port 必须是数字，当前为 %r" % kv.get("service_port"))
+    # 统一网关模式：不应再声明 service_port（声明了就会额外占用端口）。
+    if kv.get("service_port"):
+        errs.append("统一网关模式下不应声明 service_port，当前为 %r" % kv.get("service_port"))
     if any(ch in "\n\r" for ch in kv.get("desc", "")):
         errs.append("manifest desc 不能换行")
     launch = kv.get("desktop_applaunchname", "")

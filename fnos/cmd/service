@@ -24,6 +24,11 @@ start_app() {
     export ONESITE_HOME="${APP_HOME}"
     export ONESITE_PORT="${APP_PORT}"
     export ONESITE_BIND="${APP_BIND}"
+    # 网关入口：把 socket 路径与前缀交给服务端，服务端据此监听 unix socket 并加 URL 前缀。
+    # 上一次异常退出可能残留 socket 文件，先清掉，否则 bind 会失败。
+    rm -f "${GATEWAY_SOCKET}"
+    export FNNAS_GATEWAY_SOCKET="${GATEWAY_SOCKET}"
+    export FNNAS_GATEWAY_PREFIX="${GATEWAY_PREFIX}"
     # 日志级别不再由应用中心配置；仅在排查时通过启动环境给 ONESITE_LOG_LEVEL 覆盖
     if [ -n "${ONESITE_LOG_LEVEL}" ]; then
         export RUST_LOG="onesite_server=${ONESITE_LOG_LEVEL},onesite_core=${ONESITE_LOG_LEVEL}"
@@ -45,7 +50,7 @@ start_app() {
         i=$((i + 1))
     done
     if process_status; then
-        print_log "onesite started port=${APP_PORT} pid=${pid} home=${APP_HOME}"
+        print_log "onesite started gateway=${GATEWAY_PREFIX} socket=${GATEWAY_SOCKET} pid=${pid} home=${APP_HOME}"
         return 0
     fi
     print_log "onesite failed to start, see ${LOG_FILE}"
@@ -71,6 +76,7 @@ stop_app() {
         kill -9 "${pid}" 2>/dev/null || true
     fi
     rm -f "${APP_PID_FILE}"
+    rm -f "${GATEWAY_SOCKET}"
     print_log "onesite stopped (pid=${pid})"
     return 0
 }

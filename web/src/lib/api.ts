@@ -22,6 +22,8 @@ import type {
   User
 } from './types';
 
+import { appUrl } from './appPath';
+
 export class ApiError extends Error {
   readonly code: string;
   readonly status: number;
@@ -61,7 +63,7 @@ function csrfHeaders(): Record<string, string> {
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(appUrl(path), {
       credentials: 'same-origin',
       ...init,
       headers: {
@@ -455,7 +457,7 @@ async function uploadSiteZipInChunks(
     return await waitImportJob(started.job_id, options);
   } catch (err) {
     // 失败后立刻回收临时分片，避免在大包场景下把数据盘塞满。
-    void fetch(`/api/sites/import/${ticket.upload_id}`, {
+    void fetch(appUrl(`/api/sites/import/${ticket.upload_id}`), {
       method: 'DELETE',
       credentials: 'same-origin',
       headers: csrfHeaders()
@@ -475,7 +477,7 @@ async function uploadMultipart<T>(
   body.append('file', file, fileName);
   let response: Response;
   try {
-    response = await fetch(path, {
+    response = await fetch(appUrl(path), {
       method: 'POST',
       credentials: 'same-origin',
       headers: { Accept: 'application/json', ...csrfHeaders() },
@@ -527,7 +529,7 @@ interface HealthPayload {
 export const api = {
   /** 读取后端版本号，供后台界面展示，避免前端硬编码版本。 */
   async healthz(): Promise<HealthPayload> {
-    const response = await fetch('/api/healthz', {
+    const response = await fetch(appUrl('/api/healthz'), {
       credentials: 'same-origin',
       headers: { Accept: 'application/json' }
     });
@@ -882,7 +884,7 @@ export const api = {
 
   /** 上传本地备份文件（原始字节流，服务端按 Bytes 接收）。 */
   async importBackup(file: File, name?: string): Promise<{ backup: BackupItem }> {
-    const response = await fetch(`/api/backups/import${toQuery({ name })}`, {
+    const response = await fetch(appUrl(`/api/backups/import${toQuery({ name })}`), {
       method: 'POST',
       credentials: 'same-origin',
       headers: {

@@ -7,6 +7,7 @@ pub mod api;
 pub mod archive;
 pub mod assets;
 pub mod auth;
+pub mod base_path;
 pub mod categorize;
 pub mod cli;
 pub mod error;
@@ -202,6 +203,27 @@ pub async fn reset_password(config: &Config) -> Result<store::admin::ResetOutcom
 }
 
 /// 构建完整路由（含静态资源与鉴权中间件）。
+///
+/// 挂在子路径下（飞牛统一网关 `/app/onesite`）时，同一套路由同时暴露在根与前缀下：
+/// 前缀给网关用，根路径保留给端口直连与本机调试。
 pub fn build_router(state: AppState) -> axum::Router {
-    api::router(state)
+    let inner = api::router(state);
+    let base = base_path::get();
+    if base.is_empty() {
+        return inner;
+    }
+    axum::Router::new()
+        .route(base, axum::routing::get(redirect_to_prefix_root))
+        .nest(base, inner)
+}
+
+/// 前缀根（`/app/onesite`）跳到带结尾斜杠的版本，让浏览器按目录解析相对资源。
+async fn redirect_to_prefix_root() -> axum::response::Response {
+    use axum::http::{header, StatusCode};
+    use axum::response::IntoResponse;
+    (
+        StatusCode::TEMPORARY_REDIRECT,
+        [(header::LOCATION, base_path::root())],
+    )
+        .into_response()
 }

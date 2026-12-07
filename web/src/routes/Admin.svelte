@@ -6,6 +6,7 @@
    */
   import { onMount } from 'svelte';
   import { api, ApiError } from '$lib/api';
+import { appUrl } from '$lib/appPath';
   import type { User } from '$lib/types';
   import { navigate } from '$lib/router';
   import { applyAccent, getThemeMode, onThemeChange, setThemeMode, type ColorMode } from '$lib/theme';
@@ -358,7 +359,7 @@
             </button>
             <a
               class="ad-icon-btn"
-              href="/"
+              href={appUrl('/')}
               aria-label="查看门户"
               title="查看门户"
               onclick={(event) => {

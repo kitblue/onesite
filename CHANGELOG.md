@@ -13,6 +13,9 @@ AIGC:
 
 格式参考 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/)，版本号遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
+## [0.1.35] - 2026-12-07
+0.1.35: 接入飞牛统一网关，访问地址改为 /app/onesite，不再额外占用端口；源索引与安装包直链回到 GitHub。① 入口配置改为 gatewayPrefix /app/onesite 与 gatewaySocket onesite.sock，manifest 去掉 service_port、checkport 置 false，安装要求 os_min_version 1.1.3100；② 服务端新增 base_path 模块，从 FNNAS_GATEWAY_PREFIX 派生部署前缀，路由按前缀 nest，入口 HTML 的 base href 与运行时脚本、站点托管地址、图标地址均随前缀改写；③ 服务端支持 unix socket 直服，网关模式下默认不再 bind TCP 端口，本机调试需显式设置 ONESITE_ALLOW_TCP=1；④ 前端按 document.baseURI 派生 appBase，路由、API、站点链接与后台跳转全部走前缀，Vite 构建改相对基址；⑤ fnpack.json 的 homepage、图标、维护者与分发地址改为 GitHub 仓库，下载直链指向 GitHub Release，README 应用源与访问说明同步更新。
+
 ## [0.1.34] - 2026-12-07
 0.1.34: 大图模式补齐焦点与按下反馈、手机端列表与大图更紧凑、README 截图与游戏小节更新。① 门户大图模式的图标格子新增键盘焦点描边与柔和光环，按下时整格轻微收缩并带强调色底纹，图标随手势放大或回弹，格子本身不位移避免整片网格抖动，遵循 prefers-reduced-motion 时只保留颜色变化；② 手机端压缩每项上下间隔：列表行高由 46px 收至 36px，首屏可见条目由 6 条增至 9 条，图标 48→30、标题与地址降一号字并收一行；大图模式卡片高度由 119px 收至 102px，首屏可见卡片由 6 个增至 10 个，站点名收成单行省略；桌面大图间距同步收紧，卡片 151→147、间距 6→4；③ 安装与升级界面依旧不展示「更新详情」，manifest 不写 changelog 行，保持 0.1.33 起的干净安装向导；④ README 全部界面截图换成 2 倍像素密度版本，并新增 H5 小游戏画面小节。
 

@@ -332,6 +332,9 @@ impl RewriteKind {
 /// 带载体类型的改写入口：托管响应按真实文件类型选择策略。
 pub fn rewrite_paths_typed(body: &str, prefix: &str, kind: RewriteKind) -> String {
     let prefix = prefix.trim_end_matches('/');
+    // 存储层（上传解包）写的是部署无关的 `/s/{slug}`；挂到子路径后 prefix 会多出部署前缀，
+    // 这时文件里已带 `/s/{slug}` 的引用还要再补上部署前缀，不能按“已改写”跳过。
+    let stored = without_base_prefix(prefix);
     let bytes = body.as_bytes();
     let mut out = String::with_capacity(body.len() + 32);
     let mut i = 0usize;
@@ -351,7 +354,7 @@ pub fn rewrite_paths_typed(body: &str, prefix: &str, kind: RewriteKind) -> Strin
                 break;
             }
             out.push(quote as char);
-            out.push_str(&rewrite_value(&body[i + 1..end], prefix, kind));
+            out.push_str(&rewrite_value(&body[i + 1..end], prefix, &stored, kind));
             out.push(quote as char);
             i = end + 1;
             continue;
@@ -381,7 +384,7 @@ pub fn rewrite_paths_typed(body: &str, prefix: &str, kind: RewriteKind) -> Strin
                 {
                     value_end += 1;
                 }
-                out.push_str(&rewrite_value(&body[value_start..value_end], prefix, kind));
+                out.push_str(&rewrite_value(&body[value_start..value_end], prefix, &stored, kind));
                 i = value_end;
             } else {
                 i = value_start;
@@ -411,7 +414,19 @@ fn utf8_width(byte: u8) -> usize {
     }
 }
 
-fn rewrite_value(value: &str, prefix: &str, kind: RewriteKind) -> String {
+/// 去掉部署前缀，还原出存储层使用的站点前缀：`/app/onesite/s/a` → `/s/a`。
+fn without_base_prefix(prefix: &str) -> String {
+    let base = crate::base_path::get();
+    if base.is_empty() {
+        return prefix.to_owned();
+    }
+    match prefix.strip_prefix(base) {
+        Some(rest) if rest.is_empty() || rest.starts_with('/') => rest.to_owned(),
+        _ => prefix.to_owned(),
+    }
+}
+
+fn rewrite_value(value: &str, prefix: &str, stored: &str, kind: RewriteKind) -> String {
     if !value.starts_with('/') {
         return value.to_owned();
     }
@@ -423,6 +438,15 @@ fn rewrite_value(value: &str, prefix: &str, kind: RewriteKind) -> String {
     }
     if value == prefix || value.starts_with(&format!("{prefix}/")) {
         return value.to_owned();
+    }
+    // 存储层写下的 `/s/{slug}` 引用：只补部署前缀，其余部分原样保留。
+    if stored != prefix {
+        if value == stored {
+            return prefix.to_owned();
+        }
+        if let Some(rest) = value.strip_prefix(&format!("{stored}/")) {
+            return format!("{prefix}/{rest}");
+        }
     }
     if value.contains("..") {
         return value.to_owned();

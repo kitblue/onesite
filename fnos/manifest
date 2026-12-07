@@ -1,18 +1,16 @@
 appname                    = onesite
-version                    = 0.1.34
+version                    = 0.1.35
 display_name               = OneSite 导航
-desc                       = 上传压缩包即可自动建站上线，自动改写包内资源引用，静态站、SPA、Vue/React 产物与 H5 游戏都能直接运行，上传上限可在设置中调整；站点建好自动进入导航门户，支持搜索、分类、图标与点击统计；后台可看站点技术信息、管理分类与用户、调整常规设置、查看存储路径；支持飞牛桌面图标一键进入。默认账号 admin，默认口令 onesite666，首次登录需修改口令。
-source                     = thirdparty
+desc                       = 上传压缩包即可自动建站上线，自动改写包内资源引用，静态站、SPA、Vue/React 产物�?H5 游戏都能直接运行，上传上限可在设置中调整；站点建好自动进入导航门户，支持搜索、分类、图标与点击统计；后台可看站点技术信息、管理分类与用户、调整常规设置、查看存储路径；支持飞牛桌面图标一键进入，访问走飞牛统一网关 /app/onesite，不额外占用端口。默认账�?admin，默认口�?onesite666，首次登录需修改口令�?source                     = thirdparty
 platform                   = x86
-os_min_version             = 1.1.8
+os_min_version             = 1.1.3100
 maintainer                 = ike
 maintainer_url             = https://github.com/kitblue
 distributor                = ike
 distributor_url            = https://github.com/kitblue
 install_type               = root
 ctl_stop                   = true
-checkport                  = true
-service_port               = 8790
+checkport                  = false
 disable_authorization_path = false
 desktop_uidir              = ui
 desktop_applaunchname      = onesite.Application

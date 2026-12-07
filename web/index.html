@@ -3,6 +3,11 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <!--
+      部署前缀基准：正常部署为 `/`，飞牛统一网关下由服务端改写成 `/app/onesite/`。
+      前端站内地址统一按 document.baseURI 解析（$lib/appPath），换部署方式不用改代码。
+    -->
+    <base href="/" />
     <meta name="color-scheme" content="light dark" />
     <meta name="referrer" content="strict-origin-when-cross-origin" />
     <title>OneSite · 站点导航</title>
