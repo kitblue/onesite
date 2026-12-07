@@ -4,7 +4,6 @@
   import Skeleton from '$lib/components/Skeleton.svelte';
   import EmptyState from '$lib/components/EmptyState.svelte';
   import { api, ApiError } from '$lib/api';
-import { appUrl } from '$lib/appPath';
   import type { BootstrapPayload, Site } from '$lib/types';
   import { iconPaths, customIconUrl, type IconName } from '$lib/icons';
   import {
@@ -431,7 +430,7 @@ import { appUrl } from '$lib/appPath';
 <div class="portal">
   <header class="pt-topbar">
     <div class="pt-topbar__inner">
-      <a class="pt-brand" href={appUrl('/')} aria-label={`${settings?.site_name || 'OneSite'} 首页`}>
+      <a class="pt-brand" href="/" aria-label={`${settings?.site_name || 'OneSite'} 首页`}>
         <span class="pt-brand__mark" aria-hidden="true"><BrandMark size={34} /></span>
         <span class="pt-brand__text">
           <span class="pt-brand__name">{settings?.site_name || 'OneSite'}</span>
@@ -452,7 +451,7 @@ import { appUrl } from '$lib/appPath';
         </button>
         <a
           class="pt-iconbtn"
-          href={appUrl('/admin')}
+          href="/admin"
           aria-label="管理后台"
           title="进入管理后台"
           onclick={(event) => {
@@ -793,7 +792,7 @@ import { appUrl } from '$lib/appPath';
           <span aria-hidden="true">·</span>
         {/if}
         <a
-          href={appUrl('/admin')}
+          href="/admin"
           onclick={(event) => {
             event.preventDefault();
             navigate('/admin');

@@ -110,12 +110,7 @@ fn prepare(root: &StdPath, relative: &StdPath, index_file: &str) -> Result<Prepa
 
     if needs_rewrite(&path) && meta.len() <= MAX_INLINE_REWRITE {
         let bytes = std::fs::read(&path).map_err(|err| HostingError::Io(err.to_string()))?;
-        // 站点自身的存储前缀是部署无关的 `/s/{slug}`；对外响应再补上部署前缀
-        // （飞牛统一网关下为 `/app/onesite`），这样换部署方式不用重写站点文件。
-        let prefix = crate::base_path::join(&format!(
-            "/s/{}",
-            root_slug(root).unwrap_or_default()
-        ));
+        let prefix = format!("/s/{}", root_slug(root).unwrap_or_default());
         let bytes = match std::str::from_utf8(&bytes) {
             Ok(text) => {
                 let rewritten = rewrite_paths_typed(text, &prefix, RewriteKind::for_path(&path));

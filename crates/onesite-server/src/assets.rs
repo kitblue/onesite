@@ -55,11 +55,7 @@ fn serve(path: &str) -> Response {
     let Some(file) = Asset::get(path) else {
         return not_found();
     };
-    let body = if path == "index.html" {
-        inject_base_href(&file.data)
-    } else {
-        file.data.into_owned()
-    };
+    let body = file.data.into_owned();
     // `assets/` 下的文件名带内容哈希，可长期缓存；入口 HTML 必须每次协商。
     let cache = if path.starts_with("assets/") {
         "public, max-age=31536000, immutable"
@@ -75,59 +71,6 @@ fn serve(path: &str) -> Response {
         body,
     )
         .into_response()
-}
-
-/// 让入口 HTML 的 `<base href>` 指向实际部署前缀，前端据此解析所有站内地址。
-///
-/// 正常部署前缀是 `/`，飞牛统一网关下是 `/app/onesite/`；前端构建产物里资源引用都是
-/// 相对路径，`<base>` 是唯一的路径基准来源。产物自带 `<base href="/">` 时就地替换，
-/// 没有就补一个（插在 `<head>` 之后）。
-fn inject_base_href(raw: &[u8]) -> Vec<u8> {
-    let href = crate::base_path::root();
-    let Ok(html) = std::str::from_utf8(raw) else {
-        return raw.to_vec();
-    };
-    let lower = html.to_ascii_lowercase();
-
-    // 1) 已有 `<base ...>`：改写它的 href，避免与构建期默认值冲突。
-    if let Some(start) = lower.find("<base") {
-        if let Some(len) = lower[start..].find('>') {
-            let tag_end = start + len;
-            let tag = &lower[start..tag_end];
-            for quote in ['"', '\''] {
-                let needle = format!("href={quote}");
-                if let Some(offset) = tag.find(&needle) {
-                    let value_start = start + offset + needle.len();
-                    if let Some(value_len) = lower[value_start..tag_end].find(quote) {
-                        let mut out = String::with_capacity(html.len() + 16);
-                        out.push_str(&html[..value_start]);
-                        out.push_str(&href);
-                        out.push_str(&html[value_start + value_len..]);
-                        return out.into_bytes();
-                    }
-                }
-            }
-            // `<base>` 没写 href：紧跟标签名补一个。
-            let at = start + "<base".len();
-            let mut out = String::with_capacity(html.len() + 16);
-            out.push_str(&html[..at]);
-            out.push_str(&format!(" href=\"{href}\""));
-            out.push_str(&html[at..]);
-            return out.into_bytes();
-        }
-    }
-
-    // 2) 完全没有 `<base>`：插入到 `<head>` 之后。
-    let tag = format!("<base href=\"{href}\">");
-    let insert_at = lower
-        .find("<head>")
-        .map(|index| index + "<head>".len())
-        .unwrap_or(0);
-    let mut out = String::with_capacity(html.len() + tag.len());
-    out.push_str(&html[..insert_at]);
-    out.push_str(&tag);
-    out.push_str(&html[insert_at..]);
-    out.into_bytes()
 }
 
 fn not_found() -> Response {

@@ -8,10 +8,6 @@ const apiTarget = process.env.ONESITE_API_TARGET || 'http://127.0.0.1:8790';
 // 构建产物直接落到 onesite-server 的 rust-embed 目录，
 // 这样 `cargo build` 会把前端一起编进二进制，运行时零磁盘依赖。
 export default defineConfig({
-  // 相对基址：构建产物的资源引用写成 `./assets/...`，页面挂在任意子路径下都能加载。
-  // 飞牛统一网关把应用挂到 `/app/onesite/`，入口 HTML 的 <base href> 由服务端改写，
-  // 前端站内地址统一按 document.baseURI 解析（见 src/lib/appPath.ts）。
-  base: './',
   plugins: [svelte()],
   resolve: {
     alias: {

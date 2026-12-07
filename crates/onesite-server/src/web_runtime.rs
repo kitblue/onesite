@@ -114,21 +114,17 @@ fn build_injection(entry: &str, prefix: &str) -> String {
         format!("{prefix}/")
     };
     let root = base.clone();
-    // 运行时脚本与 esbuild wasm 都挂在应用根上；统一网关下必须带上部署前缀。
-    let runtime_script = crate::base_path::join(RUNTIME_SCRIPT);
-    let wasm = crate::base_path::join("/runtime/esbuild.wasm");
     let config = format!(
-        "{{\"entry\":\"{}\",\"root\":\"{}\",\"base\":\"{}\",\"cdn\":\"{}\",\"wasm\":\"{}\",\"esbuild\":\"{}\"}}",
+        "{{\"entry\":\"{}\",\"root\":\"{}\",\"base\":\"{}\",\"cdn\":\"{}\",\"wasm\":\"/runtime/esbuild.wasm\",\"esbuild\":\"{}\"}}",
         json_escape(entry),
         json_escape(&root),
         json_escape(&base),
         json_escape(&cdn_base()),
-        json_escape(&wasm),
         ESBUILD_VERSION
     );
     format!(
         "<script id=\"onesite-source\" type=\"application/json\">{config}</script>\
-         <script type=\"module\" src=\"{runtime_script}\"></script>\
+         <script type=\"module\" src=\"{RUNTIME_SCRIPT}\"></script>\
          <div id=\"onesite-source-boot\" style=\"font:13px/1.6 ui-monospace,Consolas,monospace;\
 color:#8b93a3;padding:16px\">正在浏览器内转译并打包站点源码…</div>"
     )

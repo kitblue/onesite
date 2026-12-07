@@ -170,60 +170,19 @@ async fn run(config: Config) -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let addr = config.bind_addr();
-    let gateway_socket = std::env::var("FNNAS_GATEWAY_SOCKET")
-        .ok()
-        .map(|value| value.trim().to_owned())
-        .filter(|value| !value.is_empty())
-        .map(PathBuf::from);
-
-    // 统一网关入口：飞牛把 `/app/onesite/*` 转发到该 unix socket，访问地址因此不带端口。
-    // 网关模式下默认不再额外占用端口；本机调试需要同时开端口时设 `ONESITE_ALLOW_TCP=1`。
-    let allow_tcp = std::env::var("ONESITE_ALLOW_TCP")
-        .map(|value| matches!(value.trim(), "1" | "true" | "yes"))
-        .unwrap_or(false);
-    if let Some(socket) = gateway_socket.clone() {
-        spawn_gateway(build_router(state.clone()), socket);
-    }
-
-    let listener = if gateway_socket.is_some() && !allow_tcp {
-        info!("统一网关模式：不监听 TCP 端口");
-        None
-    } else {
-        match tokio::net::TcpListener::bind(&addr).await {
-            Ok(listener) => Some(listener),
-            Err(err) => {
-                // 网关模式下端口只是本机调试入口，占用不应影响应用可用性。
-                if gateway_socket.is_some() {
-                    warn!(error = %err, addr = %addr, "端口监听失败，仅保留统一网关入口");
-                    None
-                } else {
-                    return Err(Box::new(err));
-                }
-            }
-        }
-    };
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
 
     info!(
         addr = %addr,
-        gateway = %gateway_socket.as_ref().map(|p| p.display().to_string()).unwrap_or_else(|| "-".to_owned()),
-        base_path = onesite_server::base_path::get(),
         version = env!("CARGO_PKG_VERSION"),
         schema_version = report.schema_version,
         preset_categories = report.preset_categories,
         "OneSite 3.0 服务已启动"
     );
 
-    let router = build_router(state);
-    match listener {
-        Some(listener) => {
-            axum::serve(listener, router)
-                .with_graceful_shutdown(shutdown_signal())
-                .await?;
-        }
-        None => {
-            shutdown_signal().await;
-        }
-    }
+    axum::serve(listener, build_router(state))
+        .with_graceful_shutdown(shutdown_signal())
+        .await?;
 
     info!("服务已退出");
     Ok(())
@@ -253,82 +212,5 @@ async fn shutdown_signal() {
     tokio::select! {
         _ = ctrl_c => info!("收到 Ctrl+C，准备退出"),
         _ = terminate => info!("收到 SIGTERM，准备退出"),
-    }
-}
-
-/// 启动统一网关入口：飞牛把 `/app/onesite/*` 转发到该 unix socket。
-///
-/// 非 unix 平台没有 unix socket，直接忽略（端口模式照常可用）。
-#[cfg(unix)]
-fn spawn_gateway(app: axum::Router, socket: PathBuf) {
-    if let Some(dir) = socket.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    // 上一次异常退出可能留下 socket 文件，先清掉再绑定。
-    let _ = std::fs::remove_file(&socket);
-
-    let listener = match tokio::net::UnixListener::bind(&socket) {
-        Ok(listener) => listener,
-        Err(err) => {
-            error!(error = %err, socket = %socket.display(), "统一网关 socket 绑定失败，仅保留端口入口");
-            return;
-        }
-    };
-    {
-        use std::os::unix::fs::PermissionsExt;
-        // 网关以系统服务身份转发，同组可读写即可。
-        if let Err(err) = std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o660)) {
-            warn!(error = %err, socket = %socket.display(), "统一网关 socket 权限设置失败");
-        }
-    }
-
-    info!(
-        socket = %socket.display(),
-        prefix = onesite_server::base_path::get(),
-        "统一网关入口已就绪"
-    );
-
-    tokio::spawn(async move {
-        if let Err(err) = axum::serve(GatewayListener { inner: listener }, app).await {
-            error!(error = %err, "统一网关服务退出");
-        }
-    });
-}
-
-/// 非 unix 平台没有统一网关。
-#[cfg(not(unix))]
-fn spawn_gateway(_app: axum::Router, socket: PathBuf) {
-    warn!(socket = %socket.display(), "当前平台不支持 unix socket，统一网关入口不可用");
-}
-
-/// 把 [`tokio::net::UnixListener`] 接进 `axum::serve`。
-#[cfg(unix)]
-struct GatewayListener {
-    inner: tokio::net::UnixListener,
-}
-
-#[cfg(unix)]
-impl axum::serve::Listener for GatewayListener {
-    type Io = tokio::net::UnixStream;
-    type Addr = std::net::SocketAddr;
-
-    fn accept(&mut self) -> impl std::future::Future<Output = (Self::Io, Self::Addr)> + Send {
-        async move {
-            loop {
-                match self.inner.accept().await {
-                    Ok((stream, _)) => {
-                        return (stream, std::net::SocketAddr::from(([0, 0, 0, 0], 0)));
-                    }
-                    Err(err) => {
-                        warn!(error = %err, "统一网关接受连接失败，稍后重试");
-                        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-                    }
-                }
-            }
-        }
-    }
-
-    fn local_addr(&self) -> std::io::Result<Self::Addr> {
-        Ok(std::net::SocketAddr::from(([0, 0, 0, 0], 0)))
     }
 }

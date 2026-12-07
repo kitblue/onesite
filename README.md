@@ -111,16 +111,16 @@
 2. 名称随意（例如 `onesite`），地址填：
 
    ```
-   https://raw.githubusercontent.com/kitblue/onesite/main/fnpack.json
+   http://<你的服务器>:3001/ike/onesite/raw/branch/main/fnpack.json
    ```
 
 3. 保存后回应用中心搜索「OneSite」安装；之后新版本直接在源里升级。
 
-源内同时登记 `x86` 与 `arm` 两个平台，飞牛按设备架构自动挑选对应安装包；安装包直链指向 GitHub 的 Release 资产（[releases 页面](https://github.com/kitblue/onesite/releases)）。仓库也在自建 Gitea 上留了一份内网镜像，内网安装把上面的源地址换成 Gitea 仓库根目录的 `fnpack.json` 即可。
+源内同时登记 `x86` 与 `arm` 两个平台，飞牛按设备架构自动挑选对应安装包；安装包直链指向仓库的 Release 资产。
 
 ## 首次启动
 
-安装好后从飞牛桌面图标进入，访问地址是 `https://<飞牛地址>/app/onesite`（后台在 `/app/onesite/admin`）：应用走飞牛统一网关，经 unix socket 转发请求，**不额外占用端口**。首次启动自动创建管理员，账号固定、不支持多账号：
+服务默认监听 `8790`。首次启动自动创建管理员，账号固定、不支持多账号：
 
 | 项 | 值 |
 | --- | --- |

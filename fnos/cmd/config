@@ -9,13 +9,8 @@ APP_PID_FILE="${APP_HOME}/onesite.pid"
 LOG_DIR="${APP_HOME}/logs"
 LOG_FILE="${LOG_DIR}/onesite.log"
 ENV_FILE="${APP_HOME}/onesite.env"
-# 统一网关：飞牛桌面入口以 /app/onesite 暴露应用，请求经 unix socket 转给本进程，
-# 因此正常部署不额外占用端口（manifest 也不再声明 service_port）。
-GATEWAY_PREFIX="/app/onesite"
-GATEWAY_SOCKET="${APPDEST}/onesite.sock"
-# 仅本机调试需要同时开 HTTP 端口时使用；网关模式下默认不监听 TCP。
 APP_PORT="${TRIM_SERVICE_PORT:-8790}"
-APP_BIND="${ONESITE_BIND:-127.0.0.1}"
+APP_BIND="${ONESITE_BIND:-0.0.0.0}"
 # 共享目录由 config/resource 的 data-share 声明，框架通过 TRIM_DATA_SHARE_PATHS 下发；
 # 应用设置页「授权目录」的结果经 TRIM_DATA_ACCESSIBLE_PATHS 下发（同 fnvault 口径）
 DATA_SHARE_PATHS="${TRIM_DATA_SHARE_PATHS:-}"
